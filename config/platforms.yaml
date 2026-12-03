@@ -1,0 +1,58 @@
+defaults:
+  language: vi
+  images_per_platform: 1
+  models:
+    text: content-text
+    image: content-image
+  retry:
+    max_attempts: 2
+    backoff_s: 3
+  timeouts:
+    text_s: 60
+    image_s: 180
+
+platforms:
+  facebook:
+    copy:
+      max_chars: 1200
+      tone: friendly and conversational
+      hashtags: {min: 2, max: 5}
+      cta: true
+      template: facebook.md
+    image:
+      aspect: "1:1"
+      size: "1024x1024"
+      style_hint: bright and everyday
+  instagram:
+    copy:
+      max_chars: 1800
+      tone: visual and engaging
+      hashtags: {min: 2, max: 5}
+      cta: true
+      template: instagram.md
+    image:
+      aspect: "1:1"
+      size: "1024x1024"
+      style_hint: editorial and polished
+  tiktok:
+    copy:
+      max_chars: 300
+      tone: short and trend-aware
+      hashtags: {min: 3, max: 6}
+      cta: true
+      template: tiktok.md
+    image:
+      aspect: "9:16"
+      size: "1024x1536"
+      style_hint: vertical and dynamic
+  linkedin:
+    copy:
+      max_chars: 1800
+      tone: professional and informative
+      hashtags: {min: 0, max: 3}
+      cta: false
+      template: linkedin.md
+    image:
+      aspect: "16:9"
+      size: "1536x1024"
+      style_hint: clean and professional

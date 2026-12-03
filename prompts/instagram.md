@@ -1,0 +1,1 @@
+Create an Instagram post for {topic}. Use a {tone} tone in {language}. Keep the copy visual and engaging.

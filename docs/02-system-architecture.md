@@ -1,60 +1,75 @@
-# Kiến trúc hệ thống
+# Kiến trúc backend
 
-## Sơ đồ mức cao
+## Phạm vi
+
+Repository hiện chứa backend Python 3.12+ dùng FastAPI. Không có frontend trong checkout này. Docker Compose định nghĩa hai service: `api` và `litellm`; API được publish trên host port `9910`, LiteLLM chỉ mở cổng `4000` trong mạng Compose.
+
+## Sơ đồ runtime
 
 ```mermaid
 flowchart LR
-    User[Người dùng] --> Web[React / Vite / TypeScript]
-    Web -->|/studio proxy| API[FastAPI]
-    API --> Pipeline[Pipeline service / executor]
-    Pipeline --> Steps["input → normalize_brief → optimize_input → generate_image_prompts → generate_image"]
-    Steps --> TextAdapter["Adapter văn bản: content-text"]
-    Steps --> ImageAdapter["Adapter ảnh: content-image"]
-    TextAdapter --> Gateway[LiteLLM Proxy]
-    ImageAdapter --> Gateway
-    Gateway --> Provider["API XAH tương thích OpenAI"]
-    API --> DB[(SQLite)]
-    Pipeline --> Artifacts[Filesystem artifact store]
-    API --> Artifacts
+    Client[API client] --> API[FastAPI]
+    API --> Routes[Health, Studio, conversation, image-edit routes]
+    Routes --> Pipeline[Pipeline service]
+    Pipeline --> Executor[Pipeline executor and step registry]
+    Executor --> Steps[Six ordered steps]
+    Steps --> Text[Text adapter]
+    Steps --> Image[Image adapter]
+    Text --> LiteLLM[LiteLLM Proxy]
+    Image --> LiteLLM
+    LiteLLM --> XAH[XAH OpenAI-compatible API]
+    API --> DB[SQLite]
+    API --> Files[Filesystem artifact store]
+    Pipeline --> DB
+    Pipeline --> Files
 ```
 
-Ứng dụng là modular monolith Python với frontend riêng trong `web/`. Migrations dùng Alembic và phải được áp dụng trước khi chạy backend. Mặc định database là `./data/studio.db`, artifact root là `data/artifacts`.
+Trong Docker, `api` và `litellm` chạy cùng một network; SQLite và artifacts nằm trong volume `studio-data`, được mount tại `/data`. Khi khởi động, API chạy Alembic migrations trước khi khởi chạy Uvicorn. Xem `README.md` để chạy local, Compose và backup.
 
-Compose cung cấp ba service: web phục vụ React và proxy `/studio` tới API, API chạy migration rồi khởi động FastAPI, và LiteLLM Proxy định tuyến model. Web chỉ mở trên localhost; SQLite và artifact dùng Docker volume riêng, không dùng chung `./data` trên host. Xem README để khởi động và backup.
+## Thành phần và ranh giới module
 
-## Thành phần
+- `src/content_pipeline/main.py` tạo FastAPI app, cấu hình lifespan, kết nối adapters và persistence, rồi đăng ký routers.
+- `src/content_pipeline/api/` chứa route handlers cho health, Studio, artifacts, conversations và image edits. Route gọi các service qua dependencies hoặc `app.state`.
+- `src/content_pipeline/application/pipeline/` điều phối cấu hình, thực thi run, resume và retry; `application/steps/` khai báo step, executor và registry.
+- `src/content_pipeline/domain/` chứa contracts và models của pipeline, platform, run và artifacts.
+- `src/content_pipeline/adapters/` kết nối LiteLLM cho text/image generation và filesystem cho artifact bytes.
+- `src/content_pipeline/infrastructure/persistence/` chứa database, SQLAlchemy models và repositories.
+- `alembic/versions/` lưu schema migrations. Local mặc định dùng `./data/studio.db`; Compose dùng SQLite trong volume `/data`.
 
-### Frontend và HTTP API
+## HTTP API
 
-Frontend React/Vite/TypeScript chạy qua Vite; `web/vite.config.ts` proxy `/studio` tới `http://127.0.0.1:8000`. Backend đăng ký `GET /health` và các route Studio:
+`main.py` đăng ký các router health, Studio, artifacts, conversations và image edits. FastAPI cung cấp Swagger UI tại `/docs`.
 
-- `GET /studio/pipeline`
-- `GET /studio/pipeline/config`, `PUT /studio/pipeline/config`
-- `POST /studio/runs`, `GET /studio/runs/{run_id}`
-- `POST /studio/runs/{run_id}/resume`
-- `POST /studio/step-tests`
-- `GET /studio/artifacts/{artifact_id}`
+- Health: `GET /health`, `GET /health/llm`, `POST /health/llm/check`.
+- Studio: platform profiles, pipeline/config, run create/read/resume, manual-step advance, per-image-variant retry và step tests nằm dưới `/studio`.
+- Conversations: create/list conversations, messages, events, runs và image requests nằm dưới `/studio/conversations`.
+- Artifacts và image edits nằm dưới `/studio/artifacts` và `/studio/image-edits`.
 
-### Pipeline và step registry
+`GET /health/llm` kiểm tra kết nối tới proxy mà không gọi model. `POST /health/llm/check` gọi thật các alias `content-text` và `content-image`, có thể phát sinh chi phí.
 
-`src/content_pipeline/application/steps/definitions.py` khai báo năm step theo thứ tự cùng input/output và field metadata. `build_default_registry` kiểm tra executor map phải có đúng các ID đã khai báo. `StepImplementations` cung cấp các executor tương ứng.
+## Pipeline và vòng đời run
 
-Để đăng ký step mới, cập nhật ID và definition/thứ tự trong `definitions.py`, thêm executor trong `implementations.py`, rồi bảo đảm mapping executor đưa vào default registry có đúng ID.
+Thứ tự step được khai báo trong `application/steps/definitions.py`:
 
-Tất cả step hiện dùng `EmptyConfig`; endpoint cấu hình có thể đọc/lưu cấu hình nhưng chưa cung cấp tùy chọn chỉnh sửa per-step.
+`input` → `normalize_brief` → `optimize_input` → `generate_posts` → `generate_image_prompts` → `generate_image`
 
-### Định tuyến model
+`build_default_registry` kiểm tra executor khớp chính xác với các step ID đã khai báo. Cấu hình run được gộp theo thứ tự `defaults < platform profile < run override` rồi lưu snapshot. Pipeline tách nhánh theo platform; lỗi một nhánh không xóa kết quả nhánh khác. Resume chạy lại các nhánh lỗi; endpoint retry ảnh chạy lại một image variant cụ thể.
 
-Các adapter văn bản và ảnh gọi LiteLLM Proxy cục bộ qua hai alias `content-text` và `content-image`. `config/litellm_config.yaml` ánh xạ alias tới ID model XAH; ứng dụng dùng `LITELLM_PROXY_API_KEY` để xác thực với proxy, còn proxy đọc `XAH_API_KEY` làm thông tin xác thực upstream. Proxy chạy thành tiến trình riêng tại `LITELLM_PROXY_URL`.
+Run tự động được nhận ở trạng thái `queued` và lên lịch bởi coordinator trong process API. Chế độ manual tiến từng step qua `/studio/runs/{run_id}/steps/next`. Khi khởi động, run còn `queued` hoặc `running` được đánh dấu `interrupted`, không tự động chạy lại. Endpoint cấu hình pipeline hiện có, nhưng cả sáu step vẫn dùng `EmptyConfig`.
 
-### Persistence và artifacts
+## Model, cấu hình và lưu trữ
 
-SQLAlchemy async sử dụng SQLite mặc định `sqlite+aiosqlite:///./data/studio.db`. Alembic dùng `STUDIO_DATABASE_URL` nếu được đặt, nếu không dùng URL trong `alembic.ini`. Artifact bytes lưu qua filesystem store dưới `data/artifacts`, còn metadata liên kết với run được lưu trong database.
+`config/platforms.yaml` chứa profile theo platform; `prompts/<platform>.md` chứa prompt. `config/litellm_config.yaml` ánh xạ hai alias `content-text` và `content-image` tới model upstream. API gọi proxy bằng `LITELLM_PROXY_URL` và `LITELLM_PROXY_API_KEY`; LiteLLM nhận `XAH_API_KEY` từ môi trường. Không lưu credential thật trong file được commit.
 
-### Run lifecycle
+SQLAlchemy async và SQLite lưu run, conversation, cấu hình và metadata artifact. Filesystem store giữ bytes artifact. Alembic áp dụng migration; trong Compose, database và files được lưu ở volume `studio-data`.
 
-API tạo run trả `202` với trạng thái `queued` và coordinator thực thi bất đồng bộ trong tiến trình. Step có thể ở trạng thái `running`, `succeeded`, `failed`, `skipped` hoặc `interrupted`. Resume chỉ chấp nhận run `failed` có step lỗi và bắt đầu lại từ step lỗi đó. Khi app khởi động, run còn `queued` hoặc `running` được đánh dấu `interrupted`; không tự động resume.
+## Kiểm tra local
 
-## Kiểm tra cục bộ
+Các lệnh backend trong README:
 
-Backend dùng `uv run pytest -q`, `uv run ruff check .`, `uv run ruff format --check .` và `uv run mypy src`. Frontend dùng `npm test -- --run`, `npm run typecheck`, `npm run lint` và `npm run build` trong thư mục `web/`.
+```sh
+uv run pytest -q
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy src
+```

@@ -1,0 +1,44 @@
+[project]
+name = "content-pipeline"
+version = "0.1.0"
+description = "Content normalization and image pipeline service"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "aiosqlite>=0.22.1",
+    "alembic>=1.20.1",
+    "fastapi",
+    "openai",
+    "pillow>=10.0.0",
+    "pydantic",
+    "pydantic-settings",
+    "pyyaml",
+    "python-multipart>=0.0.20",
+    "sqlalchemy[asyncio]>=2.1.9",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = [
+    "httpx",
+    "mypy",
+    "pytest",
+    "pytest-asyncio>=1.5.0",
+    "ruff",
+    "types-pyyaml",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"

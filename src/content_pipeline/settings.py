@@ -1,0 +1,1 @@
+    platform_config_path: str = "config/platforms.yaml"

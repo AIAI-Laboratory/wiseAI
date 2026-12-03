@@ -1,0 +1,1 @@
+    previous_output: object | None = None

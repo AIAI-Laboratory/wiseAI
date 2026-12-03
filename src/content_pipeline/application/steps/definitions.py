@@ -1,0 +1,1 @@
+    platform: Literal["facebook", "instagram", "tiktok", "linkedin"] | None = None

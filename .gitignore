@@ -1,0 +1,81 @@
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.local
+
+# Python environments, caches, and bytecode
+.venv/
+venv/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.pytype/
+.dmypy.json
+.tox/
+.nox/
+.hypothesis/
+
+# Python build and coverage output
+build/
+dist/
+*.egg-info/
+wheels/
+pip-wheel-metadata/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local databases, generated artifacts, and runtime data
+data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+
+# Node dependencies and generated frontend output
+node_modules/
+**/.vite/
+**/.next/
+**/.nuxt/
+**/.turbo/
+**/.parcel-cache/
+**/.svelte-kit/
+**/.angular/
+**/coverage/
+
+# IDE and operating-system files
+.idea/
+.fleet/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs, temporary files, and editor swap files
+*.log
+*.tmp
+*.swp
+*.swo
+*~
+
+# Private keys and local package-manager credentials
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc
+.pypirc
+.netrc
+pip.conf
+credentials/
+secrets/
+
+# Local agent tooling state
+.superpowers/
+.impeccable/questions/

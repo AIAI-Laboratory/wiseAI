@@ -1,0 +1,688 @@
+import asyncio
+import sqlite3
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from content_pipeline.adapters.images.client import ImageEditUnavailableError
+from content_pipeline.api.studio import ConversationRunRequest, create_conversation_run
+from content_pipeline.infrastructure.persistence.database import Database
+from content_pipeline.main import create_app
+from content_pipeline.settings import StudioSettings
+
+
+class FakeText:
+    def __init__(self) -> None:
+        self.calls: list[Any] = []
+
+    async def chat(self, model_alias: str, messages: Any) -> Any:
+        self.calls.append((model_alias, list(messages)))
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Phản hồi"))]
+        )
+
+    async def complete(self, model_alias: str, messages: Any) -> Any:
+        raise AssertionError("Pipeline should not run during chat")
+
+
+class FakeImage:
+    async def generate(self, model_alias: str, prompt: str, n: int, size: str) -> Any:
+        raise AssertionError("Image generation should not run during chat")
+
+
+def make_app(tmp_path: Path, text: FakeText):
+    settings = StudioSettings(
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'studio.db'}",
+        artifact_root=str(tmp_path / "artifacts"),
+    )
+    database = Database(settings.database_url)
+    asyncio.run(database.create_schema())
+    asyncio.run(database.dispose())
+    return create_app(settings=settings, text_client=text, image_client=FakeImage())
+
+
+def test_chat_uses_previous_turns_and_survives_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    text = FakeText()
+    with TestClient(make_app(tmp_path, text)) as client:
+        conversation = client.post("/studio/conversations", json={}).json()
+        conversation_id = conversation["id"]
+        first = client.post(
+            f"/studio/conversations/{conversation_id}/messages",
+            json={"content": "Chào"},
+        )
+        second = client.post(
+            f"/studio/conversations/{conversation_id}/messages",
+            json={"content": "Tiếp"},
+        )
+        assert first.status_code == second.status_code == 200
+        assert text.calls[-1] == (
+            "content-text",
+            [
+                {"role": "user", "content": "Chào"},
+                {"role": "assistant", "content": "Phản hồi"},
+                {"role": "user", "content": "Tiếp"},
+            ],
+        )
+    with TestClient(make_app(tmp_path, text)) as client:
+        messages = client.get(
+            f"/studio/conversations/{conversation_id}/messages"
+        ).json()
+        assert [item["content"] for item in messages["items"]] == [
+            "Chào",
+            "Phản hồi",
+            "Tiếp",
+            "Phản hồi",
+        ]
+        assert (
+            client.get("/studio/conversations").json()["items"][0]["id"]
+            == conversation_id
+        )
+        assert client.get("/studio/runs").json()["items"] == []
+
+
+def test_chat_rejects_empty_or_unknown_conversation(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    with TestClient(make_app(tmp_path, FakeText())) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        assert (
+            client.post(
+                f"/studio/conversations/{conversation_id}/messages",
+                json={"content": "  "},
+            ).status_code
+            == 422
+        )
+        assert client.get("/studio/conversations/missing/messages").status_code == 404
+        assert (
+            client.post(
+                "/studio/conversations/missing/messages", json={"content": "Hi"}
+            ).status_code
+            == 404
+        )
+
+
+def test_failed_chat_is_visible_but_not_reused_as_context(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    text = FakeText()
+    app = make_app(tmp_path, text)
+    original_chat = text.chat
+
+    async def fail(model_alias, messages):
+        raise ValueError("provider secret")
+
+    with TestClient(app) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        text.chat = fail
+        response = client.post(
+            f"/studio/conversations/{conversation_id}/messages",
+            json={"content": "Thất bại"},
+        )
+        assert response.status_code == 502
+        assert "provider secret" not in response.text
+        assert (
+            client.get(f"/studio/conversations/{conversation_id}/messages").json()[
+                "items"
+            ][0]["status"]
+            == "failed"
+        )
+        text.chat = original_chat
+        assert (
+            client.post(
+                f"/studio/conversations/{conversation_id}/messages",
+                json={"content": "Thử lại"},
+            ).status_code
+            == 200
+        )
+        assert text.calls[-1][1] == [{"role": "user", "content": "Thử lại"}]
+
+
+def test_timeline_pagination_and_chat_idempotency(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    text = FakeText()
+    with TestClient(make_app(tmp_path, text)) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        other = client.post("/studio/conversations", json={}).json()["id"]
+        url = f"/studio/conversations/{conversation_id}/messages"
+        payload = {"client_request_id": "request-1", "content": "Xin chào"}
+        first = client.post(url, json=payload)
+        second = client.post(url, json=payload)
+        assert first.status_code == second.status_code == 200
+        assert first.json() == second.json()
+        assert len(text.calls) == 1
+        assert client.post(url, json={**payload, "content": "Khác"}).status_code == 409
+        with sqlite3.connect(tmp_path / "studio.db") as connection:
+            connection.execute(
+                "UPDATE conversation_events SET created_at = '2026-01-01 00:00:00'"
+            )
+        page = client.get(
+            f"/studio/conversations/{conversation_id}/events", params={"limit": 1}
+        ).json()
+        next_page = client.get(
+            f"/studio/conversations/{conversation_id}/events",
+            params={"after_id": page["next_after_id"], "limit": 1},
+        ).json()
+        assert page["items"][0]["data"]["content"] == "Xin chào"
+        assert next_page["items"][0]["data"]["content"] == "Phản hồi"
+        assert next_page["items"][0]["id"] > page["items"][0]["id"]
+        assert next_page["next_after_id"] is None
+        assert (
+            client.get(
+                f"/studio/conversations/{conversation_id}/events", params={"limit": 0}
+            ).status_code
+            == 422
+        )
+        assert client.get(f"/studio/conversations/{other}/events").json()["items"] == []
+        assert client.get("/studio/conversations/missing/events").status_code == 404
+
+
+def test_conversation_run_retries_do_not_create_another_run(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    with TestClient(make_app(tmp_path, FakeText())) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        url = f"/studio/conversations/{conversation_id}/runs"
+        payload = {
+            "client_request_id": "run-key",
+            "brief": "Hello",
+            "config_overrides": {},
+        }
+        first = client.post(url, json=payload)
+        second = client.post(url, json=payload)
+        assert first.status_code == second.status_code == 202
+        assert first.json()["run_id"] == second.json()["run_id"]
+        assert (
+            client.post(url, json={**payload, "brief": "Different"}).status_code == 409
+        )
+        assert (
+            client.post("/studio/conversations/missing/runs", json=payload).status_code
+            == 404
+        )
+        events = client.get(f"/studio/conversations/{conversation_id}/events").json()
+        assert [event["kind"] for event in events["items"]] == ["run"]
+        assert events["items"][0]["data"]["run_id"] == first.json()["run_id"]
+
+
+def test_conversation_run_idempotency_includes_content_options(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    app = make_app(tmp_path, FakeText())
+    monkeypatch.setattr(
+        app.state.studio_runtime.coordinator, "schedule", lambda *_: None
+    )
+    content_options = {
+        "platforms": [{"platform": "facebook", "format": "feed", "target_chars": 1200}],
+        "image_variants": [
+            {"variant_id": "hero", "width": 1024, "height": 1024, "layout": "Hero"}
+        ],
+    }
+    with TestClient(app) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        url = f"/studio/conversations/{conversation_id}/runs"
+        payload = {
+            "client_request_id": "options-key",
+            "brief": "Hello",
+            "config_overrides": {},
+            "content_options": content_options,
+        }
+
+        first = client.post(url, json=payload)
+        repeated = client.post(url, json=payload)
+        changed = client.post(
+            url,
+            json={
+                **payload,
+                "content_options": {
+                    **content_options,
+                    "platforms": [
+                        {"platform": "facebook", "format": "feed", "target_chars": 900}
+                    ],
+                },
+            },
+        )
+
+    assert first.status_code == repeated.status_code == 202
+    assert first.json()["run_id"] == repeated.json()["run_id"]
+    assert changed.status_code == 409
+
+
+def test_manual_conversation_run_is_ready_without_scheduling(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    text = FakeText()
+    app = make_app(tmp_path, text)
+    scheduled: list[str] = []
+    monkeypatch.setattr(
+        app.state.studio_runtime.coordinator,
+        "schedule",
+        lambda run_id, *_: scheduled.append(run_id),
+    )
+    with TestClient(app) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        url = f"/studio/conversations/{conversation_id}/runs"
+        payload = {
+            "client_request_id": "manual-run-key",
+            "brief": "A manual brief",
+            "config_overrides": {},
+            "execution_mode": "manual",
+        }
+        created = client.post(url, json=payload)
+        repeated = client.post(url, json=payload)
+        detail = client.get(f"/studio/runs/{created.json()['run_id']}").json()
+
+    assert created.status_code == repeated.status_code == 202
+    assert created.json()["status"] == repeated.json()["status"] == "ready"
+    assert created.json()["run_id"] == repeated.json()["run_id"]
+    assert detail["execution_mode"] == "manual"
+    assert detail["status"] == "ready"
+    assert text.calls == []
+    assert scheduled == []
+
+
+@pytest.mark.parametrize("mode", ["reference", "edit"])
+def test_failed_image_request_retains_source_and_does_not_retry(
+    tmp_path, monkeypatch, mode
+):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    app = make_app(tmp_path, FakeText())
+    calls = []
+
+    async def fail(image, media_type, prompt, requested_mode):
+        calls.append((image, media_type, prompt, requested_mode))
+        raise ImageEditUnavailableError("secret provider key")
+
+    app.state.image_edits_client.edit_image = fail
+    buffer = BytesIO()
+    Image.new("RGB", (3, 3), "red").save(buffer, format="PNG")
+    source = buffer.getvalue()
+    with TestClient(app) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        url = f"/studio/conversations/{conversation_id}/image-requests"
+        fields = {"client_request_id": "image-key", "prompt": "edit", "mode": mode}
+
+        def send(data=fields):
+            return client.post(url, data=data, files={"image": ("image.png", source)})
+
+        first = send()
+        assert first.status_code == send().status_code == 501
+        assert "secret provider key" not in first.text
+        assert calls == [(source, "image/png", "edit", mode)]
+        assert send({**fields, "prompt": "different"}).status_code == 409
+        events = client.get(f"/studio/conversations/{conversation_id}/events").json()
+        item = events["items"][0]["data"]
+        assert item["status"] == "failed"
+        assert item["result_artifact_id"] is None
+        assert (
+            client.get(f"/studio/image-edits/{item['source_artifact_id']}").content
+            == source
+        )
+
+
+def test_chat_and_event_roll_back_together(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    text = FakeText()
+    app = make_app(tmp_path, text)
+    with sqlite3.connect(tmp_path / "studio.db") as connection:
+        connection.execute(
+            "CREATE TRIGGER reject_event BEFORE INSERT ON conversation_events "
+            "BEGIN SELECT RAISE(ABORT, 'reject event'); END"
+        )
+    with TestClient(app, raise_server_exceptions=False) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        response = client.post(
+            f"/studio/conversations/{conversation_id}/messages",
+            json={"client_request_id": "one", "content": "Hello"},
+        )
+        assert response.status_code == 500
+        messages = client.get(f"/studio/conversations/{conversation_id}/messages")
+        assert messages.json() == {"items": []}
+        assert not text.calls
+
+
+def test_concurrent_chat_retry_across_app_instances_calls_provider_once(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    started = threading.Event()
+    release = threading.Event()
+    text = FakeText()
+    original_chat = text.chat
+
+    async def blocking_chat(model_alias, messages):
+        started.set()
+        await asyncio.to_thread(release.wait, 3)
+        return await original_chat(model_alias, messages)
+
+    text.chat = blocking_chat
+    app1 = make_app(tmp_path, text)
+    app2 = make_app(tmp_path, text)
+    with TestClient(app1) as first, TestClient(app2) as second:
+        conversation_id = first.post("/studio/conversations", json={}).json()["id"]
+        url = f"/studio/conversations/{conversation_id}/messages"
+        payload = {"client_request_id": "concurrent", "content": "Hello"}
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            running = pool.submit(first.post, url, json=payload)
+            try:
+                assert started.wait(3)
+                retry = second.post(url, json=payload)
+                assert retry.status_code == 200
+                assert retry.json()["user"]["status"] == "pending"
+            finally:
+                release.set()
+            assert running.result(timeout=3).status_code == 200
+        assert len(text.calls) == 1
+        events = first.get(f"/studio/conversations/{conversation_id}/events").json()
+        assert len(events["items"]) == 2
+
+
+def test_pending_actions_are_interrupted_on_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    app = make_app(tmp_path, FakeText())
+    with sqlite3.connect(tmp_path / "studio.db") as connection:
+        connection.execute("INSERT INTO conversations (id, title) VALUES ('c', 'old')")
+        connection.execute(
+            "INSERT INTO chat_messages (conversation_id, role, content, status) "
+            "VALUES ('c', 'user', 'waiting', 'pending')"
+        )
+        connection.execute(
+            "INSERT INTO image_requests (id, prompt, mode, status) "
+            "VALUES ('i', 'p', 'edit', 'pending')"
+        )
+        connection.execute(
+            "INSERT INTO conversation_events (conversation_id, kind, reference_id) "
+            "VALUES ('c', 'chat', '1'), ('c', 'image', 'i')"
+        )
+    with TestClient(app) as client:
+        events = client.get("/studio/conversations/c/events").json()["items"]
+        assert [event["data"]["status"] for event in events] == [
+            "interrupted",
+            "interrupted",
+        ]
+
+
+def test_image_success_is_retrievable_from_timeline(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    app = make_app(tmp_path, FakeText())
+    buffer = BytesIO()
+    Image.new("RGB", (2, 2), "blue").save(buffer, format="PNG")
+    source = buffer.getvalue()
+
+    async def edit(image, media_type, prompt, mode):
+        assert image == source
+        return source
+
+    app.state.image_edits_client.edit_image = edit
+    with TestClient(app) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        url = f"/studio/conversations/{conversation_id}/image-requests"
+        payload = {"client_request_id": "shared-key", "prompt": "blue", "mode": "edit"}
+        result = client.post(
+            url, data=payload, files={"image": ("source.png", source, "image/png")}
+        )
+        assert result.status_code == 200
+        image = result.json()
+        assert image["status"] == "succeeded"
+        assert (
+            client.get(f"/studio/image-edits/{image['result_artifact_id']}").content
+            == source
+        )
+        assert (
+            client.get(f"/studio/image-edits/{image['source_artifact_id']}").content
+            == source
+        )
+        retry = client.post(
+            url, data=payload, files={"image": ("source.png", source, "image/png")}
+        )
+        assert retry.json()["id"] == image["id"]
+        events = client.get(f"/studio/conversations/{conversation_id}/events").json()
+        assert (
+            events["items"][0]["data"]["result_artifact_id"]
+            == image["result_artifact_id"]
+        )
+        conflict = client.post(
+            f"/studio/conversations/{conversation_id}/messages",
+            json={"client_request_id": "shared-key", "content": "hello"},
+        )
+        assert conflict.status_code == 409
+
+
+def test_image_validation_and_missing_conversation_do_not_save_artifacts(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    app = make_app(tmp_path, FakeText())
+    fields = {"client_request_id": "k", "prompt": "p", "mode": "edit"}
+    with TestClient(app) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        invalid = client.post(
+            f"/studio/conversations/{conversation_id}/image-requests",
+            data=fields,
+            files={"image": ("invalid.png", b"not an image")},
+        )
+        missing = client.post(
+            "/studio/conversations/missing/image-requests",
+            data=fields,
+            files={"image": ("invalid.png", b"not an image")},
+        )
+        assert invalid.status_code == 422
+        assert missing.status_code == 404
+        events = client.get(f"/studio/conversations/{conversation_id}/events").json()
+        assert events["items"] == []
+        assert not (tmp_path / "artifacts").exists()
+
+
+@pytest.mark.parametrize("kind", ["run", "image"])
+def test_link_transaction_failure_does_not_start_work(tmp_path, monkeypatch, kind):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    text = FakeText()
+    app = make_app(tmp_path, text)
+    with sqlite3.connect(tmp_path / "studio.db") as connection:
+        connection.execute(
+            "CREATE TRIGGER reject_event BEFORE INSERT ON conversation_events "
+            "BEGIN SELECT RAISE(ABORT, 'reject event'); END"
+        )
+    buffer = BytesIO()
+    Image.new("RGB", (2, 2), "red").save(buffer, format="PNG")
+    with TestClient(app, raise_server_exceptions=False) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        if kind == "run":
+            response = client.post(
+                f"/studio/conversations/{conversation_id}/runs",
+                json={"client_request_id": "k", "brief": "hello"},
+            )
+        else:
+            response = client.post(
+                f"/studio/conversations/{conversation_id}/image-requests",
+                data={"client_request_id": "k", "prompt": "p", "mode": "edit"},
+                files={"image": ("source.png", buffer.getvalue(), "image/png")},
+            )
+        assert response.status_code == 500
+        assert (
+            client.get(f"/studio/conversations/{conversation_id}/events").json()[
+                "items"
+            ]
+            == []
+        )
+        assert client.get("/studio/runs").json()["items"] == []
+        assert not (tmp_path / "artifacts").exists()
+        assert not text.calls
+
+
+def test_chat_timeout_retry_keeps_failed_message_without_second_call(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    text = FakeText()
+    calls = 0
+
+    async def timeout(model_alias, messages):
+        nonlocal calls
+        calls += 1
+        raise TimeoutError("secret timeout")
+
+    text.chat = timeout
+    with TestClient(make_app(tmp_path, text)) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        url = f"/studio/conversations/{conversation_id}/messages"
+        payload = {"client_request_id": "timeout", "content": "hello"}
+        first = client.post(url, json=payload)
+        retry = client.post(url, json=payload)
+        assert first.status_code == retry.status_code == 502
+        assert "secret timeout" not in first.text
+        assert calls == 1
+        events = client.get(f"/studio/conversations/{conversation_id}/events").json()
+        assert [item["data"]["status"] for item in events["items"]] == ["failed"]
+
+
+def test_run_scheduling_failure_records_interrupted(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    app = make_app(tmp_path, FakeText())
+
+    def fail_schedule(run_id):
+        raise RuntimeError("scheduler unavailable")
+
+    monkeypatch.setattr(app.state.studio_runtime.coordinator, "schedule", fail_schedule)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        url = f"/studio/conversations/{conversation_id}/runs"
+        payload = {"client_request_id": "schedule", "brief": "hello"}
+        assert client.post(url, json=payload).status_code == 500
+        retry = client.post(url, json=payload)
+        assert retry.status_code == 202
+        assert retry.json()["status"] == "interrupted"
+        events = client.get(f"/studio/conversations/{conversation_id}/events").json()
+        assert events["items"][0]["data"]["status"] == "interrupted"
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_source_storage_failure_retries_same_event_atomically(
+    tmp_path, monkeypatch, restarted
+):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    app = make_app(tmp_path, FakeText())
+    store = app.state.studio_runtime.artifact_store
+    original_save = store.save
+    buffer = BytesIO()
+    Image.new("RGB", (2, 2), "red").save(buffer, format="PNG")
+    source = buffer.getvalue()
+    calls = []
+
+    def fail_save(*args):
+        raise OSError("secret filesystem path")
+
+    async def edit(image, media_type, prompt, mode):
+        calls.append(image)
+        return source
+
+    app.state.image_edits_client.edit_image = edit
+    monkeypatch.setattr(store, "save", fail_save)
+    with TestClient(app) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        url = f"/studio/conversations/{conversation_id}/image-requests"
+        fields = {"client_request_id": "key", "prompt": "p", "mode": "edit"}
+
+        def send():
+            return client.post(url, data=fields, files={"image": ("a.png", source)})
+
+        failed = send()
+        assert failed.status_code == 503
+        assert "secret filesystem path" not in failed.text
+        events = client.get(f"/studio/conversations/{conversation_id}/events").json()
+        assert events["items"][0]["data"]["status"] == "failed"
+        assert events["items"][0]["data"]["source_artifact_id"] is None
+        image_id = events["items"][0]["data"]["id"]
+        event_id = events["items"][0]["id"]
+        conflict = client.post(
+            url,
+            data={**fields, "prompt": "different"},
+            files={"image": ("a.png", source)},
+        )
+        assert conflict.status_code == 409
+        assert calls == []
+        if restarted:
+            with sqlite3.connect(tmp_path / "studio.db") as connection:
+                connection.execute(
+                    "UPDATE image_requests SET status = 'interrupted', "
+                    "error = NULL, error_status = NULL WHERE id = ?",
+                    (image_id,),
+                )
+        started = threading.Event()
+        release = threading.Event()
+
+        def delayed_save(*args):
+            started.set()
+            release.wait(3)
+            return original_save(*args)
+
+        monkeypatch.setattr(store, "save", delayed_save)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            running = pool.submit(send)
+            try:
+                assert started.wait(3)
+                duplicate = send()
+                assert duplicate.status_code == 200
+                assert duplicate.json()["id"] == image_id
+                assert duplicate.json()["status"] == "pending"
+            finally:
+                release.set()
+            retry = running.result(timeout=3)
+        assert retry.status_code == 200
+        assert retry.json()["status"] == "succeeded"
+        assert retry.json()["id"] == image_id
+        events = client.get(f"/studio/conversations/{conversation_id}/events").json()
+        assert [event["id"] for event in events["items"]] == [event_id]
+        assert events["items"][0]["data"]["status"] == "succeeded"
+        assert calls == [source]
+
+
+def test_run_commit_finishes_and_schedules_after_request_cancellation(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    app = make_app(tmp_path, FakeText())
+    with sqlite3.connect(tmp_path / "studio.db") as connection:
+        connection.execute("INSERT INTO conversations (id, title) VALUES ('c', 'old')")
+    runtime = app.state.studio_runtime
+    original_commit = AsyncSession.commit
+
+    async def scenario():
+        committed = asyncio.Event()
+        release = asyncio.Event()
+        scheduled = asyncio.Event()
+
+        async def delayed_commit(session):
+            await original_commit(session)
+            committed.set()
+            await release.wait()
+
+        async def execute(run_id, start_step_id=None):
+            scheduled.set()
+
+        monkeypatch.setattr(AsyncSession, "commit", delayed_commit)
+        monkeypatch.setattr(runtime.pipeline, "execute", execute)
+        task = asyncio.create_task(
+            create_conversation_run(
+                "c",
+                ConversationRunRequest(client_request_id="key", brief="hello"),
+                runtime,
+            )
+        )
+        await asyncio.wait_for(committed.wait(), timeout=3)
+        task.cancel()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await asyncio.wait_for(scheduled.wait(), timeout=3)
+        await runtime.coordinator.shutdown()
+        await runtime.database.dispose()
+
+    asyncio.run(scenario())
+    with sqlite3.connect(tmp_path / "studio.db") as connection:
+        assert connection.execute("SELECT count(*) FROM runs").fetchone() == (1,)
+        assert connection.execute(
+            "SELECT count(*) FROM conversation_events WHERE kind = 'run'"
+        ).fetchone() == (1,)

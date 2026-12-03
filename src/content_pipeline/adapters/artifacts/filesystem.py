@@ -1,0 +1,36 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import BinaryIO
+from uuid import uuid4
+
+from content_pipeline.domain.runs import ArtifactRef
+
+
+class FilesystemArtifactStore:
+    def __init__(self, root: str | Path) -> None:
+        self.root = Path(root).resolve()
+
+    def save(self, run_id: str, content: bytes, media_type: str) -> ArtifactRef:
+        artifact_id = uuid4().hex
+        directory = self.root / uuid4().hex
+        directory.mkdir(parents=True, exist_ok=False)
+        (directory / artifact_id).write_bytes(content)
+        (directory / f"{artifact_id}.media").write_text(media_type, encoding="utf-8")
+        return ArtifactRef(artifact_id=artifact_id, media_type=media_type)
+
+    def open(self, artifact_id: str) -> tuple[BinaryIO, str]:
+        if len(artifact_id) != 32 or any(
+            c not in "0123456789abcdef" for c in artifact_id
+        ):
+            raise ValueError("invalid artifact id")
+        matches = list(self.root.glob(f"*/{artifact_id}"))
+        if len(matches) != 1 or not matches[0].is_file():
+            raise KeyError(artifact_id)
+        path = matches[0].resolve()
+        if not path.is_relative_to(self.root):
+            raise ValueError("artifact path outside root")
+        media_path = path.with_name(f"{artifact_id}.media").resolve()
+        if not media_path.is_relative_to(self.root):
+            raise ValueError("artifact media path outside root")
+        return path.open("rb"), media_path.read_text(encoding="utf-8")

@@ -1,32 +1,182 @@
-# Content pipeline
+<div align="center">
 
-Python 3.12+ API and backend for a fixed, five-step content workflow. Local development without Docker requires [uv](https://docs.astral.sh/uv/).
- 
+<img src="public/logo-mark.svg" alt="wiseAI N mark" width="40" height="40">
 
-## Docker Compose
+# wiseAI Content Pipeline
 
-Requires Docker Engine and Docker Compose. Create `.env` from `.env.example` only if it does not already exist, then set `LITELLM_PROXY_API_KEY` and `XAH_API_KEY`. Never place real keys in the example file.
+FastAPI backend for platform-specific content and image generation.
 
-```sh
-test -f .env || cp .env.example .env
-docker compose up --build -d
+<p align="center"><a href="https://www.python.org/"><img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&amp;logoColor=white&amp;style=flat-square"></a>&nbsp;&nbsp;<a href="https://fastapi.tiangolo.com/"><img alt="FastAPI backend" src="https://img.shields.io/badge/FastAPI-backend-009688?logo=fastapi&amp;logoColor=white&amp;style=flat-square"></a>&nbsp;&nbsp;<a href="https://docs.docker.com/compose/"><img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&amp;logoColor=white&amp;style=flat-square"></a></p>
+
+</div>
+
+---
+
+## Overview
+
+Backend-only service for platform-specific copy and image generation. The API supports automatic and manual runs, conversation-based chat and run creation, image requests and edits, platform profiles, and filesystem-backed artifacts.
+
+## Pipeline
+
+```mermaid
+flowchart TD
+    Request["POST /studio/runs<br/>brief + platforms / content options"] --> Resolve["Resolve platform profiles<br/>merge defaults → profile → overrides"]
+    Resolve --> Snapshot["Persist configuration snapshot"]
+    Snapshot --> Mode{"Execution mode"}
+
+    Mode -->|automatic| Queue["Create queued run<br/>schedule in API process"]
+    Queue --> Execute["Execute remaining pipeline steps"]
+    Mode -->|manual| Ready["Create ready run"]
+    Ready --> Next["POST /studio/runs/{run_id}/steps/next"]
+    Next --> ManualStep["Execute only the next step"]
+    ManualStep -->|repeat until complete| Next
+
+    Execute --> Input["input"]
+    Input --> Normalize["normalize_brief"]
+    Normalize --> Optimize["optimize_input"]
+    Optimize --> Posts["generate_posts<br/>generate each selected platform<br/>validate copy constraints"]
+    Posts --> Prompts["generate_image_prompts<br/>for generated posts and image variants"]
+    Prompts --> Images["generate_image<br/>generate variants"]
+    Images --> Result{"Run result"}
+    Result -->|succeeded| Done["Persist run results and artifacts"]
+    Result -->|failed| Failed["Keep successful platform results<br/>record failed branches / variants"]
+    Failed --> Resume["POST /studio/runs/{run_id}/resume"]
+    Resume --> Execute
+    Failed --> Retry["POST /studio/runs/{run_id}/image-variants/{variant_id}/retry"]
+    Retry --> Images
+
+    StepTest["POST /studio/step-tests<br/>create run for one selected step"] --> TestStep["Execute selected step only"]
+    Startup["API startup"] -.-> Interrupted["Mark queued/running runs interrupted<br/>do not auto-resume"]
 ```
 
-Compose starts the FastAPI backend and LiteLLM Proxy. The API applies Alembic migrations at startup; no frontend is included.
+Manual runs advance one step at a time; automatic runs execute through the in-process coordinator. Platform copy generation and validation happen inside `generate_posts`, not as a separate pipeline step. A failed platform does not discard successful platform results. Resume starts at the first failed step; image retry targets one failed variant. Runs still queued or running at API startup become interrupted.
 
-The proxy image installs the pinned `litellm[proxy]` dependencies from `docker/litellm/requirements.txt`. To update the proxy, edit `docker/litellm/requirements.in`, regenerate the lock with `uv pip compile docker/litellm/requirements.in --python-version 3.12 --no-emit-index-url -o docker/litellm/requirements.txt`, and rebuild.
+## Quick start
 
-The API runs image generation through the configured upstream model and may incur charges.
+Requirements: Docker Engine, Docker Compose, and XAH API credentials. Copy `.env.example` to `.env`, then set both required secrets:
 
 ```sh
+cp .env.example .env
+# Set LITELLM_PROXY_API_KEY and XAH_API_KEY in .env.
+docker compose up --build -d
 docker compose ps
+```
+
+Compose starts the `litellm` proxy and `api`; the API waits for LiteLLM's health check. The API is published at `http://localhost:9910`; Swagger is at [`/docs`](http://localhost:9910/docs). Container health checks confirm service liveness, not upstream model access.
+
+Useful operations:
+
+```sh
 docker compose logs --tail=100 api
 docker compose logs --tail=100 litellm
 docker compose restart
 docker compose down
 ```
 
-SQLite and Studio artifacts live in the `studio-data` Docker volume, separate from the host's `./data`. Existing host images are not imported or attached to a Studio run. `docker compose down` retains the volume; `docker compose down -v` deletes it and its contents.
+The proxy dependencies are pinned in `docker/litellm/requirements.txt`. To update them, edit `docker/litellm/requirements.in`, regenerate the lock file, then rebuild:
+
+```sh
+uv pip compile docker/litellm/requirements.in --python-version 3.12 --no-emit-index-url -o docker/litellm/requirements.txt
+docker compose up --build -d
+```
+
+## Configuration
+
+| Setting | Purpose |
+| --- | --- |
+| `LITELLM_PROXY_API_KEY` | Shared key used by the API to authenticate to LiteLLM and by LiteLLM to protect its proxy. Required by Compose. |
+| `XAH_API_KEY` | LiteLLM credential for the XAH upstream provider. Required by Compose. |
+| `LITELLM_PROXY_URL` | API's proxy URL; default `http://localhost:4000`. Compose sets `http://litellm:4000/v1`. |
+| `STUDIO_DATABASE_URL` | Async SQLite URL; default `sqlite+aiosqlite:///./data/studio.db`. |
+| `STUDIO_ARTIFACT_ROOT` | Artifact directory; default `data/artifacts`. Compose sets `/data/artifacts`. |
+| `STUDIO_PLATFORM_CONFIG_PATH` | Platform-profile YAML path; default `config/platforms.yaml`. |
+
+Platform profiles are in `config/platforms.yaml`; LiteLLM aliases are in `config/litellm_config.yaml`; prompt templates are in `prompts/`. Profiles define language, models, retries, timeouts, copy limits, and image sizes. Defaults, profile values, and run overrides are merged in that order.
+
+| Platform | Max characters | Image aspect |
+| --- | ---: | --- |
+| Facebook | 1,200 | 1:1 |
+| Instagram | 1,800 | 1:1 |
+| TikTok | 300 | 9:16 |
+| LinkedIn | 1,800 | 16:9 |
+
+`.env.example` contains placeholders only; keep real credentials in `.env`.
+
+## API
+
+Swagger at `/docs` is the interactive API reference.
+
+| Area | Routes |
+| --- | --- |
+| Health | `GET /health`, `GET /health/llm`, `POST /health/llm/check` |
+| Studio | `GET /studio/platforms`, `GET /studio/pipeline`, `GET/PUT /studio/pipeline/config`, run creation and lifecycle under `/studio/runs`, `POST /studio/step-tests` |
+| Conversations | Conversation list/create, messages, events, runs, and image requests under `/studio/conversations`; `GET /studio/runs` lists runs |
+| Media | `GET /studio/artifacts/{artifact_id}`, image edits under `/studio/image-edits` |
+
+`GET /health/llm` checks the proxy without calling a model. `POST /health/llm/check` makes real requests to both configured model aliases and may incur provider charges. Conversation image requests use multipart upload; uploaded source images are limited to 10 MiB.
+
+Example `POST /studio/runs`:
+
+```json
+{
+  "brief": "Ra mắt dòng cà phê cold brew",
+  "platforms": ["facebook", "instagram"],
+  "overrides": {
+    "instagram": {
+      "copy": {
+        "max_chars": 1800
+      }
+    }
+  }
+}
+```
+
+Automatic runs are queued and executed asynchronously by an in-process coordinator. Manual runs start `ready` and advance through `/studio/runs/{run_id}/steps/next`. On API startup, queued or running runs are marked interrupted; they are not automatically restarted. Pipeline configuration endpoints exist, but all six steps currently use `EmptyConfig`.
+
+## Local development
+
+```sh
+uv sync
+test -f .env || cp .env.example .env
+set -a
+. ./.env
+set +a
+uv tool run --from 'litellm[proxy]' litellm \
+  --config config/litellm_config.yaml \
+  --host 127.0.0.1 \
+  --port 4000
+```
+
+In another terminal, load `.env`, run migrations, and start the API:
+
+```sh
+set -a
+. ./.env
+set +a
+mkdir -p data
+uv run alembic upgrade head
+uv run uvicorn content_pipeline.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+## Project structure
+
+```text
+src/content_pipeline/
+├── api/                         HTTP routes
+├── application/pipeline/        Run orchestration
+├── application/steps/           Step definitions and executors
+├── domain/                      Pipeline and run contracts
+├── adapters/                    LiteLLM and artifact I/O
+└── infrastructure/persistence/  SQLite and repositories
+
+alembic/     Database migrations
+config/      Platform and model configuration
+prompts/     Platform prompt templates
+tests/       Unit and integration tests
+public/      README logo
+```
+
+SQLite and artifacts live in the `studio-data` Docker volume mounted at `/data`, separate from the host's `./data`. Existing host images are not imported into runs. `docker compose down` retains the volume; `docker compose down -v` deletes it and its contents.
 
 For a consistent backup, stop the stack first, then archive the volume without starting the API:
 
@@ -35,77 +185,7 @@ docker compose down
 docker compose run --rm --no-deps --entrypoint tar api -C /data -cf - . > studio-data-backup.tar
 ```
 
-If startup fails, check that keys are set and `docker compose logs` shows successful migrations and proxy startup. A container healthcheck does not verify upstream model access.
-
-## Local setup
-
-```sh
-uv sync
-test -f .env || cp .env.example .env
-```
-
-```sh
-set -a
-. ./.env
-set +a
-uv tool run --from 'litellm[proxy]' litellm --config config/litellm_config.yaml --host 127.0.0.1 --port 4000
-```
-
-Apply database migrations before starting the backend:
-
-```sh
-mkdir -p data
-uv run alembic upgrade head
-```
-
-The default SQLite database is `./data/studio.db`; artifacts are stored under `data/artifacts`.
-
-Start the API:
-
-```sh
-uv run uvicorn content_pipeline.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-The API provides `GET /health` and the routes below.
-
-For LiteLLM diagnostics, `GET /health/llm` checks proxy access without invoking a model. `POST /health/llm/check` probes both model aliases by default; pass `{"models":["content-text"]}` or `{"models":["content-image"]}` to check one. Model probes make real upstream requests and may incur charges. Results report per-model status without returning model output or upstream error details.
-
-```sh
-curl -fsS http://localhost:9910/health/llm
-curl -fsS -X POST http://localhost:9910/health/llm/check \
-  -H 'Content-Type: application/json' \
-  -d '{"models":["content-text","content-image"]}'
-```
-
-## Workflow and API
-
-The fixed six-step sequence is `input` → `normalize_brief` → `optimize_input` → `generate_posts` → `generate_image_prompts` → `generate_image`. The Studio API exposes:
-
-- `GET /studio/platforms`
-- `GET /studio/pipeline`, `GET /studio/pipeline/config`, `PUT /studio/pipeline/config`
-- `POST /studio/runs`, `GET /studio/runs/{run_id}`, `POST /studio/runs/{run_id}/resume`
-- `POST /studio/step-tests`
-- `GET /studio/artifacts/{artifact_id}`
-
-The compact run request can select platform profiles and override safe fields:
-
-```json
-{
-  "brief": "Ra mắt dòng cà phê cold brew",
-  "platforms": ["facebook", "instagram"],
-  "overrides": {
-    "instagram": {"copy": {"max_chars": 1800}}
-  }
-}
-```
-
-Resolution order is `defaults < platform profile < run override`; the resolved configuration is snapshotted with the run. Copy length counts the rendered caption, CTA, hashtags and separators. A platform failure is retained separately from successful platform output and resume re-runs only failed branches.
-
-Configuration endpoints exist, but all six steps currently use `EmptyConfig`; there are no editable per-step options yet. Runs execute asynchronously after being accepted as `queued`. Failed runs can be resumed from the first failed step; queued or running runs found at process startup are marked interrupted and are not automatically restarted.
-
-To add or change steps, update the step definitions and their ordered IDs in `src/content_pipeline/application/steps/definitions.py`, implement matching executors in `src/content_pipeline/application/steps/implementations.py`, and register all executors with the default registry.
-
-The test-only API preview app at `tests.support.studio_preview:app` uses deterministic injected adapters and isolated storage. It makes no model/provider requests and requires no real model credentials. Apply its migrations, then start the API:
+The test-only API preview app at `tests.support.studio_preview:app` uses deterministic adapters and isolated storage. It makes no provider requests:
 
 ```sh
 mkdir -p data
@@ -113,9 +193,9 @@ STUDIO_DATABASE_URL=sqlite+aiosqlite:///./data/studio-preview.db uv run alembic 
 LITELLM_PROXY_API_KEY=preview-placeholder STUDIO_DATABASE_URL=sqlite+aiosqlite:///./data/studio-preview.db uv run uvicorn tests.support.studio_preview:app --host 127.0.0.1 --port 8000
 ```
 
-Preview data uses `./data/studio-preview.db` and `./data/studio-preview-artifacts`. Include `STUDIO_PREVIEW_FAIL` in a submitted brief to make `normalize_brief` fail deterministically.
+Preview data uses `./data/studio-preview.db` and `./data/studio-preview-artifacts`. Include `STUDIO_PREVIEW_FAIL` in a brief to make `normalize_brief` fail deterministically.
 
-## Backend quality commands
+## Data and checks
 
 ```sh
 uv run pytest -q

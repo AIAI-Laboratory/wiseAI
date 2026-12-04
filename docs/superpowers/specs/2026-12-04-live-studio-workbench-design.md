@@ -1,21 +1,21 @@
 # Đặc tả thiết kế: Studio workbench gọn, dữ liệu cập nhật nền
 
-- **Trạng thái:** Bản nháp chờ người dùng duyệt spec; hướng workbench đã được duyệt trong hội thoại
+- **Trạng thái:** Đặc tả cập nhật theo yêu cầu UX thân thiện và phủ API Studio; chờ người dùng duyệt
 - **Ngày:** 2026-12-04
-- **Phạm vi:** Tổ chức lại UI Studio hiện có; dùng API và dữ liệu thật; thêm đồng bộ nền bằng polling
+- **Phạm vi:** Tổ chức lại UI Studio, hoàn thiện các luồng gọi API hiện có và đồng bộ nền bằng polling
 - **Tham chiếu:** VS Code Workbench/editor layout, chỉ mượn nguyên tắc sidebar + editor canvas + tab/panel và mật độ compact; không sao chép nhận diện, màu hoặc chi tiết giao diện
 
 ## 1. Mục tiêu người dùng
 
-Người dùng cần một workspace Studio gọn, rõ, tận dụng toàn bộ vùng trung tâm thay vì để form và khoảng đệm làm trang dài. Luồng hội thoại, tạo pipeline/run, chỉnh ảnh và lịch sử vẫn dùng dữ liệu backend thật. Người dùng nhìn thấy cập nhật mới mà không phải tải lại trang.
+Người dùng cần workspace Studio gọn, rõ, tận dụng toàn bộ vùng trung tâm. Mọi luồng Studio có API phù hợp phải có nơi thao tác/trạng thái dễ hiểu trong UI, dùng dữ liệu backend thật; người dùng nhìn thấy cập nhật mới mà không cần tải lại trang.
 
 Thành công khi:
 
 - Sidebar lịch sử vẫn truy cập được; canvas trung tâm chiếm toàn bộ phần ngang còn lại, không bị giới hạn bởi một `max-width` cố định.
 - Hội thoại, Pipeline, Hình ảnh là các vùng làm việc tách bạch; chỉ vùng được chọn chiếm canvas, không xếp mọi form thành một trang dài.
 - Chuyển tab không làm mất bản nháp form; polling không làm mất nội dung đang gõ, lựa chọn hiện tại hoặc tạo sự kiện/tin nhắn trùng.
-- Dữ liệu hiển thị lấy từ API hiện có; không dùng fixture, dữ liệu giả hoặc mockup trong bản chạy.
-- Các thay đổi bên ngoài phiên hiện tại được đồng bộ nền theo lựa chọn polling khoảng 2,5 giây.
+- Production UI dùng dữ liệu thật; mọi API Studio hướng tới người dùng có điểm truy cập, trạng thái phản hồi và xử lý lỗi rõ. Không có nút giả hoặc mockup tĩnh.
+- Thay đổi từ phiên khác được đồng bộ nền theo lựa chọn polling khoảng 2,5 giây, không gọi model/provider trong nền.
 
 ## 2. Đọc giao diện và hướng thị giác
 
@@ -36,39 +36,52 @@ VS Code mô tả workbench gồm editor chính cùng primary/secondary sidebar, 
 ### 3.1 Workspace shell
 
 - Desktop: một sidebar lịch sử có chiều rộng ổn định khoảng 240 px và một vùng main `minmax(0, 1fr)` chiếm phần còn lại.
-- Sidebar giữ tạo hội thoại, điều hướng Studio/run history, hội thoại gần đây, run gần đây và workspace identity. Các điều hướng hiện có phải dẫn đến vùng thật.
+- Sidebar giữ tạo hội thoại, điều hướng Studio/run history, hội thoại gần đây, run gần đây và workspace identity; chân sidebar có trạng thái kết nối thật cùng lối mở kiểm tra chi tiết.
 - Vùng main có tab strip compact và panel đang chọn. Không thêm secondary sidebar chỉ để lấp chỗ.
 - Màn nhỏ: sidebar tiếp tục mở bằng drawer hiện có, có scrim, đóng bằng Escape và trả focus về nút mở. Tab strip và nội dung không tràn ngang; document cuộn tự nhiên thay vì khóa chiều cao gây che form khi bàn phím ảo mở.
 
 ### 3.2 Tab và panel
 
 - `Hội thoại`: tiêu đề hội thoại đang chọn, message list, timeline và form gửi tin nhắn. Message list/timeline tiếp tục đọc dữ liệu từ `StudioState`.
-- `Pipeline`: form brief/chế độ/platform và `RunPanel` cho run đang chọn. Run detail vẫn hiển thị step, lỗi, artifact và các hành động backend hiện có.
-- `Hình ảnh`: `ImageComposer` giữ giới hạn file, mode, prompt, feedback và request API hiện có.
+- `Pipeline`: form brief/chế độ/platform lấy lựa chọn và mặc định từ API; danh sách/chi tiết run, pipeline metadata, cấu hình thực sự có schema và action test step. Không dựng form từ dữ liệu giả.
+- `Hình ảnh`: form upload/prompt/mode, lịch sử chỉnh ảnh và preview artifact; giữ request API hiện có. Tách rõ ảnh trong hội thoại và image edit độc lập.
 - Chọn run từ sidebar đặt run đó làm selected run và chuyển sang Pipeline. Tạo run mới vẫn gọi flow hiện tại và hiển thị detail trong Pipeline.
 - Tab dùng control có tên truy cập được, trạng thái selected rõ, thứ tự DOM trùng thứ tự trực quan và hỗ trợ bàn phím. Đổi tab không unmount mất draft của panel khác.
 - Loading, error và empty states hiện có tiếp tục được giữ; lỗi khi polling không xóa dữ liệu tốt gần nhất và phải phân biệt với lỗi submit.
 
 ### 3.3 Đồng bộ dữ liệu realtime bằng polling
 
-Người dùng chọn polling khoảng 2,5 giây. Không thêm SSE/WebSocket hoặc endpoint backend mới trong thiết kế này.
+Người dùng chọn polling khoảng 2,5 giây. Không thêm SSE/WebSocket hoặc endpoint backend mới.
 
-- Khi trang đang hiển thị, định kỳ đọc conversation list, run list và events của hội thoại đang chọn; chỉ đọc chi tiết run khi run được chọn còn `queued`/`running`.
-- Messages được tải đầy đủ khi mở/chọn hội thoại. Poll events theo `after_id`, áp dụng `event.data` theo loại và merge theo ID; xử lý các trang `next_after_id` cho tới khi bắt kịp, không tải lại toàn bộ messages/timeline mỗi chu kỳ.
-
+- Khi mở app, đọc `/health`, `/health/llm`, `/studio/platforms`, `/studio/pipeline`, `/studio/pipeline/config`, danh sách conversations và runs. Tải messages/events khi chọn conversation; tải lịch sử image edits khi mở tab Hình ảnh; tải chi tiết run khi chọn run.
+- Khi tab đang hiển thị, poll conversation list, run list và events của conversation đang chọn; chỉ poll run detail nếu run đang chọn còn `queued`/`running`. Không poll health, metadata, config hoặc gọi mutation.
+- Messages tải đầy đủ lúc mở/chọn hội thoại. Poll events bằng `after_id`, merge event payload theo ID; theo `next_after_id` tới khi bắt kịp để không tải lại toàn bộ timeline mỗi chu kỳ.
 - Dừng polling khi `document.visibilityState` là hidden; chạy lại và refresh ngay khi tab hiển thị lại.
-- Dùng một chu kỳ đồng bộ có single-flight guard; không để chu kỳ mới chồng request cũ. Sau thao tác submit, refresh dữ liệu liên quan ngay, không chờ hết chu kỳ.
-- Merge theo ID và giữ thứ tự API; giữ conversation đang chọn dù sidebar được cập nhật; giữ bản nháp và selection form khi response nền về.
-- Nếu polling lỗi, giữ dữ liệu gần nhất và thông báo không gây chặn rằng dữ liệu có thể đã cũ; thao tác submit vẫn giữ trạng thái pending/error hiện tại.
-- Chỉ dùng các GET API same-origin hiện có; polling không gọi model/provider, health probe hoặc route mutation.
-- `POST /messages` vẫn là request đồng bộ hiện có; polling đồng bộ dữ liệu đã được lưu, không stream từng token trong lúc model đang trả lời.
+- Dùng một chu kỳ đồng bộ có single-flight guard. Sau thao tác người dùng, refresh dữ liệu liên quan ngay; merge theo ID và giữ thứ tự API, selection, drafts và lựa chọn form.
+- Khi poll lỗi, giữ dữ liệu tốt gần nhất và hiện dấu hiệu dữ liệu có thể cũ; không biến lỗi đồng bộ thành lỗi submit.
+- Chỉ dùng GET API same-origin trong đồng bộ nền. Mọi POST/PUT hoặc request có thể chạy model/provider chỉ được gọi sau hành động rõ ràng của người dùng.
+- `POST /messages` vẫn đồng bộ như API hiện có; polling phản ánh dữ liệu đã lưu, không stream từng token trong lúc model trả lời.
 
 ## 4. Ranh giới dữ liệu và API
 
-- Giữ các contracts hiện có trong `web/src/api/client.ts` và FastAPI; không đổi payload, status, persistence, migrations hoặc retry semantics.
-- Dùng list conversations/messages/events/runs, `GET /studio/runs/{run_id}` và các action hiện có. Events lấy theo `after_id` nếu server trả `next_after_id`.
-- Không đưa credentials vào client; không gọi LiteLLM/provider trực tiếp.
-- Không đổi nguồn sự thật dữ liệu: backend persistence/API; component test có thể dùng fixtures riêng nhưng production browser kiểm tra bằng dữ liệu API đang phục vụ.
+- Không đổi API contract, persistence, migrations, retry semantics hoặc business logic backend; bổ sung client types/methods và UI chỉ để gọi các route đã có.
+- Mỗi route dưới đây có đúng vùng UI, dữ liệu hiển thị và cách gọi. Read theo lúc mở/chọn/refresh; mutation theo submit/click rõ ràng. Danh sách có `next_offset` cần có thao tác tải thêm.
+
+| API hiện có | Vùng UI / thời điểm gọi |
+|---|---|
+| `GET /health`, `GET /health/llm` | Trạng thái kết nối nhỏ ở sidebar; đọc khi khởi động và khi người dùng yêu cầu kiểm tra lại, không poll mỗi 2,5 giây. |
+| `POST /health/llm/check` | Mục kiểm tra model trong trạng thái kết nối; chọn text/image rồi chủ động chạy. Báo rõ đây là request tới model/provider, không tự chạy nền. |
+| `GET /studio/platforms`, `GET /studio/pipeline`, `GET /studio/pipeline/config` | Nạp danh sách platform/defaults, step metadata và config thật; dùng làm nguồn cho form Pipeline. |
+| `PUT /studio/pipeline/config` | Lưu ở phần cấu hình Pipeline khi backend schema có field chỉnh sửa; chỉ hiện field được schema hỗ trợ, không thêm JSON editor tùy tiện. Registry hiện tại dùng `EmptyConfig` cho cả sáu step, nên chỉ giải thích cấu hình chưa chỉnh được; không tạo nút Save hoặc gửi PUT rỗng vô nghĩa. |
+| `GET/POST /studio/conversations`, `GET /studio/conversations/{id}/messages`, `GET /studio/conversations/{id}/events`, `POST /studio/conversations/{id}/messages` | Sidebar và tab Hội thoại; tạo hội thoại, mở lịch sử, đồng bộ events và gửi message bằng thao tác rõ ràng. |
+| `GET /studio/runs`, `GET /studio/runs/{id}`, `POST /studio/runs`, `POST /studio/conversations/{id}/runs`, `POST /studio/runs/{id}/steps/next`, `POST /studio/runs/{id}/resume`, `POST /studio/runs/{id}/image-variants/{variant_id}/retry` | Sidebar/ Pipeline; tạo run độc lập hoặc gắn conversation, mở/poll chi tiết, advance manual step, resume và retry variant đúng trạng thái API cho phép. |
+| `POST /studio/step-tests` | Hành động test step trong Pipeline; chọn đúng step và dùng một source run hoặc input override. Chỉ chạy khi người dùng xác nhận; báo rõ có thể tạo run/provider work. |
+| `POST /studio/conversations/{id}/image-requests`, `POST /studio/image-edits`, `GET /studio/image-edits`, `GET /studio/image-edits/{artifact_id}`, `GET /studio/artifacts/{artifact_id}` | Tab Hình ảnh và timeline; gửi yêu cầu, xem lịch sử/phản hồi và mở đúng artifact route theo loại. Tải lịch sử theo trang. |
+
+- `GET /health/llm` chỉ phản ánh khả năng kết nối proxy; `POST /health/llm/check` thực sự gửi probe tới model. Không gộp hai trạng thái này hoặc tự gọi probe trong polling.
+- Các action chat/run/image/test có thể phát sinh provider work; nêu rõ hành động và trạng thái pending/success/error, không tự retry mutation.
+- Dùng API same-origin; không đưa credentials vào client hoặc gọi provider trực tiếp. Backend/API vẫn là nguồn sự thật; fixture chỉ được dùng trong tests.
+- Registry hiện tại gán `EmptyConfig` cho cả sáu step; không có giá trị cấu hình hợp lệ để lưu qua PUT. Nếu schema backend đổi, UI sinh control từ metadata thật trước khi bật Save.
 
 ## 5. Responsive và accessibility
 
@@ -80,16 +93,17 @@ Người dùng chọn polling khoảng 2,5 giây. Không thêm SSE/WebSocket ho�
 ## 6. Phạm vi không làm
 
 - Không làm mockup/prototype tĩnh hoặc thêm dữ liệu mẫu vào production.
-- Không thêm SSE/WebSocket, service mới, endpoint backend, auth/multi-user, database schema/migration, provider call hoặc đổi business logic.
-- Không thêm tính năng drag-resize panel, layout editor, theme toggle, command palette hay hoạt ảnh mới.
-- Không đổi tính năng chat/run/image/artifact ngoài việc đặt chúng vào các panel workbench và cập nhật dữ liệu GET nền.
+- Không thêm SSE/WebSocket, service/endpoint backend, auth/multi-user, schema/migration hoặc đổi business logic.
+- Không thêm provider call tự động. Các API đã có khả năng gọi model chỉ được nối với submit/click rõ ràng và cảnh báo phù hợp; không gọi từ polling hay render.
+- Không thêm drag-resize panel, layout editor, theme toggle, command palette hoặc hoạt ảnh mới.
+- Không tự mở rộng tính năng chat/run/image/artifact ngoài các route và hành động hiện có được liệt kê ở phần API coverage.
 
 ## 7. Kiểm chứng và tiêu chí chấp nhận
 
-1. Component tests xác nhận ba tab mở đúng panel, tab keyboard hoạt động, chuyển tab giữ draft, chọn run từ sidebar mở Pipeline và giữ run đúng ID.
-2. Polling tests dùng fake timers/API fixtures xác nhận chu kỳ khoảng 2,5 giây chỉ chạy khi tab visible, tiếp tục ngay khi visible lại, không chồng request/nhân đôi IDs, giữ selection/draft và phản ánh events mới.
-3. Existing API client tests và Studio tests tiếp tục pass; typecheck/build frontend pass.
-4. Browser smoke trên app Docker đang chạy với API data thật: desktop/mobile/zoom, tab navigation, tạo/chọn hội thoại, mở run, forms, không có tràn ngang hoặc console error.
+1. Component tests xác nhận ba tab, bàn phím, giữ drafts, chọn run và trạng thái loading/empty/error; mọi route cho phép thao tác có ý nghĩa theo contract hiện tại đều có client contract và UI trigger/read path tương ứng.
+2. Polling tests dùng fake timers/API fixtures xác nhận khoảng 2,5 giây, visibility, single-flight, merge theo ID và giữ selection/draft; diagnostics/provider mutations không được gọi bởi polling.
+3. Client tests xác nhận URL, method, payload, pagination, error handling cho route metadata/config, conversation, run, image, health và step-test; provider được mock, không phát sinh request tính phí.
+4. Browser smoke trên app Docker dùng API data thật ở desktop/mobile/zoom: luồng tạo/chọn hội thoại, run, ảnh, lịch sử/artifact và diagnostics có states rõ, không tràn ngang/console error. Không bấm action thực gọi provider trong smoke.
 5. Docker build/recreate thành công; API health và frontend `/` trả 200; volume dữ liệu không bị xóa.
 
 ## 8. Căn cứ hiện trạng
@@ -100,4 +114,9 @@ Người dùng chọn polling khoảng 2,5 giây. Không thêm SSE/WebSocket ho�
 - `web/src/features/studio/useStudio.ts:101-132`: initial load conversation/run list và selected conversation.
 - `web/src/features/studio/useStudio.ts:234-241`: run detail hiện poll mỗi 2,5 giây khi trạng thái queued/running.
 - `web/src/api/client.ts:140-153,202-206`: list conversations, events/messages, runs và run detail dùng API same-origin; events hỗ trợ `after_id`.
+- `src/content_pipeline/api/studio.py:205-237,284-321,433-549`: platform/pipeline/config, run, step, resume, retry và step-test routes.
+- `src/content_pipeline/api/health.py:49-115`: health, proxy health và model probe có side effects khác nhau.
+- `src/content_pipeline/api/image_edits.py:279-388`: image edit, paginated history và artifact retrieval.
+- `web/src/api/client.ts:80-130,139-257`: client hiện có; `getPlatforms`/`getPipeline` chưa được dùng bởi UI, còn config, step-test, image history và health chưa có client methods.
+- `src/content_pipeline/application/steps/definitions.py:22-24,82-145`: cả sáu step dùng `EmptyConfig`; step fields là input metadata, không phải config values.
 - VS Code reference: [User interface](https://code.visualstudio.com/docs/getstarted/userinterface), [Custom Layout](https://code.visualstudio.com/docs/configure/custom-layout).

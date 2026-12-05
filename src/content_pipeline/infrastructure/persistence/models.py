@@ -72,6 +72,7 @@ class ArtifactDeletionModel(Base):
     __tablename__ = "artifact_deletions"
     artifact_id: Mapped[str] = mapped_column(String, primary_key=True)
 
+
 class ChatMessageModel(Base):
     __tablename__ = "chat_messages"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

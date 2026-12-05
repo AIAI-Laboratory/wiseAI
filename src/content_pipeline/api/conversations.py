@@ -134,6 +134,7 @@ async def _chat_response(
 class ConversationDeletingError(RuntimeError):
     pass
 
+
 class ConversationService:
     def __init__(self, database: Database, client: ChatClient) -> None:
         self.database = database

@@ -29,9 +29,9 @@ class ArtifactDeleter(Protocol):
 class ConversationNotFound(LookupError):
     pass
 
+
 class ConversationHasActiveRuns(RuntimeError):
     pass
-
 
 
 class ConversationHasPendingWork(RuntimeError):
@@ -68,9 +68,7 @@ class ConversationDeletionService:
                     )
                 )
             )
-            run_ids = {
-                event.reference_id for event in events if event.kind == "run"
-            }
+            run_ids = {event.reference_id for event in events if event.kind == "run"}
             image_ids = {
                 event.reference_id for event in events if event.kind == "image"
             }
@@ -84,10 +82,12 @@ class ConversationDeletionService:
                 raise ConversationHasActiveRuns(conversation_id)
 
             pending_chat = await session.scalar(
-                select(ChatMessageModel.id).where(
+                select(ChatMessageModel.id)
+                .where(
                     ChatMessageModel.conversation_id == conversation_id,
                     ChatMessageModel.status == "pending",
-                ).limit(1)
+                )
+                .limit(1)
             )
             pending_image = await session.scalar(
                 select(ImageRequestModel.id)
@@ -113,9 +113,11 @@ class ConversationDeletionService:
                     select(RunStepModel).where(RunStepModel.run_id.in_(run_ids or {""}))
                 )
             )
-            linked_artifacts = set().union(
-                *(_artifact_ids(step.state) for step in linked_steps)
-            ) if linked_steps else set()
+            linked_artifacts = (
+                set().union(*(_artifact_ids(step.state) for step in linked_steps))
+                if linked_steps
+                else set()
+            )
             linked_artifacts.update(
                 await session.scalars(
                     select(ArtifactModel.artifact_id).where(
@@ -172,9 +174,7 @@ class ConversationDeletionService:
             for artifact_id in linked_artifacts - surviving_references:
                 session.add(ArtifactDeletionModel(artifact_id=artifact_id))
             await session.execute(
-                delete(ArtifactModel).where(
-                    ArtifactModel.run_id.in_(run_ids or {""})
-                )
+                delete(ArtifactModel).where(ArtifactModel.run_id.in_(run_ids or {""}))
             )
 
             await session.execute(

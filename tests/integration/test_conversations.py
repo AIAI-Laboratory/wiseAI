@@ -706,6 +706,8 @@ def test_run_commit_finishes_and_schedules_after_request_cancellation(
         assert connection.execute(
             "SELECT count(*) FROM conversation_events WHERE kind = 'run'"
         ).fetchone() == (1,)
+
+
 def test_conversation_deletion_removes_linked_rows_and_only_unshared_artifacts(
     tmp_path, monkeypatch
 ):
@@ -844,9 +846,7 @@ def test_conversation_deletion_removes_linked_rows_and_only_unshared_artifacts(
 
 
 @pytest.mark.parametrize("status", ["queued", "running"])
-def test_conversation_deletion_rejects_active_runs_without_mutation(
-    tmp_path, status
-):
+def test_conversation_deletion_rejects_active_runs_without_mutation(tmp_path, status):
     app = make_app(tmp_path, FakeText())
     runtime = app.state.studio_runtime
 
@@ -890,9 +890,7 @@ def test_conversation_delete_route_returns_no_content(tmp_path):
         assert response.status_code == 204
         assert response.content == b""
         assert (
-            client.get(
-                f"/studio/conversations/{conversation_id}/messages"
-            ).status_code
+            client.get(f"/studio/conversations/{conversation_id}/messages").status_code
             == 404
         )
 
@@ -911,7 +909,9 @@ def test_conversation_deletion_rejects_pending_operations_without_mutation(
             if kind == "chat":
                 session.add(
                     ChatMessageModel(
-                        conversation_id="pending", role="user", content="pending",
+                        conversation_id="pending",
+                        role="user",
+                        content="pending",
                         status="pending",
                     )
                 )
@@ -919,12 +919,16 @@ def test_conversation_deletion_rejects_pending_operations_without_mutation(
                 session.add_all(
                     [
                         ImageRequestModel(
-                            id="pending-image", prompt="pending", mode="reference",
-                            status="pending", source_artifact_id=image.artifact_id,
+                            id="pending-image",
+                            prompt="pending",
+                            mode="reference",
+                            status="pending",
+                            source_artifact_id=image.artifact_id,
                             source_media_type="image/png",
                         ),
                         ConversationEventModel(
-                            conversation_id="pending", kind="image",
+                            conversation_id="pending",
+                            kind="image",
                             reference_id="pending-image",
                         ),
                     ]
@@ -940,11 +944,11 @@ def test_conversation_deletion_rejects_pending_operations_without_mutation(
                 assert await session.get(ImageRequestModel, "pending-image") is not None
         with runtime.artifact_store.open(image.artifact_id)[0] as stored:
             assert stored.read() == b"pending"
+
     with TestClient(app) as client:
         asyncio.run(seed())
         assert client.delete("/studio/conversations/pending").status_code == 409
     asyncio.run(assert_unchanged())
-
 
 
 def test_deleting_conversation_rejects_new_chat_and_run_before_work(
@@ -988,9 +992,12 @@ def test_deleting_conversation_rejects_new_chat_and_run_before_work(
         )
         assert image_request.status_code == 409
         assert not image_calls
-        assert client.get(f"/studio/conversations/{conversation_id}/events").json()[
-            "items"
-        ] == []
+        assert (
+            client.get(f"/studio/conversations/{conversation_id}/events").json()[
+                "items"
+            ]
+            == []
+        )
 
 
 def test_conversation_deletion_retries_outbox_after_artifact_failure(tmp_path):

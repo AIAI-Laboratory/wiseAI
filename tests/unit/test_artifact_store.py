@@ -32,6 +32,8 @@ def test_media_sidecar_symlink_outside_root_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError):
         store.open(ref.artifact_id)
+
+
 def test_delete_removes_artifact_and_is_idempotent(tmp_path: Path) -> None:
     store = FilesystemArtifactStore(tmp_path)
     ref = store.save("run-1", b"image bytes", "image/png")

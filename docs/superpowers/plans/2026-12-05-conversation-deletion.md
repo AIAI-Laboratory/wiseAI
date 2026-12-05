@@ -192,7 +192,7 @@ git commit -m "feat: add confirmed conversation deletion"
 - Modify: `README.md`
 - Verify: migration, focused backend/frontend tests, Ruff, mypy, and frontend build.
 
-- [ ] **Step 1: Document permanent deletion and active-run conflict**
+- [ ] **Step 1: Document permanent deletion and active-work conflict**
 - [ ] **Step 2: Run focused and project-defined checks**
 
 ```sh

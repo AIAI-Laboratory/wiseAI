@@ -29,8 +29,12 @@ class ArtifactDeleter(Protocol):
 class ConversationNotFound(LookupError):
     pass
 
-
 class ConversationHasActiveRuns(RuntimeError):
+    pass
+
+
+
+class ConversationHasPendingWork(RuntimeError):
     pass
 
 
@@ -78,6 +82,28 @@ class ConversationDeletionService:
             )
             if active_run is not None:
                 raise ConversationHasActiveRuns(conversation_id)
+
+            pending_chat = await session.scalar(
+                select(ChatMessageModel.id).where(
+                    ChatMessageModel.conversation_id == conversation_id,
+                    ChatMessageModel.status == "pending",
+                ).limit(1)
+            )
+            pending_image = await session.scalar(
+                select(ImageRequestModel.id)
+                .join(
+                    ConversationEventModel,
+                    ConversationEventModel.reference_id == ImageRequestModel.id,
+                )
+                .where(
+                    ConversationEventModel.conversation_id == conversation_id,
+                    ConversationEventModel.kind == "image",
+                    ImageRequestModel.status == "pending",
+                )
+                .limit(1)
+            )
+            if pending_chat is not None or pending_image is not None:
+                raise ConversationHasPendingWork(conversation_id)
 
             conversation.deleting = True
             await session.flush()

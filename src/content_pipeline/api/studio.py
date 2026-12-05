@@ -341,8 +341,11 @@ async def create_conversation_run(
         fingerprint_payload["execution_mode"] = payload.execution_mode
     digest = _fingerprint(fingerprint_payload)
     async with runtime.database.session() as session:
-        if await session.get(ConversationModel, conversation_id) is None:
+        conversation = await session.get(ConversationModel, conversation_id)
+        if conversation is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
+        if conversation.deleting:
+            raise HTTPException(status_code=409, detail="Conversation is being deleted")
         existing = await _action(session, conversation_id, payload.client_request_id)
         if existing is not None:
             _check_action(existing, "run", digest)

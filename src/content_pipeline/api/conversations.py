@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Protocol
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from openai import APIError
 from openai.types.chat import ChatCompletion, ChatCompletionMessageParam
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -13,6 +13,11 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from content_pipeline.api.dependencies import get_runtime
+from content_pipeline.application.conversations.deletion import (
+    ConversationHasActiveRuns,
+    ConversationHasPendingWork,
+    ConversationNotFound,
+)
 from content_pipeline.infrastructure.persistence.database import Database
 from content_pipeline.infrastructure.persistence.models import (
     ChatMessageModel,
@@ -126,6 +131,9 @@ async def _chat_response(
     }
 
 
+class ConversationDeletingError(RuntimeError):
+    pass
+
 class ConversationService:
     def __init__(self, database: Database, client: ChatClient) -> None:
         self.database = database
@@ -157,6 +165,8 @@ class ConversationService:
                 conversation = await session.get(ConversationModel, conversation_id)
                 if conversation is None:
                     raise KeyError(conversation_id)
+                if conversation.deleting:
+                    raise ConversationDeletingError(conversation_id)
                 existing = await _action(session, conversation_id, key)
                 if existing is not None:
                     _check_action(existing, "chat", digest)
@@ -375,10 +385,27 @@ async def send_message(
         return await service.send(
             conversation_id, payload.content, payload.client_request_id
         )
+    except ConversationDeletingError as exc:
+        raise HTTPException(
+            status_code=409, detail="Conversation is being deleted"
+        ) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Conversation not found") from exc
     except (APIError, ValueError) as exc:
         raise HTTPException(status_code=502, detail="Chat provider failed") from exc
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+async def delete_conversation(conversation_id: str, request: Request) -> Response:
+    try:
+        await request.app.state.conversation_deletion_service.delete(conversation_id)
+    except ConversationNotFound as exc:
+        raise HTTPException(status_code=404, detail="Conversation not found") from exc
+    except (ConversationHasActiveRuns, ConversationHasPendingWork) as exc:
+        raise HTTPException(
+            status_code=409, detail="Conversation has work in progress"
+        ) from exc
+    return Response(status_code=204)
 
 
 @router.get("/runs")

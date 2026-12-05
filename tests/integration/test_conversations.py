@@ -869,12 +869,10 @@ def test_conversation_deletion_rejects_active_runs_without_mutation(
             )
             await session.commit()
 
-    asyncio.run(seed())
-    service = ConversationDeletionService(runtime.database, runtime.artifact_store)
-    with pytest.raises(ConversationHasActiveRuns):
-        asyncio.run(service.delete("active"))
-    with pytest.raises(ConversationNotFound):
-        asyncio.run(service.delete("missing"))
+    with TestClient(app) as client:
+        asyncio.run(seed())
+        assert client.delete("/studio/conversations/active").status_code == 409
+        assert client.delete("/studio/conversations/missing").status_code == 404
 
     async def assert_unchanged():
         async with runtime.database.session() as session:
@@ -882,6 +880,116 @@ def test_conversation_deletion_rejects_active_runs_without_mutation(
             assert await session.get(RunModel, "running") is not None
 
     asyncio.run(assert_unchanged())
+
+
+def test_conversation_delete_route_returns_no_content(tmp_path):
+    app = make_app(tmp_path, FakeText())
+    with TestClient(app) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+        response = client.delete(f"/studio/conversations/{conversation_id}")
+        assert response.status_code == 204
+        assert response.content == b""
+        assert (
+            client.get(
+                f"/studio/conversations/{conversation_id}/messages"
+            ).status_code
+            == 404
+        )
+
+
+@pytest.mark.parametrize("kind", ["chat", "image"])
+def test_conversation_deletion_rejects_pending_operations_without_mutation(
+    tmp_path, kind
+):
+    app = make_app(tmp_path, FakeText())
+    runtime = app.state.studio_runtime
+    image = runtime.artifact_store.save("image-generations", b"pending", "image/png")
+
+    async def seed():
+        async with runtime.database.session() as session:
+            session.add(ConversationModel(id="pending", title="Pending"))
+            if kind == "chat":
+                session.add(
+                    ChatMessageModel(
+                        conversation_id="pending", role="user", content="pending",
+                        status="pending",
+                    )
+                )
+            else:
+                session.add_all(
+                    [
+                        ImageRequestModel(
+                            id="pending-image", prompt="pending", mode="reference",
+                            status="pending", source_artifact_id=image.artifact_id,
+                            source_media_type="image/png",
+                        ),
+                        ConversationEventModel(
+                            conversation_id="pending", kind="image",
+                            reference_id="pending-image",
+                        ),
+                    ]
+                )
+            await session.commit()
+
+    with TestClient(app) as client:
+        asyncio.run(seed())
+        assert client.delete("/studio/conversations/pending").status_code == 409
+    async def assert_unchanged():
+        async with runtime.database.session() as session:
+            assert await session.get(ConversationModel, "pending") is not None
+            if kind == "chat":
+                assert await session.get(ChatMessageModel, 1) is not None
+            else:
+                assert await session.get(ImageRequestModel, "pending-image") is not None
+        with runtime.artifact_store.open(image.artifact_id)[0] as stored:
+            assert stored.read() == b"pending"
+
+
+
+def test_deleting_conversation_rejects_new_chat_and_run_before_work(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    text = FakeText()
+    app = make_app(tmp_path, text)
+    with TestClient(app) as client:
+        conversation_id = client.post("/studio/conversations", json={}).json()["id"]
+
+        async def claim():
+            async with app.state.studio_runtime.database.session() as session:
+                conversation = await session.get(ConversationModel, conversation_id)
+                conversation.deleting = True
+                await session.commit()
+
+        asyncio.run(claim())
+        chat = client.post(
+            f"/studio/conversations/{conversation_id}/messages",
+            json={"content": "Hello"},
+        )
+        run = client.post(
+            f"/studio/conversations/{conversation_id}/runs",
+            json={"brief": "Create", "client_request_id": "deleting-run"},
+        )
+        assert chat.status_code == run.status_code == 409
+        assert not text.calls
+        buffer = BytesIO()
+        Image.new("RGB", (2, 2), "red").save(buffer, format="PNG")
+        image_calls = []
+
+        async def generate(*args):
+            image_calls.append(args)
+
+        app.state.image_generation_client.generate_from_reference = generate
+        image_request = client.post(
+            f"/studio/conversations/{conversation_id}/image-requests",
+            data={"prompt": "Create", "client_request_id": "deleting-image"},
+            files={"image": ("source.png", buffer.getvalue(), "image/png")},
+        )
+        assert image_request.status_code == 409
+        assert not image_calls
+        assert client.get(f"/studio/conversations/{conversation_id}/events").json()[
+            "items"
+        ] == []
 
 
 def test_conversation_deletion_retries_outbox_after_artifact_failure(tmp_path):

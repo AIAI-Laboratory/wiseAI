@@ -196,11 +196,12 @@ git commit -m "feat: add confirmed conversation deletion"
 - [ ] **Step 2: Run focused and project-defined checks**
 
 ```sh
-uv run pytest -q tests/integration/test_conversations.py tests/integration/test_migrations.py tests/unit/test_artifact_store.py
+uv run pytest -q tests/integration/test_conversations.py tests/integration/test_image_generations.py tests/integration/test_migrations.py tests/unit/test_artifact_store.py
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy src
 cd web && npm run build
+cd web && npm test -- --run src/api/client.test.ts src/features/studio/studio.test.tsx
 ```
 
 Expected: all commands pass; tests use temporary DB/artifact roots and no provider calls.

@@ -86,11 +86,11 @@ The existing image-prompt step remains in the backend to preserve its contract, 
 
 - Provide a conversation-delete endpoint and an explicit confirmation action in the history UI.
 - The confirmation identifies that the conversation and linked runs, outputs, messages, image requests, and related images will be permanently removed.
-- If any run linked to the conversation is `queued` or `running`, reject deletion with HTTP 409 and a stable user-facing message instructing the user to wait. Do not partially delete data.
+ - If any linked run is `queued` or `running`, or a linked chat message/image request is `pending`, reject deletion with HTTP 409 and a stable user-facing message instructing the user to wait. Do not partially delete data.
 - After confirmation and a successful eligibility check, delete the conversation's event/action/message rows, linked run rows and step attempts, linked image request/generation rows, and artifact metadata.
 - Delete filesystem artifacts only when no surviving database record references them. Preserve standalone artifacts and image generations not linked to this conversation.
 - A repeated delete for a missing conversation returns 404; a failed database operation leaves the conversation and its records intact.
-- Coordinate eligibility check and deletion so a run cannot start or advance concurrently between the active-run check and data removal. If the current in-process coordinator cannot provide that guarantee, introduce a persisted deletion/claim state or equivalent guarded transition; do not rely only on a UI check.
+ - Coordinate eligibility check and deletion so a run or pending provider action cannot start or advance concurrently between the active-work check and data removal. If the current in-process coordinator cannot provide that guarantee, introduce a persisted deletion/claim state or equivalent guarded transition; do not rely only on a UI check.
 - File cleanup is outside the database transaction. Make cleanup idempotent and record/handle failures so database rows do not become permanent orphans and cleanup does not remove shared files.
 
 ### Data relationships to resolve in implementation
@@ -98,14 +98,14 @@ The existing image-prompt step remains in the backend to preserve its contract, 
 - Discover linked runs and image requests through conversation events (`kind`, `reference_id`), then identify their step/artifact records.
 - Resolve image source/result artifact ownership through image request and image generation records. De-duplicate artifact IDs before cleanup.
 - Before deleting each artifact file, establish that no surviving run/image record owns or references it. Existing artifact IDs use a filesystem lookup under the configured artifact root; deletion must preserve root confinement.
-- Add tests for mixed ownership, missing files, repeated delete, and provider/run concurrency. Do not use live provider calls.
+ - Add tests for mixed ownership, missing files, repeated delete, and concurrent run/chat/image operations. Do not use live provider calls.
 
 ## UI and interaction
 
 - Replace the tab-first pipeline presentation with a canvas containing the fixed nodes, labeled connectors, current execution status, latest output, and previous-version access.
 - Use clear states for locked/waiting approval, ready, running, succeeded, failed, and stale/needs rerun. Node status must be textual/accessible, not conveyed by color or animation alone.
 - Provide per-node regenerate controls only when prerequisites are satisfied. Show that regeneration creates a new version and may call a provider.
-- The conversation history offers permanent delete with a confirmation dialog; while deletion is pending, prevent duplicate submissions and preserve the item on failure.
+ - The conversation history offers permanent delete with a confirmation dialog; if linked work is active, preserve the item and explain that the user must wait before deleting.
 - Keep the experience keyboard-operable and responsive. Connections and motion are restrained status feedback, not required to understand the workflow.
 
 ## Out of scope for this phase
@@ -124,7 +124,7 @@ The existing image-prompt step remains in the backend to preserve its contract, 
 3. The Analysis node uses the existing normalization and optimization behavior; Post content preserves current platform constraints and failure isolation; Related image runs after content and uses that content as input.
 4. Regenerating a node creates a new retained version, leaves prior outputs/artifacts available for reference, and marks exactly the downstream nodes stale according to the dependency table.
 5. Stale downstream output is visibly labeled and cannot be mistaken for current output; rerun is explicit and uses current upstream versions.
-6. Deletion requires explicit confirmation; an active linked run blocks deletion with HTTP 409 and no data/file changes.
+6. Deletion requires explicit confirmation; an active linked run or pending chat/image request blocks deletion with HTTP 409 and no data/file changes.
 7. Successful deletion removes linked database records and only unshared linked artifacts. Unrelated conversations, runs, image generations, and shared artifacts remain accessible.
 8. Existing persisted runs and image-generation history remain readable after migration.
 9. Focused backend/API and frontend tests cover workflow state, citations, approval, regeneration/invalidation, delete conflict/cascade/artifact ownership, and confirmation UX. Browser verification checks the workflow and deletion UI without issuing paid provider calls.

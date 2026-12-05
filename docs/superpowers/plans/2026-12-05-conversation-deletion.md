@@ -112,19 +112,20 @@ git commit -m "feat: add safe conversation deletion service"
 - Modify: `src/content_pipeline/api/conversations.py`
 - Modify: `src/content_pipeline/api/studio.py`
 - Modify: `src/content_pipeline/api/image_generations.py`
- - Modify: `src/content_pipeline/application/conversations/deletion.py`
- - Test: `tests/integration/test_conversations.py`
+- Modify: `src/content_pipeline/application/conversations/deletion.py`
+- Test: `tests/integration/test_conversations.py`
+- Test: `tests/integration/test_image_generations.py`
 
 **Interfaces:**
- - `DELETE /studio/conversations/{conversation_id}` returns `204 No Content`; `404` if missing; `409` if a linked run is queued/running or linked chat/image work is pending.
- - Conversation-scoped write routes reject missing/deleting conversations before provider calls; deletion also rejects outstanding pending chat/image operations to prevent callbacks from recreating orphan records or files.
+- `DELETE /studio/conversations/{conversation_id}` returns `204 No Content`; `404` if missing; `409` if a linked run is queued/running or linked chat/image work is pending.
+- Conversation-scoped write routes reject missing/deleting conversations before provider calls; deletion also rejects outstanding pending chat/image operations to prevent callbacks from recreating orphan records or files.
 
- - [ ] **Step 1: Add failing route and pending-operation tests**
-   - Verify success, 404, and 409; on 409 assert all records/files remain. Cover active run, pending chat message, pending image request, and rejected new chat/run/image-request creation with no provider call.
+- [ ] **Step 1: Add failing route and pending-operation tests**
+  - Verify success, 404, and 409; on 409 assert all records/files remain. Cover active run, pending chat message, pending image request, and rejected new chat/run/image-request creation with no provider call.
 - [ ] **Step 2: Run targeted tests and confirm failure**
 
 ```sh
-uv run pytest -q tests/integration/test_conversations.py
+uv run pytest -q tests/integration/test_conversations.py tests/integration/test_image_generations.py
 ```
 
 - [ ] **Step 3: Add the DELETE route and map service errors**
@@ -134,13 +135,13 @@ uv run pytest -q tests/integration/test_conversations.py
 - [ ] **Step 5: Run focused route tests**
 
 ```sh
-uv run pytest -q tests/integration/test_conversations.py
+uv run pytest -q tests/integration/test_conversations.py tests/integration/test_image_generations.py
 ```
 
 - [ ] **Step 6: Commit the task**
 
 ```sh
-git add src/content_pipeline/api/conversations.py src/content_pipeline/api/studio.py src/content_pipeline/api/image_generations.py src/content_pipeline/application/conversations/deletion.py tests/integration/test_conversations.py
+git add src/content_pipeline/api/conversations.py src/content_pipeline/api/studio.py src/content_pipeline/api/image_generations.py src/content_pipeline/application/conversations/deletion.py tests/integration/test_conversations.py tests/integration/test_image_generations.py
 git commit -m "feat: expose guarded conversation deletion"
 ```
 

@@ -187,6 +187,7 @@ def test_research_source_requires_citation_metadata_and_http_url():
         {"excerpt": ""},
         {"url": "javascript:alert(1)"},
         {"url": "https://"},
+        {"url": "https://example.com:bad"},
         {"source_id": ""},
     ):
         data = {

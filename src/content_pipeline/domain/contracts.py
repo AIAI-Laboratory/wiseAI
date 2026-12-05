@@ -31,9 +31,15 @@ class ResearchSource(BaseModel):
     @field_validator("url")
     @classmethod
     def citation_url_must_be_http(cls, value: str) -> str:
-        parsed = urlsplit(value)
+        try:
+            parsed = urlsplit(value)
+            parsed.port
+        except ValueError as error:
+            raise ValueError(
+                "citation URL must be a valid absolute HTTP(S) URL"
+            ) from error
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-            raise ValueError("citation URL must be an absolute HTTP(S) URL")
+            raise ValueError("citation URL must be a valid absolute HTTP(S) URL")
         return value
 
 

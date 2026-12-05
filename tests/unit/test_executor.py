@@ -28,6 +28,7 @@ from content_pipeline.domain.contracts import (
     PostTarget,
 )
 from content_pipeline.domain.runs import ArtifactRef
+from content_pipeline.infrastructure.persistence.repositories import StepAttempt
 
 
 class Runs:
@@ -626,3 +627,15 @@ def test_stale_running_runs_are_marked_interrupted_without_execution() -> None:
 
     assert count == 1
     assert steps.calls == []
+
+
+def test_upstream_reference_tracks_latest_failed_attempt() -> None:
+    executor, _, _, _ = build()
+    attempts = [
+        StepAttempt("optimize_input", 1, {"status": "succeeded"}),
+        StepAttempt("optimize_input", 2, {"status": "failed"}),
+    ]
+
+    assert executor._upstream_versions("generate_posts", attempts) == {
+        "optimize_input": {"attempt": 2, "version": 1}
+    }

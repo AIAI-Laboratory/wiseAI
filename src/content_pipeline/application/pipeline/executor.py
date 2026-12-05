@@ -59,15 +59,12 @@ class PipelineExecutor:
         references: dict[str, dict[str, int]] = {}
         for dependency_id in WORKFLOW_NODE_BY_ID[node_id].dependencies:
             upstream_step_id = WORKFLOW_NODE_BY_ID[dependency_id].step_ids[-1]
-            successful = [
-                attempt
-                for attempt in attempts
-                if attempt.step_id == upstream_step_id
-                and attempt.state.get("status") == "succeeded"
+            upstream_attempts = [
+                attempt for attempt in attempts if attempt.step_id == upstream_step_id
             ]
-            if not successful:
+            if not upstream_attempts:
                 continue
-            upstream_attempt = max(successful, key=lambda item: item.attempt)
+            upstream_attempt = max(upstream_attempts, key=lambda item: item.attempt)
             references[upstream_step_id] = {
                 "attempt": upstream_attempt.attempt,
                 "version": self._registry.get(upstream_step_id).version,

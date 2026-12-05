@@ -931,9 +931,6 @@ def test_conversation_deletion_rejects_pending_operations_without_mutation(
                 )
             await session.commit()
 
-    with TestClient(app) as client:
-        asyncio.run(seed())
-        assert client.delete("/studio/conversations/pending").status_code == 409
     async def assert_unchanged():
         async with runtime.database.session() as session:
             assert await session.get(ConversationModel, "pending") is not None
@@ -943,6 +940,10 @@ def test_conversation_deletion_rejects_pending_operations_without_mutation(
                 assert await session.get(ImageRequestModel, "pending-image") is not None
         with runtime.artifact_store.open(image.artifact_id)[0] as stored:
             assert stored.read() == b"pending"
+    with TestClient(app) as client:
+        asyncio.run(seed())
+        assert client.delete("/studio/conversations/pending").status_code == 409
+    asyncio.run(assert_unchanged())
 
 
 

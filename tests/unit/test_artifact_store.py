@@ -62,3 +62,16 @@ def test_delete_rejects_payload_symlink_outside_root(tmp_path: Path) -> None:
         store.delete(ref.artifact_id)
 
     assert outside.read_bytes() == b"keep"
+
+
+def test_delete_retry_removes_empty_directory_when_payload_is_already_missing(
+    tmp_path: Path,
+) -> None:
+    store = FilesystemArtifactStore(tmp_path)
+    ref = store.save("run-1", b"image bytes", "image/png")
+    directory = next(store.root.iterdir())
+    (directory / ref.artifact_id).unlink()
+
+    store.delete(ref.artifact_id)
+
+    assert list(store.root.iterdir()) == []

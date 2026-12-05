@@ -816,6 +816,11 @@ def test_conversation_deletion_removes_linked_rows_and_only_unshared_artifacts(
             assert await session.get(ConversationModel, "kept") is not None
             assert await session.get(RunModel, "linked") is None
             assert await session.get(RunModel, "unrelated") is not None
+            assert await session.get(ArtifactModel, run_artifact.artifact_id) is None
+            assert (
+                await session.get(ArtifactModel, unrelated_artifact.artifact_id)
+                is not None
+            )
             assert await session.get(ImageRequestModel, "image-request") is None
             assert (
                 await session.get(ImageGenerationModel, image_result.artifact_id)

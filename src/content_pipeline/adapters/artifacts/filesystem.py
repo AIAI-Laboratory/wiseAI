@@ -53,5 +53,8 @@ class FilesystemArtifactStore:
             payload.unlink(missing_ok=True)
         if media is not None:
             media.unlink(missing_ok=True)
-        if payload is not None:
-            payload.parent.rmdir()
+        directory = payload.parent if payload is not None else None
+        if directory is None and media is not None:
+            directory = media.parent
+        if directory is not None:
+            directory.rmdir()

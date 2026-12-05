@@ -145,6 +145,11 @@ class ConversationDeletionService:
                 surviving_references.update(_artifact_ids(step.state))
             for artifact_id in linked_artifacts - surviving_references:
                 session.add(ArtifactDeletionModel(artifact_id=artifact_id))
+            await session.execute(
+                delete(ArtifactModel).where(
+                    ArtifactModel.run_id.in_(run_ids or {""})
+                )
+            )
 
             await session.execute(
                 delete(ChatMessageModel).where(

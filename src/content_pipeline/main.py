@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from content_pipeline.adapters.artifacts.filesystem import FilesystemArtifactStore
 from content_pipeline.adapters.images.client import LiteLLMImageClient
 from content_pipeline.adapters.llm.client import LiteLLMProxyClient
+from content_pipeline.adapters.research import WebSearchClient
 from content_pipeline.api.artifacts import router as artifacts_router
 from content_pipeline.api.conversations import ChatClient, ConversationService
 from content_pipeline.api.conversations import router as conversations_router
@@ -33,6 +34,7 @@ from content_pipeline.application.platform_config import PlatformConfigService
 from content_pipeline.application.steps.definitions import build_default_registry
 from content_pipeline.application.steps.implementations import (
     ImageClient,
+    ResearchClient,
     StepImplementations,
     TextClient,
 )
@@ -53,6 +55,7 @@ def create_app(
     text_client: TextClient | None = None,
     image_client: ImageClient | None = None,
     frontend_dist: Path | None = None,
+    research_client: ResearchClient | None = None,
 ) -> FastAPI:
     studio_settings = settings or StudioSettings()
     infrastructure_settings = Settings()
@@ -74,7 +77,12 @@ def create_app(
         if image_client is not None
         else LiteLLMImageClient.from_settings(infrastructure_settings)
     )
-    implementations = StepImplementations(text, images, artifact_store)
+    research = (
+        research_client
+        if research_client is not None
+        else WebSearchClient(infrastructure_settings.brave_search_api_key)
+    )
+    implementations = StepImplementations(text, images, artifact_store, research)
     registry = build_default_registry(implementations.executors())
     executor = PipelineExecutor(registry, runs, artifact_repository)
     platform_catalog = PlatformCatalog.load(Path(studio_settings.platform_config_path))

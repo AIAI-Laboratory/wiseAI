@@ -24,23 +24,25 @@ def test_registry_has_exact_order_and_injected_executors():
     assert tuple(step.step_id for step in steps) == STEP_IDS
     assert tuple(step.label for step in steps) == (
         "Input",
+        "Research web",
         "Normalize brief",
         "Optimize input",
         "Generate posts",
         "Generate image prompts",
         "Generate image",
     )
-    assert tuple(step.position for step in steps) == (1, 2, 3, 4, 5, 6)
+    assert tuple(step.position for step in steps) == (1, 2, 3, 4, 5, 6, 7)
     assert all(registry.get(step_id).execute is executor for step_id in STEP_IDS)
     assert all(isinstance(step, StepDefinition) for step in steps)
     metadata_steps = registry.public_metadata()["steps"]
     expected_metadata = [
         ("Input", 1),
-        ("Normalize brief", 2),
-        ("Optimize input", 3),
-        ("Generate posts", 4),
-        ("Generate image prompts", 5),
-        ("Generate image", 6),
+        ("Research web", 2),
+        ("Normalize brief", 3),
+        ("Optimize input", 4),
+        ("Generate posts", 5),
+        ("Generate image prompts", 6),
+        ("Generate image", 7),
     ]
     assert [
         (step["label"], step["position"])

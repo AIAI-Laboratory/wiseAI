@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from content_pipeline.adapters.images.client import GeneratedImage
 from content_pipeline.api.dependencies import DuplicateRunTaskError
+from content_pipeline.domain.contracts import ResearchSource
 from content_pipeline.infrastructure.persistence.database import Database
 from content_pipeline.infrastructure.persistence.repositories import RunRepository
 from content_pipeline.main import create_app
@@ -64,6 +65,16 @@ class FakeTextClient:
                     for variant in request["image_variants"]
                 ]
             }
+        elif "Synthesize the supplied research snippets" in instruction:
+            content = {
+                "findings": [
+                    {
+                        "text": "Evidence from the test source",
+                        "source_ids": ["test-source-1"],
+                        "inference": False,
+                    }
+                ]
+            }
         else:
             content = {
                 "topic": "A ceramic cup",
@@ -104,6 +115,19 @@ class FakeImageClient:
         return [GeneratedImage(content=b"fake-png-bytes", crop_applied=False)]
 
 
+class FakeResearchClient:
+    async def search(self, query: str, limit: int) -> list[ResearchSource]:
+        return [
+            ResearchSource(
+                source_id="test-source-1",
+                title="Test source",
+                url="https://example.test/research",
+                excerpt="A test-only research excerpt.",
+                retrieved_at="2026-12-05T00:00:00Z",
+            )
+        ]
+
+
 class FailOnceSquareImageClient(FakeImageClient):
     def __init__(self) -> None:
         super().__init__()
@@ -142,6 +166,7 @@ def make_app(
         settings=settings,
         text_client=text_client or FakeTextClient(),
         image_client=image_client or FakeImageClient(),
+        research_client=FakeResearchClient(),
     )
 
 
@@ -157,7 +182,7 @@ def await_run(client: TestClient, run_id: str) -> dict[str, Any]:
     raise AssertionError("run did not reach a terminal state")
 
 
-def test_pipeline_metadata_has_six_ordered_steps_and_safe_fields(tmp_path) -> None:
+def test_pipeline_metadata_has_seven_ordered_steps_and_safe_fields(tmp_path) -> None:
     with TestClient(make_app(tmp_path)) as client:
         response = client.get("/studio/pipeline")
 
@@ -165,13 +190,14 @@ def test_pipeline_metadata_has_six_ordered_steps_and_safe_fields(tmp_path) -> No
     pipeline = response.json()
     assert [step["id"] for step in pipeline["steps"]] == [
         "input",
+        "research_web",
         "normalize_brief",
         "optimize_input",
         "generate_posts",
         "generate_image_prompts",
         "generate_image",
     ]
-    assert [step["position"] for step in pipeline["steps"]] == [1, 2, 3, 4, 5, 6]
+    assert [step["position"] for step in pipeline["steps"]] == [1, 2, 3, 4, 5, 6, 7]
     assert "api_key" not in json.dumps(pipeline).lower()
     assert "upstream" not in json.dumps(pipeline).lower()
 
@@ -371,6 +397,7 @@ def test_create_run_returns_accepted_then_exposes_ordered_safe_attempts(
         assert all(step["state"]["status"] == "succeeded" for step in run["steps"])
         assert [step["step_id"] for step in run["steps"]] == [
             "input",
+            "research_web",
             "normalize_brief",
             "optimize_input",
             "generate_posts",
@@ -927,6 +954,7 @@ def test_startup_interrupts_prepared_runs_and_running_attempts_without_replay(
         settings=settings,
         text_client=text,
         image_client=FakeImageClient(),
+        research_client=FakeResearchClient(),
     )
     with TestClient(app) as client:
         prepared = client.get(f"/studio/runs/{prepared_id}").json()

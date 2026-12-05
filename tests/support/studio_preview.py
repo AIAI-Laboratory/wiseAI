@@ -11,6 +11,7 @@ from typing import Any
 
 from openai.types.chat import ChatCompletion
 
+from content_pipeline.domain.contracts import ResearchSource
 from content_pipeline.main import create_app
 from content_pipeline.settings import StudioSettings
 
@@ -46,7 +47,12 @@ class _PreviewTextClient:
         source = str(messages[-1]["content"])
         if _FAILURE_SENTINEL in source:
             raise RuntimeError("Deterministic preview failure requested")
-        if "Normalize this brief" in str(messages[0]["content"]):
+        if "Synthesize the supplied research snippets" in str(messages[0]["content"]):
+            content = (
+                '{"findings":[{"text":"A deterministic research result",'
+                '"source_ids":["preview-source-1"],"inference":false}]}'
+            )
+        elif "Normalize this brief" in str(messages[0]["content"]):
             content = (
                 '{"topic":"Studio preview","audience":"Preview users",'
                 '"objective":"Demonstrate the content pipeline",'
@@ -73,6 +79,19 @@ class _PreviewTextClient:
         )
 
 
+class _PreviewResearchClient:
+    async def search(self, query: str, limit: int) -> Sequence[ResearchSource]:
+        return [
+            ResearchSource(
+                source_id="preview-source-1",
+                title="Deterministic preview source",
+                url="https://example.test/preview-research",
+                excerpt="A deterministic source for preview workflows.",
+                retrieved_at="2026-12-05T00:00:00Z",
+            )
+        ]
+
+
 class _PreviewImageClient:
     async def generate(
         self, model_alias: str, prompt: str, n: int, size: str
@@ -89,4 +108,5 @@ app = create_app(
     ),
     text_client=_PreviewTextClient(),
     image_client=_PreviewImageClient(),
+    research_client=_PreviewResearchClient(),
 )

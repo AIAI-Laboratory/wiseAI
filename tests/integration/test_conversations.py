@@ -22,6 +22,7 @@ from content_pipeline.application.conversations.deletion import (
     ConversationHasActiveRuns,
     ConversationNotFound,
 )
+from content_pipeline.domain.contracts import ResearchSource
 from content_pipeline.infrastructure.persistence.database import Database
 from content_pipeline.infrastructure.persistence.models import (
     ArtifactDeletionModel,
@@ -58,6 +59,19 @@ class FakeImage:
         raise AssertionError("Image generation should not run during chat")
 
 
+class FakeResearch:
+    async def search(self, query: str, limit: int) -> list[ResearchSource]:
+        return [
+            ResearchSource(
+                source_id="test-source-1",
+                title="Test source",
+                url="https://example.test/research",
+                excerpt="A test-only research excerpt.",
+                retrieved_at="2026-12-05T00:00:00Z",
+            )
+        ]
+
+
 def make_app(tmp_path: Path, text: FakeText):
     settings = StudioSettings(
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'studio.db'}",
@@ -66,7 +80,12 @@ def make_app(tmp_path: Path, text: FakeText):
     database = Database(settings.database_url)
     asyncio.run(database.create_schema())
     asyncio.run(database.dispose())
-    return create_app(settings=settings, text_client=text, image_client=FakeImage())
+    return create_app(
+        settings=settings,
+        text_client=text,
+        image_client=FakeImage(),
+        research_client=FakeResearch(),
+    )
 
 
 def test_chat_uses_previous_turns_and_survives_restart(tmp_path, monkeypatch):

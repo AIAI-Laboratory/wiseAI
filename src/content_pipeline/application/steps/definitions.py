@@ -14,6 +14,7 @@ from content_pipeline.domain.contracts import (
     InputBrief,
     NormalizedBrief,
     OptimizedBrief,
+    ResearchOutput,
 )
 from content_pipeline.domain.pipeline import StepField
 from content_pipeline.domain.runs import ArtifactRef
@@ -52,6 +53,7 @@ class ImageOutput(BaseModel):
 
 STEP_IDS = (
     "input",
+    "research_web",
     "normalize_brief",
     "optimize_input",
     "generate_posts",
@@ -60,6 +62,7 @@ STEP_IDS = (
 )
 STEP_LABELS = (
     "Input",
+    "Research web",
     "Normalize brief",
     "Optimize input",
     "Generate posts",
@@ -95,6 +98,7 @@ def build_default_registry(executors: Mapping[str, StepExecutor]) -> StepRegistr
                 ),
             ),
         ),
+        ("research_web", "research", InputBrief, ResearchOutput, ()),
         ("normalize_brief", "llm", InputBrief, NormalizedBrief, ()),
         ("optimize_input", "transform", NormalizedBrief, OptimizedBrief, ()),
         ("generate_posts", "llm", GeneratePostsInput, GeneratePostsOutput, ()),

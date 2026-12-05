@@ -31,3 +31,11 @@ def test_settings_reads_proxy_connection_from_environment(monkeypatch):
 
     assert settings.proxy_url == "http://proxy.example.test:4000"
     assert settings.proxy_api_key == "test-key"
+
+
+def test_settings_reads_brave_search_key_from_environment(monkeypatch):
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "test-search-key")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.brave_search_api_key == "test-search-key"

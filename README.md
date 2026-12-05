@@ -123,6 +123,7 @@ Swagger at `/docs` is the interactive API reference.
 | Conversations | Conversation list/create, messages, events, runs, and image requests under `/studio/conversations`; `GET /studio/runs` lists runs |
 | Media | `GET /studio/artifacts/{artifact_id}`, image edits under `/studio/image-edits` |
 Permanent conversation deletion requires explicit confirmation. It removes the conversation and its linked runs, results, messages, image requests, and related images. Deletion is refused with `409 Conflict` while a linked run is queued or running, or chat/image work is pending; wait for that work to finish before trying again. A deleted or unknown conversation ID returns `404 Not Found`. Artifact cleanup can be retried, and artifacts shared with other records are preserved.
+In Studio, permanent deletion requires explicit confirmation; the DELETE API route has no confirmation contract. It removes the conversation and its linked runs, results, messages, image requests, and related images. Deletion is refused with `409 Conflict` while a linked run is queued or running, or chat/image work is pending; wait for that work to finish before trying again. A deleted or unknown conversation ID returns `404 Not Found`. Artifact cleanup can be retried, and artifacts shared with other records are preserved.
 
 `GET /health/llm` checks the proxy without calling a model. `POST /health/llm/check` makes real requests to both configured model aliases and may incur provider charges. Conversation image requests use multipart upload; uploaded source images are limited to 10 MiB.
 

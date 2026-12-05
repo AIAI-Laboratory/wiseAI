@@ -4,7 +4,7 @@
 
 # wiseAI Content Pipeline
 
-FastAPI backend for platform-specific content and image generation.
+FastAPI backend and same-origin React/TypeScript Studio UI for platform-specific content and image generation.
 
 <p align="center"><a href="https://www.python.org/"><img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&amp;logoColor=white&amp;style=flat-square"></a>&nbsp;&nbsp;<a href="https://fastapi.tiangolo.com/"><img alt="FastAPI backend" src="https://img.shields.io/badge/FastAPI-backend-009688?logo=fastapi&amp;logoColor=white&amp;style=flat-square"></a>&nbsp;&nbsp;<a href="https://docs.docker.com/compose/"><img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&amp;logoColor=white&amp;style=flat-square"></a></p>
 
@@ -14,7 +14,7 @@ FastAPI backend for platform-specific content and image generation.
 
 ## Overview
 
-Backend-only service for platform-specific copy and image generation. The API supports automatic and manual runs, conversation-based chat and run creation, image requests and edits, platform profiles, and filesystem-backed artifacts.
+The API supports automatic and manual runs, conversation-based chat and run creation, image requests and edits, platform profiles, and filesystem-backed artifacts. The bundled Studio at `/` connects to these existing APIs on the same host and port; side-effecting actions require explicit form submission.
 
 ## Pipeline
 
@@ -62,7 +62,7 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Compose starts the `litellm` proxy and `api`; the API waits for LiteLLM's health check. The API is published at `http://localhost:9910`; Swagger is at [`/docs`](http://localhost:9910/docs). Container health checks confirm service liveness, not upstream model access.
+Compose starts the `litellm` proxy and `api`; the API waits for LiteLLM's health check. The API and Studio UI share `http://localhost:9910`; Swagger remains at [`/docs`](http://localhost:9910/docs). Studio uses the existing same-origin conversation, run, image and artifact routes. Loading the page performs read-only history/metadata requests; chat, run creation, image upload and lifecycle actions require explicit user submission. No second frontend service or public port is added. Container health checks confirm service liveness, not upstream model access.
 
 Useful operations:
 
@@ -72,6 +72,16 @@ docker compose logs --tail=100 litellm
 docker compose restart
 docker compose down
 ```
+
+For frontend-only development:
+
+```sh
+cd web
+npm install
+npm run dev
+```
+
+The Vite dev server proxies `/health` and `/studio` to `http://127.0.0.1:8000`; production Docker uses same-origin requests on port `9910`.
 
 The proxy dependencies are pinned in `docker/litellm/requirements.txt`. To update them, edit `docker/litellm/requirements.in`, regenerate the lock file, then rebuild:
 

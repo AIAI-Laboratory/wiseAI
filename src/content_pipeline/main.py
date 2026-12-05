@@ -6,7 +6,8 @@ from typing import cast
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from content_pipeline.adapters.artifacts.filesystem import FilesystemArtifactStore
 from content_pipeline.adapters.images.client import LiteLLMImageClient
@@ -45,6 +46,7 @@ def create_app(
     settings: StudioSettings | None = None,
     text_client: TextClient | None = None,
     image_client: ImageClient | None = None,
+    frontend_dist: Path | None = None,
 ) -> FastAPI:
     studio_settings = settings or StudioSettings()
     infrastructure_settings = Settings()
@@ -131,6 +133,24 @@ def create_app(
     app.include_router(conversations_router)
     app.include_router(conversation_images_router)
     app.include_router(image_edits_router)
+
+    frontend_root = (
+        frontend_dist if frontend_dist is not None else Path.cwd() / "web" / "dist"
+    )
+    frontend_index = frontend_root / "index.html"
+    frontend_assets = frontend_root / "assets"
+    if frontend_index.is_file():
+        if frontend_assets.is_dir():
+            app.mount(
+                "/assets",
+                StaticFiles(directory=frontend_assets),
+                name="frontend-assets",
+            )
+
+        @app.get("/", include_in_schema=False)
+        async def serve_frontend() -> FileResponse:
+            return FileResponse(frontend_index)
+
     return app
 
 

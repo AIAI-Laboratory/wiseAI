@@ -2,14 +2,15 @@
 
 ## Phạm vi
 
-Repository hiện chứa backend Python 3.12+ dùng FastAPI, không có frontend trong checkout này. Docker Compose định nghĩa `api` và `litellm`; API publish host port `9910` (container port `8000`), LiteLLM chỉ truy cập trong mạng Compose trên port `4000`.
+Repository dùng Python 3.12+ và FastAPI; frontend React/TypeScript/Vite được build thành static assets trong cùng image API. Docker Compose chỉ publish host port `9910` cho `api`; LiteLLM vẫn là service nội bộ trên port `4000`.
 
 ## Sơ đồ runtime
 
 ```mermaid
 flowchart LR
-    Client[API client] --> API[FastAPI]
-    API --> Routes[Health, Studio, conversations, media]
+    Browser[Browser] --> API[FastAPI]
+    API --> Studio[Static Studio preview]
+    API --> Routes[Health and Studio API routes]
     Routes --> Pipeline[Pipeline service]
     Pipeline --> Executor[Executor and step registry]
     Executor --> Steps[Six ordered steps]
@@ -26,9 +27,13 @@ flowchart LR
 ```
 
 Compose mounts the named `studio-data` volume at `/data`; the SQLite database and artifacts live there. The API waits for LiteLLM's health check. Its container command applies Alembic migrations before starting Uvicorn. Local defaults use `./data/studio.db` and `data/artifacts`; see `README.md` for setup and volume handling.
+
+Docker build frontend bằng Node trong stage riêng, sau đó copy `web/dist` vào image FastAPI. `GET /` phục vụ Studio UI và `/assets/*` phục vụ bundle; cả hai dùng cùng origin/port với API. Studio gọi các route conversation, run, image và artifact hiện có; các thao tác có side effect chỉ chạy sau submit rõ ràng. Compose không có frontend service hoặc public port thứ hai.
+
 ## Thành phần và ranh giới module
 
-- `src/content_pipeline/main.py` tạo FastAPI app, cấu hình lifespan, khởi tạo adapters và persistence, rồi đăng ký routers.
+- `src/content_pipeline/main.py` tạo FastAPI app, cấu hình lifespan, khởi tạo adapters và persistence, đăng ký API routers rồi mới đăng ký static frontend routes.
+- `web/` chứa prototype React/TypeScript/Vite; Docker build app này và đóng gói assets vào image API hiện có.
 - `src/content_pipeline/api/` chứa route handlers cho health, Studio, artifacts, conversations và image edits; route truy cập services qua dependencies hoặc `app.state`.
 - `src/content_pipeline/application/pipeline/` điều phối cấu hình, thực thi run, resume và retry; `application/steps/` khai báo step, executor và registry.
 - `src/content_pipeline/application/artifacts/` xử lý artifact qua service layer.
@@ -39,14 +44,15 @@ Compose mounts the named `studio-data` volume at `/data`; the SQLite database an
 
 ## HTTP API
 
-`main.py` đăng ký các router health, Studio, artifacts, conversations, conversation-image và image-edit. FastAPI cung cấp Swagger UI tại `/docs`.
+`main.py` đăng ký các router health, Studio, artifacts, conversations, conversation-image và image-edit trước static UI routes. FastAPI cung cấp Swagger UI tại `/docs`; Studio UI ở `/`.
 
 - Health: `GET /health`, `GET /health/llm`, `POST /health/llm/check`.
 - Studio: `GET /studio/platforms`; pipeline/config tại `/studio/pipeline` và `/studio/pipeline/config`; tạo, liệt kê, đọc, resume run; tiến manual step; retry image variant; và step tests dưới `/studio`.
 - Conversations: list/create tại `/studio/conversations`; messages, events, runs, conversation runs và image requests dưới `/studio/conversations`. `GET /studio/runs` liệt kê runs.
 - Media: `GET /studio/artifacts/{artifact_id}`; tạo, liệt kê và đọc image edits dưới `/studio/image-edits`.
 
-`GET /health/llm` kiểm tra kết nối tới proxy mà không gọi model. `POST /health/llm/check` probe các model alias được chọn (mặc định text và image) bằng provider request thật, có thể phát sinh chi phí. Image request và image edit nhận multipart upload; ảnh nguồn tối đa 10 MiB.
+Studio không gọi `POST /health/llm/check` khi tải trang. `GET /health/llm` kiểm tra kết nối tới proxy mà không gọi model. Image request và image edit nhận multipart upload; ảnh nguồn tối đa 10 MiB.
+
 
 ## Pipeline và vòng đời run
 

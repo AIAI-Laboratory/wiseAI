@@ -2,7 +2,7 @@
 
 ## Scope and source of truth
 
-This repository is the Python 3.12+ FastAPI backend. It does not currently contain a frontend application. Use the checked-out source tree and `README.md` for operational behavior; verify older architecture notes against code before relying on them. `pyproject.toml` is authoritative for Python tooling.
+- Repository dùng Python 3.12+ FastAPI và frontend React/TypeScript/Vite dưới `web/`. Frontend được build thành static assets trong cùng image API; API và Studio dùng chung host port.
 
 ## Module layout
 

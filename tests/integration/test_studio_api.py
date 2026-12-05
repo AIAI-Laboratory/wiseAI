@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -359,6 +360,12 @@ def test_create_run_returns_accepted_then_exposes_ordered_safe_attempts(
 
         assert response.status_code == 202
         assert response.json()["status"] in {"running", "queued"}
+        with sqlite3.connect(tmp_path / "studio.db") as connection:
+            (pipeline_version,) = connection.execute(
+                "SELECT pipeline_version FROM runs WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+        assert pipeline_version == 2
         assert run["run_kind"] == "full"
         assert run["status"] == "succeeded"
         assert all(step["state"]["status"] == "succeeded" for step in run["steps"])
@@ -382,6 +389,49 @@ def test_create_run_returns_accepted_then_exposes_ordered_safe_attempts(
         assert run["steps"][-1]["state"]["output"]["variants"][0]["artifact"][
             "artifact_id"
         ]
+
+
+def test_version_one_run_snapshot_and_attempts_remain_readable(tmp_path) -> None:
+    app = make_app(tmp_path)
+    config_snapshot = {"__input__": {"brief": "Legacy campaign"}}
+    state = {
+        "attempt": 1,
+        "status": "succeeded",
+        "output": {"brief": "Legacy campaign"},
+    }
+    with sqlite3.connect(tmp_path / "studio.db") as connection:
+        connection.execute(
+            "INSERT INTO runs "
+            "(run_id, pipeline_version, config_snapshot, run_kind, status) "
+            "VALUES (?, ?, ?, ?, ?)",
+            ("legacy-v1", 1, json.dumps(config_snapshot), "full", "succeeded"),
+        )
+        connection.execute(
+            "INSERT INTO run_steps (run_id, step_id, position, attempt, state) "
+            "VALUES (?, ?, ?, ?, ?)",
+            ("legacy-v1", "input", 1, 1, json.dumps(state)),
+        )
+
+    with TestClient(app) as client:
+        response = client.get("/studio/runs/legacy-v1")
+
+    assert response.status_code == 200
+    assert response.json()["brief"] == "Legacy campaign"
+    assert response.json()["steps"] == [
+        {
+            "step_id": "input",
+            "attempt": 1,
+            "state": {
+                "status": "succeeded",
+                "input": None,
+                "output": {"brief": "Legacy campaign"},
+                "error": None,
+                "started_at": None,
+                "finished_at": None,
+            },
+            "artifacts": [],
+        }
+    ]
 
 
 def test_manual_run_advances_one_step_and_rejects_stale_or_invalid_output(

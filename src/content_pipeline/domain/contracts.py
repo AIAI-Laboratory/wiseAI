@@ -1,4 +1,6 @@
+from datetime import datetime
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import (
     BaseModel,
@@ -10,6 +12,66 @@ from pydantic import (
 )
 
 
+class ResearchSource(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_id: str = Field(min_length=1, max_length=200)
+    title: str = Field(min_length=1, max_length=500)
+    url: str = Field(min_length=1, max_length=4_000)
+    excerpt: str = Field(min_length=1, max_length=20_000)
+    retrieved_at: datetime
+
+    @field_validator("source_id", "title", "url", "excerpt")
+    @classmethod
+    def citation_text_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("citation fields must not be blank")
+        return value
+
+    @field_validator("url")
+    @classmethod
+    def citation_url_must_be_http(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("citation URL must be an absolute HTTP(S) URL")
+        return value
+
+
+class ResearchOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    summary: str = Field(min_length=1, max_length=20_000)
+    sources: list[ResearchSource]
+
+    @field_validator("summary")
+    @classmethod
+    def summary_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("summary must not be blank")
+        return value
+
+
+class ResearchApprovalInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    research: ResearchOutput
+
+
+class ResearchApprovalOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    approved: bool
+    research: ResearchOutput
+    rejection_reason: str | None = Field(default=None, max_length=2_000)
+
+    @field_validator("rejection_reason")
+    @classmethod
+    def rejection_reason_not_blank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("rejection_reason must not be blank")
+        return value
+
+
 class InputBrief(BaseModel):
     model_config = ConfigDict(extra="forbid")
     brief: str = Field(min_length=1, max_length=20_000)
@@ -19,6 +81,22 @@ class InputBrief(BaseModel):
     def brief_not_blank(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("brief must not be blank")
+        return value
+
+
+class AnalysisInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    idea: InputBrief
+    approved_research: ResearchApprovalOutput
+
+    @field_validator("approved_research")
+    @classmethod
+    def research_must_be_approved(
+        cls, value: ResearchApprovalOutput
+    ) -> ResearchApprovalOutput:
+        if not value.approved:
+            raise ValueError("analysis requires explicitly approved research")
         return value
 
 

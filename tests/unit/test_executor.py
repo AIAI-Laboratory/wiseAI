@@ -287,10 +287,14 @@ def test_full_run_executes_in_order_persists_steps_and_registers_image_artifact(
     )
     prepared = asyncio.run(service.create_run("brief", {}, content_options=options))
     assert prepared.status == "running"
+    assert runs.records[prepared.run_id]["pipeline_version"] == 2
     assert steps.calls == []
     summary = asyncio.run(service.execute(prepared.run_id))
 
     assert summary.status == "succeeded"
+    assert runs.states[summary.run_id][1]["upstream_versions"] == {
+        "input": {"attempt": 1, "version": 1}
+    }
     assert [call[0] for call in steps.calls] == [
         "input",
         "normalize_brief",
@@ -444,6 +448,7 @@ def test_failure_stops_then_retries_failed_step() -> None:
         state for state in runs.states[summary.run_id] if state["status"] == "failed"
     ]
     assert failed[0]["error"]["code"] == "validation_error"
+    assert failed[0]["upstream_versions"] == {"input": {"attempt": 1, "version": 1}}
     assert [
         state["step_id"]
         for state in runs.states[summary.run_id]

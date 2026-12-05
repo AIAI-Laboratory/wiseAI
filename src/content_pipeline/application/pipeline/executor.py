@@ -15,9 +15,14 @@ from content_pipeline.domain.contracts import (
 )
 from content_pipeline.domain.pipeline import StepDefinition
 from content_pipeline.domain.runs import ArtifactRef, StepContext
+from content_pipeline.domain.workflow import (
+    STEP_TO_WORKFLOW_NODE,
+    WORKFLOW_NODE_BY_ID,
+)
 from content_pipeline.infrastructure.persistence.repositories import (
     ArtifactRepository,
     RunRepository,
+    StepAttempt,
 )
 
 
@@ -44,6 +49,30 @@ class PipelineExecutor:
     @property
     def registry(self) -> StepRegistry:
         return self._registry
+
+    def _upstream_versions(
+        self, step_id: str, attempts: list[StepAttempt]
+    ) -> dict[str, dict[str, int]]:
+        node_id = STEP_TO_WORKFLOW_NODE.get(step_id)
+        if node_id is None:
+            return {}
+        references: dict[str, dict[str, int]] = {}
+        for dependency_id in WORKFLOW_NODE_BY_ID[node_id].dependencies:
+            upstream_step_id = WORKFLOW_NODE_BY_ID[dependency_id].step_ids[-1]
+            successful = [
+                attempt
+                for attempt in attempts
+                if attempt.step_id == upstream_step_id
+                and attempt.state.get("status") == "succeeded"
+            ]
+            if not successful:
+                continue
+            upstream_attempt = max(successful, key=lambda item: item.attempt)
+            references[upstream_step_id] = {
+                "attempt": upstream_attempt.attempt,
+                "version": self._registry.get(upstream_step_id).version,
+            }
+        return references
 
     async def run(self, run_id: str, start_step_id: str | None = None) -> None:
         await self._run_locked(run_id, start_step_id, only_step=False)
@@ -123,6 +152,9 @@ class PipelineExecutor:
                 "status": "failed" if remaining_failed else "succeeded",
                 "input": input_data.model_dump(mode="json"),
                 "output": merged.model_dump(mode="json"),
+                "upstream_versions": self._upstream_versions(
+                    step.step_id, record.steps
+                ),
                 "artifact_refs": artifact_refs,
                 "started_at": started_at,
                 "finished_at": datetime.now(UTC).isoformat(),
@@ -147,6 +179,7 @@ class PipelineExecutor:
         self, run_id: str, start_step_id: str | None, only_step: bool = False
     ) -> None:
         record = await self._runs.get_run(run_id)
+        attempts = list(record.steps)
         steps = self._registry.pipeline().steps
         index_by_id = {step.step_id: index for index, step in enumerate(steps)}
         if start_step_id is None and record.run_kind == "step_test":
@@ -167,7 +200,7 @@ class PipelineExecutor:
         outputs: dict[str, object] = {}
         previous_outputs: dict[str, object] = {}
         attempt_numbers: dict[str, int] = {}
-        for previous in record.steps:
+        for previous in attempts:
             previous_state = previous.state
             attempt_numbers[previous.step_id] = max(
                 attempt_numbers.get(previous.step_id, 0), previous.attempt
@@ -297,6 +330,9 @@ class PipelineExecutor:
                         "attempt": attempt,
                         "status": "running",
                         "input": input_snapshot,
+                        "upstream_versions": self._upstream_versions(
+                            step.step_id, attempts
+                        ),
                         "started_at": started_at,
                     },
                     step.position,
@@ -361,6 +397,9 @@ class PipelineExecutor:
                     "status": step_status,
                     "input": input_snapshot,
                     "output": output_snapshot,
+                    "upstream_versions": self._upstream_versions(
+                        step.step_id, attempts
+                    ),
                     "artifact_refs": [
                         item.model_dump(mode="json") for item in artifact_refs
                     ],
@@ -388,6 +427,7 @@ class PipelineExecutor:
                     state,
                     step.position,
                 )
+                attempts.append(StepAttempt(step.step_id, attempt, state))
                 attempt_numbers[step.step_id] = attempt
                 if image_failed:
                     for later_step in execution_steps[offset + 1 :]:
@@ -407,6 +447,9 @@ class PipelineExecutor:
                         "attempt": attempt,
                         "status": "failed",
                         "input": self._safe_input(raw_input),
+                        "upstream_versions": self._upstream_versions(
+                            step.step_id, attempts
+                        ),
                         "error": {"code": code, "message": message},
                         "started_at": started_at,
                         "finished_at": datetime.now(UTC).isoformat(),

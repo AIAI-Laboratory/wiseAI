@@ -139,7 +139,7 @@ class PipelineService:
             platform_overrides,
         )
         run = await self._runs.create_run(
-            pipeline_version=1,
+            pipeline_version=2,
             config_snapshot=config_snapshot,
             run_kind="full",
         )
@@ -156,7 +156,7 @@ class PipelineService:
             brief, config_overrides, options, "manual", platform_overrides
         )
         run = await self._runs.create_run(
-            pipeline_version=1,
+            pipeline_version=2,
             config_snapshot=config_snapshot,
             run_kind="full",
             status="ready",

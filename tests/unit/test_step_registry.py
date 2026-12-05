@@ -7,6 +7,7 @@ from content_pipeline.application.steps.definitions import (
     build_default_registry,
 )
 from content_pipeline.application.steps.registry import StepRegistry
+from content_pipeline.domain.workflow import WORKFLOW_NODES, is_attempt_stale
 
 
 class Model(BaseModel):
@@ -45,6 +46,53 @@ def test_registry_has_exact_order_and_injected_executors():
         (step["label"], step["position"])
         for step in metadata_steps  # type: ignore[union-attr]
     ] == expected_metadata
+
+
+def test_workflow_nodes_have_fixed_order_dependencies_and_existing_step_groups():
+    assert tuple(node.node_id for node in WORKFLOW_NODES) == (
+        "idea",
+        "research",
+        "approval",
+        "analysis",
+        "content",
+        "image",
+    )
+    assert tuple(
+        (node.node_id, node.dependencies, node.step_ids) for node in WORKFLOW_NODES
+    ) == (
+        ("idea", (), ("input",)),
+        ("research", ("idea",), ("research_web",)),
+        ("approval", ("research",), ("approve_research",)),
+        ("analysis", ("idea", "approval"), ("normalize_brief", "optimize_input")),
+        ("content", ("analysis",), ("generate_posts",)),
+        (
+            "image",
+            ("content",),
+            ("generate_image_prompts", "generate_image"),
+        ),
+    )
+
+
+def test_stale_attempt_is_derived_from_upstream_attempt_and_version_references():
+    recorded = {
+        "input": {"attempt": 1, "version": 1},
+        "approve_research": {"attempt": 2, "version": 1},
+    }
+    assert not is_attempt_stale(
+        {"status": "succeeded", "upstream_versions": recorded},
+        {
+            "input": {"attempt": 1, "version": 1},
+            "approve_research": {"attempt": 2, "version": 1},
+        },
+    )
+    assert is_attempt_stale(
+        {"status": "succeeded", "upstream_versions": recorded},
+        {
+            "input": {"attempt": 1, "version": 1},
+            "approve_research": {"attempt": 3, "version": 1},
+        },
+    )
+    assert not is_attempt_stale({"status": "failed"}, {})
 
 
 def test_registry_rejects_duplicate_ids():

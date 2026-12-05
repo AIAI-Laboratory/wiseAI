@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from pydantic import ValidationError
 
@@ -167,3 +169,46 @@ def test_content_run_options_rejects_duplicate_channels_and_variant_ids():
         )
     with pytest.raises(ValidationError):
         contracts.ContentRunOptions(platforms=[target], image_variants=[])
+
+
+def test_research_source_requires_citation_metadata_and_http_url():
+    source = contracts.ResearchSource(
+        source_id="source-1",
+        title="Primary report",
+        url="https://example.com/report",
+        excerpt="A cited excerpt.",
+        retrieved_at=datetime(2026, 12, 5, tzinfo=UTC),
+    )
+    assert source.url == "https://example.com/report"
+    assert contracts.ResearchOutput(summary="Evidence summary", sources=[source])
+
+    for invalid in (
+        {"title": " "},
+        {"excerpt": ""},
+        {"url": "javascript:alert(1)"},
+        {"url": "https://"},
+        {"source_id": ""},
+    ):
+        data = {
+            "source_id": "source-1",
+            "title": "Primary report",
+            "url": "https://example.com/report",
+            "excerpt": "A cited excerpt.",
+            "retrieved_at": datetime(2026, 12, 5, tzinfo=UTC),
+        }
+        with pytest.raises(ValidationError):
+            contracts.ResearchSource.model_validate({**data, **invalid})
+
+
+def test_research_approval_contract_keeps_original_idea_and_research_together():
+    research = contracts.ResearchOutput(summary="Evidence summary", sources=[])
+    approved = contracts.ResearchApprovalOutput(
+        approved=True,
+        research=research,
+    )
+    analysis_input = contracts.AnalysisInput(
+        idea=InputBrief(brief="Original campaign idea"),
+        approved_research=approved,
+    )
+    assert analysis_input.idea.brief == "Original campaign idea"
+    assert analysis_input.approved_research.research == research

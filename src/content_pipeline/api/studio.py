@@ -367,7 +367,7 @@ async def create_conversation_run(
         run_id = uuid4().hex
         run = RunModel(
             run_id=run_id,
-            pipeline_version=1,
+            pipeline_version=2,
             config_snapshot=snapshot,
             run_kind="full",
             status=run_status,

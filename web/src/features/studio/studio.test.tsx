@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   act,
   cleanup,
@@ -9,6 +9,7 @@ import {
   waitFor,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { StudioApiError } from '../../api/client'
 import type { StudioApi } from '../../api/client'
 import type {
   Conversation,
@@ -29,6 +30,21 @@ afterEach(() => {
   Object.defineProperty(document, 'visibilityState', {
     configurable: true,
     value: 'visible',
+  })
+})
+beforeAll(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value() {
+      this.setAttribute('open', '')
+    },
+  })
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value() {
+      this.removeAttribute('open')
+      this.dispatchEvent(new Event('close'))
+    },
   })
 })
 
@@ -112,6 +128,7 @@ function apiFixture(overrides: Partial<StudioApi> = {}): StudioApi {
       id: 'conversation-new',
       title: 'Cuộc trò chuyện mới',
     }),
+    deleteConversation: vi.fn().mockResolvedValue(undefined),
     listEvents: vi.fn().mockResolvedValue(emptyEvents),
     listMessages: vi.fn().mockResolvedValue(emptyMessages),
     sendMessage: vi.fn().mockResolvedValue({
@@ -487,6 +504,102 @@ describe('StudioPage', () => {
     await waitFor(() => expect(api.createConversation).toHaveBeenCalledOnce())
     expect(
       screen.getByRole('heading', { name: 'Cuộc trò chuyện mới' })
+    ).toBeTruthy()
+  })
+  it('requires confirmation, preserves the conversation on cancel, and selects another after deletion', async () => {
+    const secondConversation: Conversation = {
+      ...conversation,
+      id: 'conversation-2',
+      title: 'Hội thoại thứ hai',
+    }
+    const api = apiFixture({
+      listConversations: vi.fn().mockResolvedValue({
+        items: [conversation, secondConversation],
+        next_offset: null,
+      }),
+      deleteConversation: vi.fn().mockResolvedValue(undefined),
+    })
+    const user = userEvent.setup()
+    render(<StudioPage api={api} />)
+    await screen.findByRole('heading', { name: conversation.title })
+
+    const deleteTrigger = screen.getByRole('button', {
+      name: `Xóa hội thoại ${conversation.title}`,
+    })
+    await user.click(deleteTrigger)
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain('vĩnh viễn')
+    expect(dialog.textContent).toContain('run')
+    expect(dialog.textContent).toContain('đầu ra')
+    expect(dialog.textContent).toContain('tin nhắn')
+    expect(dialog.textContent).toContain('yêu cầu')
+    expect(dialog.textContent).toContain('ảnh')
+    await user.click(screen.getByRole('button', { name: 'Hủy' }))
+    expect(api.deleteConversation).not.toHaveBeenCalled()
+    expect(screen.getByRole('heading', { name: conversation.title })).toBeTruthy()
+
+    await user.click(
+      screen.getByRole('button', {
+        name: `Xóa hội thoại ${conversation.title}`,
+      })
+    )
+    await user.click(screen.getByRole('button', { name: 'Xóa vĩnh viễn' }))
+    await waitFor(() =>
+      expect(api.deleteConversation).toHaveBeenCalledWith(conversation.id)
+    )
+    expect(
+      await screen.findByRole('heading', { name: secondConversation.title })
+    ).toBeTruthy()
+  })
+
+  it('keeps the selected conversation and announces active-work conflicts', async () => {
+    const api = apiFixture({
+      deleteConversation: vi
+        .fn()
+        .mockRejectedValue(new StudioApiError(409, 'Conflict')),
+    })
+    const user = userEvent.setup()
+    render(<StudioPage api={api} />)
+    await screen.findByRole('heading', { name: conversation.title })
+    await user.click(
+      screen.getByRole('button', {
+        name: `Xóa hội thoại ${conversation.title}`,
+      })
+    )
+    await user.click(screen.getByRole('button', { name: 'Xóa vĩnh viễn' }))
+
+    const dialog = screen.getByRole('dialog')
+    await waitFor(() =>
+      expect(dialog.querySelector('[role="alert"]')?.textContent).toMatch(
+        /Run, chat hoặc tạo ảnh phải hoàn tất/
+      )
+    )
+    expect(screen.getByRole('heading', { name: conversation.title })).toBeTruthy()
+    expect(
+      screen.getByRole('button', {
+        name: `Xóa hội thoại ${conversation.title}`,
+      })
+    ).toBeTruthy()
+  })
+
+  it('shows the empty workspace when deleting the last conversation', async () => {
+    const api = apiFixture({
+      deleteConversation: vi.fn().mockResolvedValue(undefined),
+    })
+    const user = userEvent.setup()
+    render(<StudioPage api={api} />)
+    await screen.findByRole('heading', { name: conversation.title })
+    await user.click(
+      screen.getByRole('button', {
+        name: `Xóa hội thoại ${conversation.title}`,
+      })
+    )
+    await user.click(screen.getByRole('button', { name: 'Xóa vĩnh viễn' }))
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Chọn một hội thoại để bắt đầu',
+      })
     ).toBeTruthy()
   })
 

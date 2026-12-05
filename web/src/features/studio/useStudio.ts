@@ -1,3 +1,4 @@
+import { StudioApiError } from '../../api/client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { StudioApi } from '../../api/client'
 import type {
@@ -127,9 +128,11 @@ export interface StudioState {
   syncing: boolean
   lastSyncedAt: string | null
   error: string | null
+  deleteError: string | null
   syncError: string | null
   selectConversation: (id: string) => void
   createConversation: () => Promise<void>
+  deleteConversation: (id: string) => Promise<boolean>
   sendMessage: (content: string) => Promise<boolean>
   createRun: (
     request: CreateRunRequest,
@@ -188,6 +191,7 @@ export function useStudio(api: StudioApi): StudioState {
   const [syncing, setSyncing] = useState(false)
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const [syncError, setSyncError] = useState<string | null>(null)
 
   const selectedIdRef = useRef<string | null>(null)
@@ -197,6 +201,7 @@ export function useStudio(api: StudioApi): StudioState {
   const messageCacheRef = useRef(new Map<string, Message[]>())
   const conversationLoadRef = useRef(0)
   const openRunRequestRef = useRef(0)
+  const deleteInFlightRef = useRef(false)
   const syncPromiseRef = useRef<Promise<void> | null>(null)
 
   const rememberMessages = useCallback((id: string, incoming: Message[]) => {
@@ -571,6 +576,54 @@ export function useStudio(api: StudioApi): StudioState {
       setActionPending(false)
     }
   }, [api])
+  const deleteConversation = useCallback(
+    async (conversationId: string): Promise<boolean> => {
+      if (deleteInFlightRef.current) return false
+      deleteInFlightRef.current = true
+      setError(null)
+      setDeleteError(null)
+      try {
+        await api.deleteConversation(conversationId)
+        const remaining = conversations.filter(
+          (conversation) => conversation.id !== conversationId
+        )
+        setConversations(remaining)
+        messageCacheRef.current.delete(conversationId)
+        eventCacheRef.current.delete(conversationId)
+        eventCursorRef.current.delete(conversationId)
+
+        if (selectedIdRef.current === conversationId) {
+          const next = remaining[0] ?? null
+          selectedIdRef.current = next?.id ?? null
+          setSelectedConversationId(next?.id ?? null)
+          setMessages(next ? (messageCacheRef.current.get(next.id) ?? []) : [])
+          setEvents(next ? (eventCacheRef.current.get(next.id) ?? []) : [])
+          setConversationLoading(false)
+          setSelectedRunValue(null)
+          if (next) {
+            void loadConversation(next.id).then((errors) => {
+              if (selectedIdRef.current === next.id)
+                setSyncError(errors.length > 0 ? errors.join(' · ') : null)
+            })
+          }
+        }
+        return true
+      } catch (cause) {
+        const detail =
+          cause instanceof StudioApiError && cause.status === 409
+            ? 'Không thể xóa hội thoại khi công việc đang hoạt động. Run, chat hoặc tạo ảnh phải hoàn tất trước khi thử lại.'
+            : cause instanceof StudioApiError && cause.status === 404
+              ? 'Không tìm thấy hội thoại để xóa. Lịch sử hiện tại vẫn được giữ nguyên.'
+              : messageFromError(cause, 'Không xóa được hội thoại')
+        setError(detail)
+        setDeleteError(detail)
+        return false
+      } finally {
+        deleteInFlightRef.current = false
+      }
+    },
+    [api, conversations, loadConversation, setSelectedRunValue]
+  )
 
   const sendMessage = useCallback(
     async (content: string): Promise<boolean> => {
@@ -854,8 +907,10 @@ export function useStudio(api: StudioApi): StudioState {
     lastSyncedAt,
     error,
     syncError,
+    deleteError,
     selectConversation,
     createConversation,
+    deleteConversation,
     sendMessage,
     createRun,
     testStep,

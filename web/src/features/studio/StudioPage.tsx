@@ -84,6 +84,7 @@ export function StudioPage({ api }: StudioPageProps) {
             health={state.health}
             llmHealth={state.llmHealth}
             llmProbe={state.llmProbe}
+            deleteError={state.deleteError}
             syncError={state.syncError}
             lastSyncedAt={state.lastSyncedAt}
             syncing={state.syncing}
@@ -105,6 +106,7 @@ export function StudioPage({ api }: StudioPageProps) {
               setActiveTab('conversation')
               closeSidebar()
             }}
+            onDeleteConversation={(id) => state.deleteConversation(id)}
             onOpenRun={(id) => {
               void state.openRun(id)
               setActiveTab('pipeline')

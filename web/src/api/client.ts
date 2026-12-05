@@ -87,6 +87,7 @@ async function requestForm<T>(path: string, form: FormData): Promise<T> {
 export interface StudioApi {
   listConversations(limit?: number, offset?: number): Promise<ConversationPage>
   createConversation(): Promise<Conversation>
+  deleteConversation(conversationId: string): Promise<void>
   listEvents(
     conversationId: string,
     afterId?: number,
@@ -151,6 +152,15 @@ export const studioApi: StudioApi = {
   },
   createConversation() {
     return requestJson('/studio/conversations', { method: 'POST' })
+  },
+  deleteConversation(conversationId) {
+    return fetch(`/studio/conversations/${encodePath(conversationId)}`, {
+      method: 'DELETE',
+      headers: { Accept: 'application/json' },
+    }).then(async (response) => {
+      if (!response.ok)
+        throw new StudioApiError(response.status, await readDetail(response))
+    })
   },
   listEvents(conversationId, afterId = 0, limit = 50) {
     return requestJson(

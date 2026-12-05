@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type {
   Conversation,
   ConversationRunSummary,
@@ -18,6 +18,7 @@ interface SidebarProps {
   health: HealthResponse | null
   llmHealth: LlmHealthResponse | null
   llmProbe: LlmProbeResponse | null
+  deleteError: string | null
   syncError: string | null
   lastSyncedAt: string | null
   syncing: boolean
@@ -28,6 +29,7 @@ interface SidebarProps {
   onSelectTab: (tab: StudioTab) => void
   onSelectConversation: (id: string) => void
   onCreateConversation: () => void
+  onDeleteConversation: (id: string) => Promise<boolean>
   onOpenRun: (runId: string) => void
   onRefreshHealth: () => void
   onCheckLlmModels: (models: LlmModel[]) => void
@@ -52,6 +54,7 @@ export function Sidebar({
   llmHealth,
   llmProbe,
   syncError,
+  deleteError,
   lastSyncedAt,
   syncing,
   conversationNextOffset,
@@ -62,6 +65,7 @@ export function Sidebar({
   onSelectConversation,
   onCreateConversation,
   onOpenRun,
+  onDeleteConversation,
   onRefreshHealth,
   onCheckLlmModels,
   onLoadMoreConversations,
@@ -71,6 +75,29 @@ export function Sidebar({
   probePending,
 }: SidebarProps) {
   const [selectedModels, setSelectedModels] = useState<LlmModel[]>([])
+  const [deleteTarget, setDeleteTarget] = useState<Conversation | null>(null)
+  const [deletePending, setDeletePending] = useState(false)
+  const deleteDialogRef = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    const dialog = deleteDialogRef.current
+    if (deleteTarget && dialog && !dialog.open) dialog.showModal()
+  }, [deleteTarget])
+
+  function closeDeleteDialog() {
+    const dialog = deleteDialogRef.current
+    if (dialog?.open) dialog.close()
+    setDeleteTarget(null)
+  }
+
+  async function handleDeleteSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!deleteTarget || deletePending) return
+    setDeletePending(true)
+    const deleted = await onDeleteConversation(deleteTarget.id)
+    setDeletePending(false)
+    if (deleted) closeDeleteDialog()
+  }
 
   function toggleModel(model: LlmModel) {
     setSelectedModels((current) =>
@@ -120,7 +147,7 @@ export function Sidebar({
         ) : (
           <ul>
             {conversations.map((conversation) => (
-              <li key={conversation.id}>
+              <li key={conversation.id} className="history-row">
                 <button
                   className={`history-item ${selectedConversationId === conversation.id ? 'selected' : ''}`}
                   type="button"
@@ -134,6 +161,14 @@ export function Sidebar({
                       'vi-VN'
                     )}
                   </span>
+                </button>
+                <button
+                  className="history-delete"
+                  type="button"
+                  aria-label={`Xóa hội thoại ${conversation.title}`}
+                  onClick={() => setDeleteTarget(conversation)}
+                >
+                  Xóa
                 </button>
               </li>
             ))}
@@ -150,6 +185,44 @@ export function Sidebar({
           </button>
         )}
       </section>
+      <dialog
+        className="delete-dialog"
+        ref={deleteDialogRef}
+        aria-labelledby="delete-dialog-title"
+        onClose={() => setDeleteTarget(null)}
+      >
+        <form onSubmit={handleDeleteSubmit}>
+          <h2 id="delete-dialog-title">Xóa hội thoại vĩnh viễn?</h2>
+          <p id="delete-confirm-description">
+            “{deleteTarget?.title}” cùng các run, đầu ra, tin nhắn, yêu cầu và
+            ảnh liên quan sẽ bị xóa không thể khôi phục.
+          </p>
+          {deleteError && (
+            <p className="error-banner" role="alert">
+              {deleteError}
+            </p>
+          )}
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="quiet-button"
+              autoFocus
+              onClick={closeDeleteDialog}
+              disabled={deletePending}
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              className="delete-confirm-button"
+              disabled={deletePending}
+              aria-describedby="delete-confirm-description"
+            >
+              {deletePending ? 'Đang xóa…' : 'Xóa vĩnh viễn'}
+            </button>
+          </div>
+        </form>
+      </dialog>
       <section
         className="history run-history"
         id="runs"

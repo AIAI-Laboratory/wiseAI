@@ -1805,3 +1805,96 @@ fieldset input {
 .workspace-heading .page-intro {
   color: #52647a;
 }
+.history-row {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+}
+.history-row .history-item {
+  min-width: 0;
+  flex: 1;
+}
+.history-delete {
+  min-width: 48px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #52647a;
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+.history-delete:hover {
+  border-color: #e2c5c5;
+  color: #9b3131;
+  background: #fff4f4;
+}
+.delete-dialog {
+  width: min(100% - 32px, 440px);
+  max-height: min(80dvh, 560px);
+  padding: 22px;
+  border: 1px solid #d9e1ea;
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 16px 48px #172b421f;
+}
+.delete-dialog[open] {
+  display: block;
+}
+.delete-dialog::backdrop {
+  overflow: hidden;
+  background: #14233780;
+  overscroll-behavior: contain;
+}
+.delete-dialog:modal {
+  overscroll-behavior: contain;
+}
+.delete-dialog h2 {
+  margin: 0 0 10px;
+  font-size: 1.125rem;
+}
+.delete-dialog form > p:not(.error-banner) {
+  margin: 0;
+  color: #52647a;
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 22px;
+}
+.dialog-actions button {
+  min-height: 40px;
+}
+.delete-confirm-button {
+  padding: 8px 13px;
+  border: 1px solid #a63a3a;
+  border-radius: 6px;
+  color: #fff;
+  background: #a63a3a;
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.delete-confirm-button:hover {
+  background: #8d2e2e;
+}
+.delete-confirm-button:disabled,
+.history-delete:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+@media (max-width: 380px) {
+  .delete-dialog {
+    padding: 18px;
+  }
+  .dialog-actions {
+    flex-direction: column-reverse;
+  }
+  .dialog-actions button {
+    width: 100%;
+  }
+}

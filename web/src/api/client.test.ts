@@ -46,6 +46,12 @@ describe('studioApi', () => {
     expect(request.init?.method).toBe('POST')
     expect(request.init?.body).toBeUndefined()
   })
+  it('deletes a conversation using its encoded path', async () => {
+    await studioApi.deleteConversation('conversation/one')
+
+    expect(lastRequest().url).toBe('/studio/conversations/conversation%2Fone')
+    expect(lastRequest().init?.method).toBe('DELETE')
+  })
 
   it('uses the event cursor returned by the conversation API', async () => {
     await studioApi.listEvents('conversation/one', 17, 100)

@@ -32,3 +32,33 @@ def test_media_sidecar_symlink_outside_root_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError):
         store.open(ref.artifact_id)
+def test_delete_removes_artifact_and_is_idempotent(tmp_path: Path) -> None:
+    store = FilesystemArtifactStore(tmp_path)
+    ref = store.save("run-1", b"image bytes", "image/png")
+
+    store.delete(ref.artifact_id)
+    store.delete(ref.artifact_id)
+
+    assert list(store.root.iterdir()) == []
+
+
+def test_delete_rejects_malformed_ids(tmp_path: Path) -> None:
+    store = FilesystemArtifactStore(tmp_path)
+
+    with pytest.raises(ValueError):
+        store.delete("../outside")
+
+
+def test_delete_rejects_payload_symlink_outside_root(tmp_path: Path) -> None:
+    store = FilesystemArtifactStore(tmp_path / "artifacts")
+    ref = store.save("run-1", b"image bytes", "image/png")
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"keep")
+    payload = next(store.root.glob(f"*/{ref.artifact_id}"))
+    payload.unlink()
+    payload.symlink_to(outside)
+
+    with pytest.raises(ValueError):
+        store.delete(ref.artifact_id)
+
+    assert outside.read_bytes() == b"keep"

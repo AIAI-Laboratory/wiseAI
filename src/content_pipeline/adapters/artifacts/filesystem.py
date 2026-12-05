@@ -34,3 +34,24 @@ class FilesystemArtifactStore:
         if not media_path.is_relative_to(self.root):
             raise ValueError("artifact media path outside root")
         return path.open("rb"), media_path.read_text(encoding="utf-8")
+
+    def delete(self, artifact_id: str) -> None:
+        if len(artifact_id) != 32 or any(
+            c not in "0123456789abcdef" for c in artifact_id
+        ):
+            raise ValueError("invalid artifact id")
+        matches = list(self.root.glob(f"*/{artifact_id}"))
+        sidecars = list(self.root.glob(f"*/{artifact_id}.media"))
+        if len(matches) > 1 or len(sidecars) > 1:
+            raise ValueError("ambiguous artifact path")
+        payload = matches[0] if matches else None
+        media = sidecars[0] if sidecars else None
+        for path in (payload, media):
+            if path is not None and not path.resolve().is_relative_to(self.root):
+                raise ValueError("artifact path outside root")
+        if payload is not None:
+            payload.unlink(missing_ok=True)
+        if media is not None:
+            media.unlink(missing_ok=True)
+        if payload is not None:
+            payload.parent.rmdir()

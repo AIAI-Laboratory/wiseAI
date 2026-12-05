@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -23,6 +24,9 @@ from content_pipeline.api.image_edits import (
 from content_pipeline.api.image_edits import router as image_edits_router
 from content_pipeline.api.studio import router as studio_router
 from content_pipeline.application.artifacts.service import ArtifactService
+from content_pipeline.application.conversations.deletion import (
+    ConversationDeletionService,
+)
 from content_pipeline.application.pipeline.executor import PipelineExecutor
 from content_pipeline.application.pipeline.service import PipelineService
 from content_pipeline.application.platform_config import PlatformConfigService
@@ -41,6 +45,8 @@ from content_pipeline.infrastructure.persistence.repositories import (
 )
 from content_pipeline.settings import Settings, StudioSettings
 
+logger = logging.getLogger(__name__)
+
 
 def create_app(
     settings: StudioSettings | None = None,
@@ -52,6 +58,9 @@ def create_app(
     infrastructure_settings = Settings()
     database = Database(studio_settings.database_url)
     artifact_store = FilesystemArtifactStore(studio_settings.artifact_root)
+    conversation_deletion_service = ConversationDeletionService(
+        database, artifact_store
+    )
     runs = RunRepository(database)
     artifact_repository = ArtifactRepository(database)
     # Client construction validates credentials without sending provider requests.
@@ -90,6 +99,10 @@ def create_app(
         app.state.studio_runtime = runtime
         try:
             await pipeline.mark_stale_runs_interrupted()
+            try:
+                await conversation_deletion_service.cleanup_pending_artifacts()
+            except Exception:
+                logger.exception("Pending artifact cleanup failed at startup")
             await app.state.conversation_service.mark_interrupted()
             yield
         finally:
@@ -126,6 +139,7 @@ def create_app(
     app.state.conversation_service = ConversationService(
         database, cast(ChatClient, text)
     )
+    app.state.conversation_deletion_service = conversation_deletion_service
     app.state.image_edits_client = images
     app.include_router(health_router)
     app.include_router(studio_router)

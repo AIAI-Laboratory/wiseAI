@@ -13,8 +13,28 @@ from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from content_pipeline.adapters.images.client import ImageEditUnavailableError
-from content_pipeline.api.studio import ConversationRunRequest, create_conversation_run
+from content_pipeline.api.studio import (
+    ConversationRunRequest,
+    create_conversation_run,
+)
+from content_pipeline.application.conversations.deletion import (
+    ConversationDeletionService,
+    ConversationHasActiveRuns,
+    ConversationNotFound,
+)
 from content_pipeline.infrastructure.persistence.database import Database
+from content_pipeline.infrastructure.persistence.models import (
+    ArtifactDeletionModel,
+    ArtifactModel,
+    ChatMessageModel,
+    ConversationActionModel,
+    ConversationEventModel,
+    ConversationModel,
+    ImageGenerationModel,
+    ImageRequestModel,
+    RunModel,
+    RunStepModel,
+)
 from content_pipeline.main import create_app
 from content_pipeline.settings import StudioSettings
 
@@ -686,3 +706,231 @@ def test_run_commit_finishes_and_schedules_after_request_cancellation(
         assert connection.execute(
             "SELECT count(*) FROM conversation_events WHERE kind = 'run'"
         ).fetchone() == (1,)
+def test_conversation_deletion_removes_linked_rows_and_only_unshared_artifacts(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
+    app = make_app(tmp_path, FakeText())
+    runtime = app.state.studio_runtime
+    store = runtime.artifact_store
+    run_artifact = store.save("run", b"run", "image/png")
+    image_source = store.save("image", b"source", "image/png")
+    image_result = store.save("image", b"result", "image/png")
+    unrelated_artifact = store.save("other", b"other", "image/png")
+
+    async def seed():
+        async with runtime.database.session() as session:
+            session.add_all(
+                [
+                    ConversationModel(id="deleted", title="Delete me"),
+                    ConversationModel(id="kept", title="Keep me"),
+                    RunModel(
+                        run_id="linked",
+                        pipeline_version=1,
+                        config_snapshot={},
+                        run_kind="manual",
+                        status="succeeded",
+                    ),
+                    RunModel(
+                        run_id="unrelated",
+                        pipeline_version=1,
+                        config_snapshot={},
+                        run_kind="manual",
+                        status="succeeded",
+                    ),
+                    RunStepModel(
+                        run_id="linked",
+                        step_id="generate_image",
+                        position=1,
+                        attempt=1,
+                        state={"artifact_id": run_artifact.artifact_id},
+                    ),
+                    ArtifactModel(
+                        artifact_id=run_artifact.artifact_id,
+                        run_id="linked",
+                        media_type="image/png",
+                    ),
+                    ArtifactModel(
+                        artifact_id=unrelated_artifact.artifact_id,
+                        run_id="unrelated",
+                        media_type="image/png",
+                    ),
+                    ChatMessageModel(
+                        id=100, conversation_id="deleted", role="user", content="x"
+                    ),
+                    ConversationActionModel(
+                        conversation_id="deleted",
+                        client_request_id="chat-action",
+                        kind="chat",
+                        payload_hash="hash",
+                        reference_id="100",
+                    ),
+                    ConversationEventModel(
+                        conversation_id="deleted", kind="chat", reference_id="100"
+                    ),
+                    ConversationEventModel(
+                        conversation_id="deleted", kind="run", reference_id="linked"
+                    ),
+                    ImageRequestModel(
+                        id="image-request",
+                        prompt="draw",
+                        mode="reference",
+                        source_artifact_id=image_source.artifact_id,
+                        source_media_type="image/png",
+                        result_artifact_id=image_result.artifact_id,
+                        result_media_type="image/png",
+                        status="succeeded",
+                    ),
+                    ConversationEventModel(
+                        conversation_id="deleted",
+                        kind="image",
+                        reference_id="image-request",
+                    ),
+                    ImageGenerationModel(
+                        artifact_id=image_result.artifact_id,
+                        media_type="image/png",
+                        source_artifact_id=image_source.artifact_id,
+                        source_media_type="image/png",
+                        prompt="draw",
+                        mode="reference",
+                    ),
+                    ImageGenerationModel(
+                        artifact_id=unrelated_artifact.artifact_id,
+                        media_type="image/png",
+                        source_artifact_id=image_source.artifact_id,
+                        source_media_type="image/png",
+                        prompt="retain shared source",
+                        mode="reference",
+                    ),
+                ]
+            )
+            await session.commit()
+
+    asyncio.run(seed())
+    service = ConversationDeletionService(runtime.database, store)
+    asyncio.run(service.delete("deleted"))
+
+    async def assert_deleted():
+        async with runtime.database.session() as session:
+            assert await session.get(ConversationModel, "deleted") is None
+            assert await session.get(ConversationModel, "kept") is not None
+            assert await session.get(RunModel, "linked") is None
+            assert await session.get(RunModel, "unrelated") is not None
+            assert await session.get(ImageRequestModel, "image-request") is None
+            assert (
+                await session.get(ImageGenerationModel, image_result.artifact_id)
+                is None
+            )
+            assert await session.get(ChatMessageModel, 100) is None
+            assert (
+                await session.get(ArtifactDeletionModel, run_artifact.artifact_id)
+                is None
+            )
+
+    asyncio.run(assert_deleted())
+    with pytest.raises(KeyError):
+        store.open(run_artifact.artifact_id)
+    with pytest.raises(KeyError):
+        store.open(image_result.artifact_id)
+    with store.open(image_source.artifact_id)[0] as source:
+        assert source.read() == b"source"
+    with store.open(unrelated_artifact.artifact_id)[0] as other:
+        assert other.read() == b"other"
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_conversation_deletion_rejects_active_runs_without_mutation(
+    tmp_path, status
+):
+    app = make_app(tmp_path, FakeText())
+    runtime = app.state.studio_runtime
+
+    async def seed():
+        async with runtime.database.session() as session:
+            session.add_all(
+                [
+                    ConversationModel(id="active", title="Active"),
+                    RunModel(
+                        run_id="running",
+                        pipeline_version=1,
+                        config_snapshot={},
+                        run_kind="manual",
+                        status=status,
+                    ),
+                    ConversationEventModel(
+                        conversation_id="active", kind="run", reference_id="running"
+                    ),
+                ]
+            )
+            await session.commit()
+
+    asyncio.run(seed())
+    service = ConversationDeletionService(runtime.database, runtime.artifact_store)
+    with pytest.raises(ConversationHasActiveRuns):
+        asyncio.run(service.delete("active"))
+    with pytest.raises(ConversationNotFound):
+        asyncio.run(service.delete("missing"))
+
+    async def assert_unchanged():
+        async with runtime.database.session() as session:
+            assert await session.get(ConversationModel, "active") is not None
+            assert await session.get(RunModel, "running") is not None
+
+    asyncio.run(assert_unchanged())
+
+
+def test_conversation_deletion_retries_outbox_after_artifact_failure(tmp_path):
+    app = make_app(tmp_path, FakeText())
+    runtime = app.state.studio_runtime
+    store = runtime.artifact_store
+    artifact = store.save("run", b"pending", "image/png")
+
+    async def seed():
+        async with runtime.database.session() as session:
+            session.add_all(
+                [
+                    ConversationModel(id="retry", title="Retry"),
+                    RunModel(
+                        run_id="retry-run",
+                        pipeline_version=1,
+                        config_snapshot={},
+                        run_kind="manual",
+                        status="succeeded",
+                    ),
+                    ArtifactModel(
+                        artifact_id=artifact.artifact_id,
+                        run_id="retry-run",
+                        media_type="image/png",
+                    ),
+                    ConversationEventModel(
+                        conversation_id="retry",
+                        kind="run",
+                        reference_id="retry-run",
+                    ),
+                ]
+            )
+            await session.commit()
+
+    asyncio.run(seed())
+    service = ConversationDeletionService(runtime.database, store)
+    original_delete = store.delete
+
+    def fail_once(artifact_id):
+        raise OSError("filesystem unavailable")
+
+    store.delete = fail_once
+    asyncio.run(service.delete("retry"))
+
+    async def assert_pending():
+        async with runtime.database.session() as session:
+            assert (
+                await session.get(ArtifactDeletionModel, artifact.artifact_id)
+                is not None
+            )
+
+    asyncio.run(assert_pending())
+    store.delete = original_delete
+    assert asyncio.run(service.cleanup_pending_artifacts()) == 1
+    assert asyncio.run(service.cleanup_pending_artifacts()) == 0
+    with pytest.raises(KeyError):
+        store.open(artifact.artifact_id)

@@ -162,7 +162,7 @@ git commit -m "feat: expose guarded conversation deletion"
 - `StudioState.deleteConversation(conversationId: string): Promise<boolean>` removes the item and clears details only after success; failure leaves it intact and surfaces the error.
 
 - [ ] **Step 1: Add failing client and interaction tests**
-  - Assert encoded URL/method; confirmation names permanent deletion and linked data; cancel makes no request; 409 preserves the item and shows wait-for-run feedback; success selects a remaining conversation or empty state.
+  - Assert encoded URL/method; confirmation names permanent deletion and linked data; cancel makes no request; 409 preserves the item and explains that active run/chat/image work must finish; success selects a remaining conversation or empty state.
 - [ ] **Step 2: Run focused frontend tests and confirm failure**
 
 ```sh

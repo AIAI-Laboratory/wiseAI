@@ -200,6 +200,7 @@ export function useStudio(api: StudioApi): StudioState {
   const eventCacheRef = useRef(new Map<string, ConversationEvent[]>())
   const messageCacheRef = useRef(new Map<string, Message[]>())
   const conversationLoadRef = useRef(0)
+  const conversationEpochRef = useRef(0)
   const openRunRequestRef = useRef(0)
   const deleteInFlightRef = useRef(false)
   const syncPromiseRef = useRef<Promise<void> | null>(null)
@@ -441,6 +442,7 @@ export function useStudio(api: StudioApi): StudioState {
 
     const sync = async () => {
       setSyncing(true)
+      const conversationEpoch = conversationEpochRef.current
       const conversationId = selectedIdRef.current
       const activeRun = selectedRunRef.current
       const runId =
@@ -458,6 +460,7 @@ export function useStudio(api: StudioApi): StudioState {
           : Promise.resolve(null),
         runId ? api.getRun(runId, 'low') : Promise.resolve(null),
       ])
+      if (conversationEpoch !== conversationEpochRef.current) return
       const errors: string[] = []
       const [conversationResult, runResult, eventResult, detailResult] = results
 
@@ -584,6 +587,7 @@ export function useStudio(api: StudioApi): StudioState {
       setDeleteError(null)
       try {
         await api.deleteConversation(conversationId)
+        conversationEpochRef.current += 1
         const remaining = conversations.filter(
           (conversation) => conversation.id !== conversationId
         )

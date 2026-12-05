@@ -293,6 +293,53 @@ describe('useStudio', () => {
     expect(result.current.syncError).toContain('temporary read failure')
     expect(result.current.error).toBeNull()
   })
+  it('ignores a sync response started before deletion but accepts a later sync', async () => {
+    let resolveStalePage!: (page: ConversationPage) => void
+    const stalePage = new Promise<ConversationPage>((resolve) => {
+      resolveStalePage = resolve
+    })
+    const refreshedConversation: Conversation = {
+      ...conversation,
+      id: 'conversation-after-delete',
+      title: 'Hội thoại được đồng bộ sau',
+    }
+    const listConversations = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [conversation], next_offset: null })
+      .mockReturnValueOnce(stalePage)
+      .mockResolvedValueOnce({
+        items: [refreshedConversation],
+        next_offset: null,
+      })
+    const api = apiFixture({
+      listConversations,
+      deleteConversation: vi.fn().mockResolvedValue(undefined),
+    })
+    const { result } = renderHook(() => useStudio(api))
+    await waitFor(() => expect(result.current.loading).toBe(false))
+
+    let staleSync!: Promise<void>
+    act(() => {
+      staleSync = result.current.syncNow()
+    })
+    expect(listConversations).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      expect(await result.current.deleteConversation(conversation.id)).toBe(true)
+    })
+    expect(result.current.conversations).toEqual([])
+
+    await act(async () => {
+      resolveStalePage({ items: [conversation], next_offset: null })
+      await staleSync
+    })
+    expect(result.current.conversations).toEqual([])
+
+    await act(async () => {
+      await result.current.syncNow()
+    })
+    expect(result.current.conversations).toEqual([refreshedConversation])
+  })
 
   it('probes and tests pipeline steps only after explicit user actions', async () => {
     const request = { step_id: 'copy', source_run_id: 'run-1' } as const

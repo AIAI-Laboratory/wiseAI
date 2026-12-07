@@ -112,7 +112,9 @@ class ArtifactReferenceResponse(StrictModel):
 
 
 class StepStateResponse(StrictModel):
-    status: Literal["running", "succeeded", "failed", "skipped", "interrupted"]
+    status: Literal[
+        "running", "succeeded", "failed", "skipped", "interrupted", "awaiting_approval"
+    ]
     input: Any | None = None
     output: Any | None = None
     error: SafeErrorResponse | None = None

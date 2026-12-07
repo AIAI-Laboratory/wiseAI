@@ -1,10 +1,23 @@
 import json
+import logging
 import shutil
 import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
 
+import pytest
 from alembic.config import Config
 
 from alembic import command
+
+
+@pytest.fixture(autouse=True)
+def restore_application_logger_state() -> Iterator[None]:
+    logger = logging.getLogger("content_pipeline.application.steps.implementations")
+    was_disabled = logger.disabled
+    yield
+    logger.disabled = was_disabled
+
 
 STEP_IDS = (
     "input",
@@ -16,7 +29,9 @@ STEP_IDS = (
 )
 
 
-def test_upgrade_backfills_legacy_run_status(tmp_path, monkeypatch) -> None:
+def test_upgrade_backfills_legacy_run_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     database_path = tmp_path / "legacy.db"
     monkeypatch.setenv("STUDIO_DATABASE_URL", f"sqlite+aiosqlite:///{database_path}")
     alembic_config = Config("alembic.ini")
@@ -61,8 +76,8 @@ def test_upgrade_backfills_legacy_run_status(tmp_path, monkeypatch) -> None:
 
 
 def test_upgrade_preserves_legacy_records_and_links_existing_chat(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     original = tmp_path / "original.db"
     copy = tmp_path / "copy.db"
     monkeypatch.setenv("STUDIO_DATABASE_URL", f"sqlite+aiosqlite:///{original}")

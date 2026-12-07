@@ -1,3 +1,4 @@
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
@@ -6,11 +7,22 @@ from pydantic import BaseModel, ValidationError
 
 from content_pipeline.application.pipeline.executor import (
     PipelineExecutor,
+    RunAlreadyExecutingError,
     RunExecutionError,
 )
 from content_pipeline.application.pipeline.inputs import validate_step_input
+from content_pipeline.application.steps.base import ArtifactWriter
 from content_pipeline.application.steps.registry import StepRegistry
-from content_pipeline.domain.contracts import ContentRunOptions, InputBrief, PostTarget
+from content_pipeline.domain.contracts import (
+    ContentRunOptions,
+    InputBrief,
+    PostTarget,
+    ResearchApprovalInput,
+    ResearchApprovalOutput,
+    ResearchOutput,
+)
+from content_pipeline.domain.runs import ArtifactRef
+from content_pipeline.domain.workflow import WORKFLOW_NODE_BY_ID, WorkflowNodeId
 from content_pipeline.infrastructure.persistence.repositories import (
     PipelineConfig,
     RunRecord,
@@ -29,10 +41,25 @@ class RunServiceRepository(Protocol):
 
     async def get_run(self, run_id: str) -> RunRecord: ...
 
-    async def set_run_status(self, run_id: str, status: str) -> None: ...
+    async def approve_research(
+        self,
+        run_id: str,
+        research_version: int,
+        approved_input: dict[str, Any],
+        approved_output: dict[str, Any],
+    ) -> bool: ...
+
+    async def restore_research_approval(
+        self, run_id: str, research_version: int
+    ) -> bool: ...
+
+    async def claim_run_for_regeneration(self, run_id: str) -> bool: ...
+
     async def claim_manual_run(self, run_id: str, expected_status: str) -> bool: ...
+
     async def claim_failed_run(self, run_id: str) -> bool: ...
     async def release_failed_run_claim(self, run_id: str) -> bool: ...
+    async def set_run_status(self, run_id: str, status: str) -> None: ...
     async def save_step_state(
         self, run_id: str, step_id: str, state: dict[str, Any], position: int
     ) -> None: ...
@@ -42,6 +69,10 @@ class RunServiceRepository(Protocol):
 class PipelineConfigSource(Protocol):
     async def get_current(self) -> PipelineConfig: ...
     async def save(self, config: dict[str, Any]) -> PipelineConfig: ...
+
+
+class ArtifactRecorder(Protocol):
+    async def record(self, run_id: str, artifact_ref: ArtifactRef) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -58,11 +89,15 @@ class PipelineService:
         runs: RunServiceRepository,
         configs: PipelineConfigSource,
         platform_config: Any | None = None,
+        artifact_writer: ArtifactWriter | None = None,
+        artifact_recorder: ArtifactRecorder | None = None,
     ) -> None:
         self._executor = executor
         self._runs = runs
         self._configs = configs
         self._platform_config = platform_config
+        self._artifact_writer = artifact_writer
+        self._artifact_recorder = artifact_recorder
 
     def validate_config(
         self, step_configs: Mapping[str, object]
@@ -259,6 +294,127 @@ class PipelineService:
             await self._runs.set_run_status(run_id, "failed")
             raise
         return RunSummary(summary.run_id, status, summary.run_kind)
+
+    async def approve_research(self, run_id: str, research_version: int) -> RunSummary:
+        record = await self._runs.get_run(run_id)
+        if (
+            record.run_kind != "full"
+            or record.config_snapshot.get("__execution_mode__") != "automatic"
+        ):
+            raise RunExecutionError("research approval requires an automatic run")
+        if record.status != "awaiting_approval":
+            raise RunExecutionError("run is not awaiting research approval")
+
+        latest_research = max(
+            (attempt for attempt in record.steps if attempt.step_id == "research_web"),
+            key=lambda attempt: attempt.attempt,
+            default=None,
+        )
+        if (
+            latest_research is None
+            or latest_research.attempt != research_version
+            or latest_research.state.get("status") != "succeeded"
+        ):
+            raise RunExecutionError("research version is stale or unsuccessful")
+
+        pending_gate = max(
+            (
+                attempt
+                for attempt in record.steps
+                if attempt.step_id == "approve_research"
+            ),
+            key=lambda attempt: attempt.attempt,
+            default=None,
+        )
+        if (
+            pending_gate is None
+            or pending_gate.state.get("status") != "awaiting_approval"
+            or pending_gate.state.get("research_version") != research_version
+        ):
+            raise RunExecutionError("run has no pending approval for this version")
+
+        try:
+            research = ResearchOutput.model_validate(
+                latest_research.state.get("output")
+            )
+            approval_input = ResearchApprovalInput(research=research)
+            resource_artifact = None
+            if self._artifact_writer is not None:
+                resource_artifact = self._artifact_writer.save(
+                    run_id,
+                    json.dumps(
+                        {
+                            "summary": research.summary,
+                            "sources": [
+                                source.model_dump(mode="json")
+                                for source in research.sources
+                            ],
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    ).encode("utf-8"),
+                    "application/json",
+                )
+                if self._artifact_recorder is not None:
+                    await self._artifact_recorder.record(run_id, resource_artifact)
+            approval_output = ResearchApprovalOutput(
+                approved=True,
+                research=research,
+                resource_artifact=resource_artifact,
+            )
+        except ValidationError as error:
+            raise RunExecutionError("research output is invalid") from error
+
+        if not await self._runs.approve_research(
+            run_id,
+            research_version,
+            approval_input.model_dump(mode="json"),
+            approval_output.model_dump(mode="json"),
+        ):
+            raise RunExecutionError("research approval is stale or already claimed")
+        return await self._summary(run_id)
+
+    async def restore_research_approval(
+        self, run_id: str, research_version: int
+    ) -> None:
+        if not await self._runs.restore_research_approval(run_id, research_version):
+            raise RunExecutionError("research approval could not be restored")
+
+    async def regenerate_node(self, run_id: str, node_id: WorkflowNodeId) -> RunSummary:
+        record = await self._runs.get_run(run_id)
+        if (
+            record.run_kind != "full"
+            or record.pipeline_version < 2
+            or record.config_snapshot.get("__execution_mode__") != "automatic"
+        ):
+            raise RunExecutionError("node regeneration requires an automatic workflow")
+        if node_id not in {"research", "analysis", "content", "image"}:
+            raise RunExecutionError(f"workflow node cannot be regenerated: {node_id}")
+        if record.status in {"queued", "running"}:
+            raise RunExecutionError("run is already advancing")
+
+        node = WORKFLOW_NODE_BY_ID[node_id]
+        if any(
+            not self._executor.node_is_current(dependency, record.steps)
+            for dependency in node.dependencies
+        ):
+            raise RunExecutionError(
+                "workflow node prerequisites are stale or incomplete"
+            )
+        if not await self._runs.claim_run_for_regeneration(run_id):
+            raise RunExecutionError("run is already advancing")
+
+        try:
+            await self._executor.regenerate_node(run_id, node_id)
+            summary = await self._summary(run_id)
+            await self._runs.set_run_status(run_id, summary.status)
+        except RunAlreadyExecutingError as error:
+            await self._runs.set_run_status(run_id, record.status)
+            raise RunExecutionError("run is already advancing") from error
+        except Exception:
+            await self._runs.set_run_status(run_id, "failed")
+            raise
+        return summary
 
     async def prepare_run_snapshot(
         self,
@@ -484,6 +640,12 @@ class PipelineService:
                 )
             return output
 
+        if step_id == "normalize_brief":
+            return {
+                "idea": source_output("input"),
+                "approved_research": source_output("approve_research"),
+            }
+
         content_options = source.config_snapshot.get("__content_options__", {})
         if not isinstance(content_options, Mapping):
             content_options = {}
@@ -560,6 +722,8 @@ class PipelineService:
         statuses = {state.get("status") for state in latest.values()}
         if not latest:
             status = record.status
+        elif "awaiting_approval" in statuses:
+            status = "awaiting_approval"
         elif "failed" in statuses:
             status = "failed"
         elif "interrupted" in statuses:

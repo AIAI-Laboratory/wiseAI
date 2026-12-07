@@ -12,9 +12,17 @@ class FilesystemArtifactStore:
         self.root = Path(root).resolve()
 
     def save(self, run_id: str, content: bytes, media_type: str) -> ArtifactRef:
+        if (
+            not run_id
+            or len(run_id) > 128
+            or not all(character.isalnum() or character in "-_" for character in run_id)
+        ):
+            raise ValueError("invalid run id")
         artifact_id = uuid4().hex
-        directory = self.root / uuid4().hex
-        directory.mkdir(parents=True, exist_ok=False)
+        directory = self.root / run_id
+        directory.mkdir(parents=True, exist_ok=True)
+        if directory.is_symlink() or not directory.resolve().is_relative_to(self.root):
+            raise ValueError("artifact path outside root")
         (directory / artifact_id).write_bytes(content)
         (directory / f"{artifact_id}.media").write_text(media_type, encoding="utf-8")
         return ArtifactRef(artifact_id=artifact_id, media_type=media_type)
@@ -56,5 +64,5 @@ class FilesystemArtifactStore:
         directory = payload.parent if payload is not None else None
         if directory is None and media is not None:
             directory = media.parent
-        if directory is not None:
+        if directory is not None and not any(directory.iterdir()):
             directory.rmdir()

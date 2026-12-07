@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from content_pipeline.application.steps.base import StepDefinition, StepExecutor
 from content_pipeline.application.steps.registry import StepRegistry
 from content_pipeline.domain.contracts import (
+    AnalysisInput,
     GenerateImageInput,
     GenerateImagePromptsInput,
     GenerateImagePromptsOutput,
@@ -14,6 +15,8 @@ from content_pipeline.domain.contracts import (
     InputBrief,
     NormalizedBrief,
     OptimizedBrief,
+    ResearchApprovalInput,
+    ResearchApprovalOutput,
     ResearchOutput,
 )
 from content_pipeline.domain.pipeline import StepField
@@ -48,12 +51,13 @@ class ImageVariantResult(BaseModel):
 
 
 class ImageOutput(BaseModel):
-    variants: list[ImageVariantResult] = Field(min_length=1, max_length=10)
+    variants: list[ImageVariantResult] = Field(min_length=1, max_length=40)
 
 
 STEP_IDS = (
     "input",
     "research_web",
+    "approve_research",
     "normalize_brief",
     "optimize_input",
     "generate_posts",
@@ -63,6 +67,7 @@ STEP_IDS = (
 STEP_LABELS = (
     "Input",
     "Research web",
+    "Approve research",
     "Normalize brief",
     "Optimize input",
     "Generate posts",
@@ -99,7 +104,14 @@ def build_default_registry(executors: Mapping[str, StepExecutor]) -> StepRegistr
             ),
         ),
         ("research_web", "research", InputBrief, ResearchOutput, ()),
-        ("normalize_brief", "llm", InputBrief, NormalizedBrief, ()),
+        (
+            "approve_research",
+            "approval",
+            ResearchApprovalInput,
+            ResearchApprovalOutput,
+            (),
+        ),
+        ("normalize_brief", "llm", AnalysisInput, NormalizedBrief, ()),
         ("optimize_input", "transform", NormalizedBrief, OptimizedBrief, ()),
         ("generate_posts", "llm", GeneratePostsInput, GeneratePostsOutput, ()),
         (

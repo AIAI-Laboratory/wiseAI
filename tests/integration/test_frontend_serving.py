@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from content_pipeline.main import create_app
@@ -87,8 +88,36 @@ def test_api_remains_available_without_frontend_build(tmp_path: Path) -> None:
     assert health.status_code == 200
 
 
+def test_cors_allows_local_vite_but_rejects_other_browser_origins(
+    tmp_path: Path,
+) -> None:
+    client = make_client(tmp_path / "missing-dist")
+    try:
+        allowed = client.options(
+            "/studio/runs",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        rejected = client.options(
+            "/studio/runs",
+            headers={
+                "Origin": "https://untrusted.example",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+    finally:
+        client.close()
+
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert rejected.status_code == 400
+    assert "access-control-allow-origin" not in rejected.headers
+
+
 def test_default_frontend_path_uses_current_working_directory(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     frontend_dist = tmp_path / "web" / "dist"
     assets_dir = frontend_dist / "assets"

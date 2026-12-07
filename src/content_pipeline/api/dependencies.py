@@ -31,6 +31,14 @@ class RunTaskCoordinator:
         self._tasks[run_id] = task
         task.add_done_callback(lambda completed: self._observe(run_id, completed))
 
+    async def wait_for_run(self, run_id: str) -> None:
+        task = self._tasks.get(run_id)
+        if task is None:
+            return
+        await asyncio.gather(task, return_exceptions=True)
+        if self._tasks.get(run_id) is task:
+            self._tasks.pop(run_id)
+
     def _observe(self, run_id: str, task: asyncio.Task[Any]) -> None:
         if self._tasks.get(run_id) is task:
             self._tasks.pop(run_id)

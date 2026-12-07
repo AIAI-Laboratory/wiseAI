@@ -73,7 +73,6 @@ def _image(row: ImageRequestModel) -> dict[str, Any]:
     return {
         "id": row.id,
         "prompt": row.prompt,
-        "mode": row.mode,
         "source_artifact_id": row.source_artifact_id,
         "source_media_type": row.source_media_type,
         "result_artifact_id": row.result_artifact_id,
@@ -245,10 +244,10 @@ class ConversationService:
                     raise
                 raise ValueError("Chat provider failed") from exc
             async with self.database.session() as session:
-                user = await session.get(ChatMessageModel, user_id)
-                if user is None:
+                persisted_user = await session.get(ChatMessageModel, user_id)
+                if persisted_user is None:
                     raise ValueError("Message no longer exists")
-                user.status = "complete"
+                persisted_user.status = "complete"
                 assistant = ChatMessageModel(
                     conversation_id=conversation_id,
                     role="assistant",
@@ -270,7 +269,10 @@ class ConversationService:
                     conversation.updated_at = datetime.now(UTC).replace(tzinfo=None)
                 await session.commit()
                 await session.refresh(assistant)
-                return {"user": _message(user), "assistant": _message(assistant)}
+                return {
+                    "user": _message(persisted_user),
+                    "assistant": _message(assistant),
+                }
 
 
 @router.get("/conversations")

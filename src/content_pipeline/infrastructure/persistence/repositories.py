@@ -127,6 +127,130 @@ class RunRepository:
     async def claim_failed_run(self, run_id: str) -> bool:
         return await self._transition_run_status(run_id, "failed", "running")
 
+    async def approve_research(
+        self,
+        run_id: str,
+        research_version: int,
+        approved_input: dict[str, Any],
+        approved_output: dict[str, Any],
+    ) -> bool:
+        async with self.database.session() as session:
+            run_table = cast(Table, RunModel.__table__)
+            result = await session.execute(
+                update(run_table)
+                .where(
+                    run_table.c.run_id == run_id,
+                    run_table.c.status == "awaiting_approval",
+                )
+                .values(status="running")
+            )
+            if cast(CursorResult[Any], result).rowcount != 1:
+                await session.rollback()
+                return False
+
+            run = await session.get(RunModel, run_id)
+            if (
+                run is None
+                or run.run_kind != "full"
+                or run.config_snapshot.get("__execution_mode__") != "automatic"
+            ):
+                await session.rollback()
+                return False
+
+            attempts = list(
+                await session.scalars(
+                    select(RunStepModel).where(
+                        RunStepModel.run_id == run_id,
+                        RunStepModel.step_id == "research_web",
+                    )
+                )
+            )
+            latest_research = max(attempts, key=lambda item: item.attempt, default=None)
+            if (
+                latest_research is None
+                or latest_research.attempt != research_version
+                or latest_research.state.get("status") != "succeeded"
+                or latest_research.state.get("output") != approved_input.get("research")
+            ):
+                await session.rollback()
+                return False
+
+            gate = await session.scalar(
+                select(RunStepModel).where(
+                    RunStepModel.run_id == run_id,
+                    RunStepModel.step_id == "approve_research",
+                    RunStepModel.state["status"].as_string() == "awaiting_approval",
+                    RunStepModel.state["research_version"].as_integer()
+                    == research_version,
+                )
+            )
+            if gate is None:
+                await session.rollback()
+                return False
+            gate.state = {
+                **gate.state,
+                "input": approved_input,
+                "output": approved_output,
+                "research_version": research_version,
+                "status": "succeeded",
+            }
+            await session.commit()
+            return True
+
+    async def restore_research_approval(
+        self, run_id: str, research_version: int
+    ) -> bool:
+        async with self.database.session() as session:
+            run_table = cast(Table, RunModel.__table__)
+            result = await session.execute(
+                update(run_table)
+                .where(
+                    run_table.c.run_id == run_id,
+                    run_table.c.status == "running",
+                )
+                .values(status="awaiting_approval")
+            )
+            if cast(CursorResult[Any], result).rowcount != 1:
+                await session.rollback()
+                return False
+
+            gate = await session.scalar(
+                select(RunStepModel)
+                .where(
+                    RunStepModel.run_id == run_id,
+                    RunStepModel.step_id == "approve_research",
+                    RunStepModel.state["status"].as_string() == "succeeded",
+                    RunStepModel.state["research_version"].as_integer()
+                    == research_version,
+                )
+                .order_by(RunStepModel.attempt.desc())
+            )
+            if gate is None:
+                await session.rollback()
+                return False
+            gate_state = dict(gate.state)
+            gate_state.pop("output", None)
+            gate_state["status"] = "awaiting_approval"
+            gate.state = gate_state
+            await session.commit()
+            return True
+
+    async def claim_run_for_regeneration(self, run_id: str) -> bool:
+        async with self.database.session() as session:
+            run_table = cast(Table, RunModel.__table__)
+            result = await session.execute(
+                update(run_table)
+                .where(
+                    run_table.c.run_id == run_id,
+                    run_table.c.status.in_(
+                        ("awaiting_approval", "failed", "succeeded", "interrupted")
+                    ),
+                )
+                .values(status="running")
+            )
+            await session.commit()
+            return cast(CursorResult[Any], result).rowcount == 1
+
     async def release_failed_run_claim(self, run_id: str) -> bool:
         return await self._transition_run_status(run_id, "running", "failed")
 

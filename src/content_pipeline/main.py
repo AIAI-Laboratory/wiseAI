@@ -8,7 +8,6 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
 
 from content_pipeline.adapters.artifacts.filesystem import FilesystemArtifactStore
 from content_pipeline.adapters.images.client import LiteLLMImageClient
@@ -19,11 +18,14 @@ from content_pipeline.api.conversations import ChatClient, ConversationService
 from content_pipeline.api.conversations import router as conversations_router
 from content_pipeline.api.dependencies import RunTaskCoordinator, StudioRuntime
 from content_pipeline.api.health import router as health_router
-from content_pipeline.api.image_edits import (
+from content_pipeline.api.image_generations import (
     conversation_router as conversation_images_router,
 )
-from content_pipeline.api.image_edits import router as image_edits_router
+from content_pipeline.api.image_generations import (
+    router as image_generations_router,
+)
 from content_pipeline.api.studio import router as studio_router
+from content_pipeline.api.workflows import router as workflows_router
 from content_pipeline.application.artifacts.service import ArtifactService
 from content_pipeline.application.conversations.deletion import (
     ConversationDeletionService,
@@ -54,8 +56,8 @@ def create_app(
     settings: StudioSettings | None = None,
     text_client: TextClient | None = None,
     image_client: ImageClient | None = None,
-    frontend_dist: Path | None = None,
     research_client: ResearchClient | None = None,
+    frontend_dist: Path | None = None,
 ) -> FastAPI:
     studio_settings = settings or StudioSettings()
     infrastructure_settings = Settings()
@@ -66,7 +68,7 @@ def create_app(
     )
     runs = RunRepository(database)
     artifact_repository = ArtifactRepository(database)
-    # Client construction validates credentials without sending provider requests.
+    # Model client construction validates credentials without sending provider requests.
     text = (
         text_client
         if text_client is not None
@@ -80,7 +82,7 @@ def create_app(
     research = (
         research_client
         if research_client is not None
-        else WebSearchClient(infrastructure_settings.brave_search_api_key)
+        else WebSearchClient(infrastructure_settings.exa_api_key)
     )
     implementations = StepImplementations(text, images, artifact_store, research)
     registry = build_default_registry(implementations.executors())
@@ -88,7 +90,12 @@ def create_app(
     platform_catalog = PlatformCatalog.load(Path(studio_settings.platform_config_path))
     platform_config = PlatformConfigService(platform_catalog)
     pipeline = PipelineService(
-        executor, runs, PipelineConfigRepository(database), platform_config
+        executor,
+        runs,
+        PipelineConfigRepository(database),
+        platform_config,
+        artifact_writer=artifact_store,
+        artifact_recorder=artifact_repository,
     )
     artifacts = ArtifactService(artifact_repository, artifact_store)
     coordinator = RunTaskCoordinator(pipeline)
@@ -135,7 +142,8 @@ def create_app(
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_credentials=False,
         allow_methods=["GET", "POST", "PUT"],
         allow_headers=["Content-Type", "Authorization"],
     )
@@ -148,30 +156,30 @@ def create_app(
         database, cast(ChatClient, text)
     )
     app.state.conversation_deletion_service = conversation_deletion_service
-    app.state.image_edits_client = images
+    app.state.image_generation_client = images
     app.include_router(health_router)
     app.include_router(studio_router)
     app.include_router(artifacts_router)
     app.include_router(conversations_router)
     app.include_router(conversation_images_router)
-    app.include_router(image_edits_router)
+    app.include_router(workflows_router)
+    app.include_router(image_generations_router)
 
-    frontend_root = (
-        frontend_dist if frontend_dist is not None else Path.cwd() / "web" / "dist"
-    )
-    frontend_index = frontend_root / "index.html"
-    frontend_assets = frontend_root / "assets"
-    if frontend_index.is_file():
-        if frontend_assets.is_dir():
-            app.mount(
-                "/assets",
-                StaticFiles(directory=frontend_assets),
-                name="frontend-assets",
-            )
+    static_root = (frontend_dist or Path.cwd() / "web" / "dist").resolve()
+    index_file = static_root / "index.html"
 
-        @app.get("/", include_in_schema=False)
-        async def serve_frontend() -> FileResponse:
-            return FileResponse(frontend_index)
+    @app.get("/", include_in_schema=False, response_model=None)
+    async def frontend_index() -> FileResponse | JSONResponse:
+        if not index_file.is_file():
+            return JSONResponse(status_code=404, content={"detail": "Not Found"})
+        return FileResponse(index_file)
+
+    @app.get("/{asset_path:path}", include_in_schema=False, response_model=None)
+    async def frontend_asset(asset_path: str) -> FileResponse | JSONResponse:
+        candidate = (static_root / asset_path).resolve()
+        if not candidate.is_relative_to(static_root) or not candidate.is_file():
+            return JSONResponse(status_code=404, content={"detail": "Not Found"})
+        return FileResponse(candidate)
 
     return app
 

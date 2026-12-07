@@ -8,6 +8,7 @@ from content_pipeline.adapters.artifacts.filesystem import FilesystemArtifactSto
 def test_artifact_bytes_and_media_type_round_trip(tmp_path: Path) -> None:
     store = FilesystemArtifactStore(tmp_path)
     ref = store.save("run-1", b"image bytes", "image/png")
+    assert (tmp_path / "run-1" / ref.artifact_id).is_file()
     stream, media_type = store.open(ref.artifact_id)
     with stream:
         assert stream.read() == b"image bytes"
@@ -32,6 +33,40 @@ def test_media_sidecar_symlink_outside_root_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError):
         store.open(ref.artifact_id)
+
+
+def test_artifacts_share_a_run_directory_until_the_last_is_deleted(
+    tmp_path: Path,
+) -> None:
+    store = FilesystemArtifactStore(tmp_path)
+    first = store.save("run-1", b"first", "application/json")
+    second = store.save("run-1", b"second", "image/png")
+
+    assert (tmp_path / "run-1" / first.artifact_id).is_file()
+    assert (tmp_path / "run-1" / second.artifact_id).is_file()
+    store.delete(first.artifact_id)
+    assert (tmp_path / "run-1").is_dir()
+    store.delete(second.artifact_id)
+    assert not (tmp_path / "run-1").exists()
+
+
+def test_save_rejects_unsafe_run_id(tmp_path: Path) -> None:
+    store = FilesystemArtifactStore(tmp_path)
+
+    with pytest.raises(ValueError):
+        store.save("../other-run", b"data", "text/plain")
+
+
+def test_save_rejects_run_directory_symlink(tmp_path: Path) -> None:
+    store = FilesystemArtifactStore(tmp_path / "artifacts")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    store.root.mkdir(parents=True)
+    (store.root / "run-1").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(ValueError):
+        store.save("run-1", b"data", "text/plain")
+    assert list(outside.iterdir()) == []
 
 
 def test_delete_removes_artifact_and_is_idempotent(tmp_path: Path) -> None:

@@ -10,9 +10,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from content_pipeline.adapters.artifacts.filesystem import FilesystemArtifactStore
-from content_pipeline.adapters.images.client import ImageEditUnavailableError
 from content_pipeline.api.dependencies import get_runtime
-from content_pipeline.api.image_edits import router
+from content_pipeline.api.image_generations import router
 from content_pipeline.infrastructure.persistence.database import Database
 
 
@@ -22,16 +21,16 @@ def image_bytes(format: str = "PNG", size: tuple[int, int] = (3, 3)) -> bytes:
     return buffer.getvalue()
 
 
-class FakeImageEditsClient:
+class FakeImageGenerationClient:
     def __init__(self, result: bytes) -> None:
         self.result = result
-        self.calls: list[tuple[bytes, str, str, str]] = []
+        self.calls: list[tuple[bytes, str, str]] = []
         self.error: Exception | None = None
 
-    async def edit_image(
-        self, image: bytes, media_type: str, prompt: str, mode: str
+    async def generate_from_reference(
+        self, image: bytes, media_type: str, prompt: str
     ) -> bytes:
-        self.calls.append((image, media_type, prompt, mode))
+        self.calls.append((image, media_type, prompt))
         if self.error:
             raise self.error
         return self.result
@@ -47,53 +46,50 @@ def setup(tmp_path):
     app.dependency_overrides[get_runtime] = lambda: SimpleNamespace(
         artifact_store=store, database=database
     )
-    backend = FakeImageEditsClient(image_bytes("WEBP"))
-    app.state.image_edits_client = backend
+    backend = FakeImageGenerationClient(image_bytes("WEBP"))
+    app.state.image_generation_client = backend
     with TestClient(app) as client:
         yield client, backend, app
     asyncio.run(database.dispose())
 
 
-def post_image(client, data: bytes, mode: str = "edit", prompt: str = "Change color"):
+def post_image(client, data: bytes, prompt: str = "Create image"):
     return client.post(
-        "/studio/image-edits",
-        data={"prompt": prompt, "mode": mode},
+        "/studio/image-generations",
+        data={"prompt": prompt},
         files={"image": ("untrusted.txt", data, "text/plain")},
     )
 
 
-@pytest.mark.parametrize("mode", ["reference", "edit"])
 @pytest.mark.parametrize(
     "format,media_type",
     [("PNG", "image/png"), ("JPEG", "image/jpeg"), ("WEBP", "image/webp")],
 )
-def test_edit_passes_image_and_mode_and_persists_output(
-    setup, mode, format, media_type
-):
+def test_reference_generation_persists_source_and_result(setup, format, media_type):
     client, backend, _ = setup
     source = image_bytes(format)
-    response = post_image(client, source, mode)
+    response = post_image(client, source)
     assert response.status_code == 200
-    assert backend.calls == [(source, media_type, "Change color", mode)]
+    assert backend.calls == [(source, media_type, "Create image")]
     result = response.json()
     assert result["media_type"] == "image/webp"
-    retrieved = client.get(f"/studio/image-edits/{result['artifact_id']}")
+    retrieved = client.get(f"/studio/image-generations/{result['artifact_id']}")
     assert retrieved.status_code == 200
     assert retrieved.headers["content-type"] == "image/webp"
     assert retrieved.content == backend.result
 
 
-def test_image_history_lists_source_and_result(setup):
+def test_image_generation_history_lists_source_and_result(setup):
     client, _, _ = setup
     source = image_bytes()
-    response = post_image(client, source, "reference", "Use this style")
+    response = post_image(client, source, "Use this style")
     assert response.status_code == 200
-    history = client.get("/studio/image-edits").json()
+    history = client.get("/studio/image-generations").json()
     assert history["items"][0]["artifact_id"] == response.json()["artifact_id"]
-    assert history["items"][0]["mode"] == "reference"
+    assert "mode" not in history["items"][0]
     assert history["items"][0]["prompt"] == "Use this style"
     source_id = history["items"][0]["source_artifact_id"]
-    assert client.get(f"/studio/image-edits/{source_id}").content == source
+    assert client.get(f"/studio/image-generations/{source_id}").content == source
 
 
 @pytest.mark.parametrize(
@@ -120,10 +116,10 @@ def test_rejects_image_above_pixel_limit(setup):
     assert not backend.calls
 
 
-@pytest.mark.parametrize("mode,prompt", [("other", "hello"), ("edit", "   ")])
-def test_rejects_invalid_fields(setup, mode, prompt):
+@pytest.mark.parametrize("prompt", ["   "])
+def test_rejects_invalid_prompt(setup, prompt):
     client, backend, _ = setup
-    response = post_image(client, image_bytes(), mode, prompt)
+    response = post_image(client, image_bytes(), prompt)
     assert response.status_code == 422
     assert not backend.calls
 
@@ -136,12 +132,15 @@ def test_upstream_failure_is_sanitized(setup):
     assert "secret provider token" not in response.text
 
 
-def test_unavailable_edit_route_is_reported(setup):
-    client, backend, _ = setup
-    backend.error = ImageEditUnavailableError("provider-specific details")
-    response = post_image(client, image_bytes())
-    assert response.status_code == 501
-    assert "provider-specific details" not in response.text
+def test_legacy_image_edit_routes_are_not_registered(setup):
+    client, _, _ = setup
+    response = client.post(
+        "/studio/image-edits",
+        data={"prompt": "Create", "mode": "edit"},
+        files={"image": ("source.png", image_bytes(), "image/png")},
+    )
+    assert response.status_code == 404
+    assert client.get("/studio/image-edits").status_code == 404
 
 
 def test_invalid_upstream_image_is_rejected(setup):
@@ -151,13 +150,13 @@ def test_invalid_upstream_image_is_rejected(setup):
     assert response.status_code == 502
 
 
-def test_missing_backend_is_unavailable(setup):
+def test_missing_generation_backend_is_unavailable(setup):
     client, _, app = setup
-    del app.state.image_edits_client
+    del app.state.image_generation_client
     assert post_image(client, image_bytes()).status_code == 503
 
 
 @pytest.mark.parametrize("artifact_id", ["invalid", "0" * 32, "a" * 31 + "G"])
 def test_invalid_or_missing_artifact_returns_not_found(setup, artifact_id):
     client, _, _ = setup
-    assert client.get(f"/studio/image-edits/{artifact_id}").status_code == 404
+    assert client.get(f"/studio/image-generations/{artifact_id}").status_code == 404

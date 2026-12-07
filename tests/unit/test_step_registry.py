@@ -25,24 +25,26 @@ def test_registry_has_exact_order_and_injected_executors():
     assert tuple(step.label for step in steps) == (
         "Input",
         "Research web",
+        "Approve research",
         "Normalize brief",
         "Optimize input",
         "Generate posts",
         "Generate image prompts",
         "Generate image",
     )
-    assert tuple(step.position for step in steps) == (1, 2, 3, 4, 5, 6, 7)
+    assert tuple(step.position for step in steps) == tuple(range(1, 9))
     assert all(registry.get(step_id).execute is executor for step_id in STEP_IDS)
     assert all(isinstance(step, StepDefinition) for step in steps)
     metadata_steps = registry.public_metadata()["steps"]
     expected_metadata = [
         ("Input", 1),
         ("Research web", 2),
-        ("Normalize brief", 3),
-        ("Optimize input", 4),
-        ("Generate posts", 5),
-        ("Generate image prompts", 6),
-        ("Generate image", 7),
+        ("Approve research", 3),
+        ("Normalize brief", 4),
+        ("Optimize input", 5),
+        ("Generate posts", 6),
+        ("Generate image prompts", 7),
+        ("Generate image", 8),
     ]
     assert [
         (step["label"], step["position"])
@@ -134,3 +136,16 @@ def test_public_metadata_excludes_callables():
     assert "executor" not in serialized
     assert "credential" not in serialized.lower()
     assert "model_id" not in serialized.lower()
+
+
+def test_registry_places_approval_gate_after_research():
+    assert STEP_IDS == (
+        "input",
+        "research_web",
+        "approve_research",
+        "normalize_brief",
+        "optimize_input",
+        "generate_posts",
+        "generate_image_prompts",
+        "generate_image",
+    )

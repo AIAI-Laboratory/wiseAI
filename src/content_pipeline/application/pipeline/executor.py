@@ -18,6 +18,8 @@ from content_pipeline.domain.runs import ArtifactRef, StepContext
 from content_pipeline.domain.workflow import (
     STEP_TO_WORKFLOW_NODE,
     WORKFLOW_NODE_BY_ID,
+    WorkflowNodeId,
+    is_attempt_stale,
 )
 from content_pipeline.infrastructure.persistence.repositories import (
     ArtifactRepository,
@@ -73,6 +75,120 @@ class PipelineExecutor:
 
     async def run(self, run_id: str, start_step_id: str | None = None) -> None:
         await self._run_locked(run_id, start_step_id, only_step=False)
+
+    def _attempt_is_current(
+        self, step_id: str, attempt: StepAttempt, attempts: list[StepAttempt]
+    ) -> bool:
+        node_id = STEP_TO_WORKFLOW_NODE.get(step_id)
+        if node_id is None:
+            return True
+        node = WORKFLOW_NODE_BY_ID[node_id]
+        if any(
+            not self.node_is_current(dependency, attempts)
+            for dependency in node.dependencies
+        ):
+            return False
+        if not node.dependencies:
+            return True
+        references = attempt.state.get("upstream_versions")
+        return isinstance(references, Mapping) and not is_attempt_stale(
+            attempt.state, self._upstream_versions(step_id, attempts)
+        )
+
+    def node_is_current(
+        self, node_id: WorkflowNodeId, attempts: list[StepAttempt]
+    ) -> bool:
+        node = WORKFLOW_NODE_BY_ID[node_id]
+        latest_by_step = {
+            step_id: max(
+                (attempt for attempt in attempts if attempt.step_id == step_id),
+                key=lambda attempt: attempt.attempt,
+                default=None,
+            )
+            for step_id in node.step_ids
+        }
+        return all(
+            attempt is not None
+            and attempt.state.get("status") == "succeeded"
+            and self._attempt_is_current(step_id, attempt, attempts)
+            for step_id, attempt in latest_by_step.items()
+        ) and len(latest_by_step) == len(node.step_ids)
+
+    def _require_current_dependencies(
+        self, step_id: str, attempts: list[StepAttempt]
+    ) -> None:
+        node_id = STEP_TO_WORKFLOW_NODE.get(step_id)
+        if node_id is None:
+            return
+        node = WORKFLOW_NODE_BY_ID[node_id]
+        for dependency in node.dependencies:
+            if not self.node_is_current(dependency, attempts):
+                raise RunExecutionError(
+                    f"{step_id} depends on stale or incomplete {dependency}"
+                )
+        step_index = node.step_ids.index(step_id)
+        if step_index > 0:
+            previous_step_id = node.step_ids[step_index - 1]
+            previous_attempt = max(
+                (
+                    attempt
+                    for attempt in attempts
+                    if attempt.step_id == previous_step_id
+                ),
+                key=lambda attempt: attempt.attempt,
+                default=None,
+            )
+            if (
+                previous_attempt is None
+                or not self._attempt_is_current(
+                    previous_step_id, previous_attempt, attempts
+                )
+                or previous_attempt.state.get("status") != "succeeded"
+            ):
+                raise RunExecutionError(
+                    f"{step_id} depends on stale or incomplete {previous_step_id}"
+                )
+
+    async def regenerate_node(self, run_id: str, node_id: WorkflowNodeId) -> None:
+        if node_id == "research":
+            start_step_id, end_step_id, pause_after_research = (
+                "research_web",
+                "research_web",
+                True,
+            )
+        elif node_id == "analysis":
+            start_step_id, end_step_id, pause_after_research = (
+                "normalize_brief",
+                "optimize_input",
+                False,
+            )
+        elif node_id == "content":
+            start_step_id, end_step_id, pause_after_research = (
+                "generate_posts",
+                "generate_posts",
+                False,
+            )
+        elif node_id == "image":
+            start_step_id, end_step_id, pause_after_research = (
+                "generate_image_prompts",
+                "generate_image",
+                False,
+            )
+        else:
+            raise RunExecutionError(f"workflow node cannot be regenerated: {node_id}")
+
+        lock = self._locks.setdefault(run_id, asyncio.Lock())
+        if lock.locked():
+            raise RunAlreadyExecutingError(f"run is already executing: {run_id}")
+        async with lock:
+            await self._execute(
+                run_id,
+                start_step_id,
+                only_step=node_id == "research",
+                end_step_id=end_step_id,
+                pause_after_research=pause_after_research,
+                reuse_previous_output=False,
+            )
 
     async def run_step(self, run_id: str, step_id: str) -> None:
         await self._run_locked(run_id, step_id, only_step=True)
@@ -173,7 +289,14 @@ class PipelineExecutor:
             await self._execute(run_id, start_step_id, only_step)
 
     async def _execute(
-        self, run_id: str, start_step_id: str | None, only_step: bool = False
+        self,
+        run_id: str,
+        start_step_id: str | None,
+        only_step: bool = False,
+        *,
+        end_step_id: str | None = None,
+        pause_after_research: bool = False,
+        reuse_previous_output: bool = True,
     ) -> None:
         record = await self._runs.get_run(run_id)
         attempts = list(record.steps)
@@ -208,13 +331,24 @@ class PipelineExecutor:
             if previous_state.get("status") == "succeeded" and isinstance(output, dict):
                 outputs[previous.step_id] = output
 
+        if end_step_id is None:
+            end_index = len(steps) - 1
+        else:
+            try:
+                end_index = index_by_id[end_step_id]
+            except KeyError as error:
+                raise RunExecutionError(f"unknown step: {end_step_id}") from error
+            if end_index < start_index:
+                raise RunExecutionError("end step precedes start step")
         execution_steps = (
             steps[start_index : start_index + 1]
             if record.run_kind == "step_test" or only_step
-            else steps[start_index:]
+            else steps[start_index : end_index + 1]
         )
         for offset, step in enumerate(execution_steps):
             index = start_index + offset
+            if record.run_kind != "step_test" and record.pipeline_version >= 2:
+                self._require_current_dependencies(step.step_id, attempts)
             is_step_test_input = (
                 index == start_index and "__step_input__" in config_snapshot
             )
@@ -222,6 +356,15 @@ class PipelineExecutor:
                 raw_input: object = config_snapshot["__step_input__"]
             elif index == 0:
                 raw_input = config_snapshot.get("__input__")
+            elif step.step_id == "approve_research":
+                raw_input = {"research": outputs.get("research_web")}
+            elif step.step_id == "normalize_brief":
+                approved = outputs.get("approve_research")
+                original = outputs.get("input")
+                if isinstance(approved, Mapping) and isinstance(original, Mapping):
+                    raw_input = {"idea": original, "approved_research": approved}
+                else:
+                    raw_input = None
             elif step.step_id in (
                 "generate_posts",
                 "generate_image_prompts",
@@ -342,7 +485,11 @@ class PipelineExecutor:
                         step_id=step.step_id,
                         upstream_outputs=outputs,
                         config=context_config,
-                        previous_output=previous_outputs.get(step.step_id),
+                        previous_output=(
+                            previous_outputs.get(step.step_id)
+                            if reuse_previous_output
+                            else None
+                        ),
                     ),
                 )
                 if not isinstance(result, step.output_model):
@@ -359,6 +506,9 @@ class PipelineExecutor:
                     artifact_refs = (
                         [artifact_ref] if isinstance(artifact_ref, ArtifactRef) else []
                     )
+                    resource_artifact = getattr(result, "resource_artifact", None)
+                    if isinstance(resource_artifact, ArtifactRef):
+                        artifact_refs.append(resource_artifact)
                 previously_recorded: set[str] = set()
                 previous_output = previous_outputs.get(step.step_id)
                 if isinstance(previous_output, Mapping):
@@ -435,6 +585,30 @@ class PipelineExecutor:
                         )
                     return
                 outputs[step.step_id] = output_snapshot
+                if (
+                    step.step_id == "research_web"
+                    and record.run_kind == "full"
+                    and (not only_step or pause_after_research)
+                    and config_snapshot.get("__execution_mode__") != "manual"
+                ):
+                    approval_step = self._registry.get("approve_research")
+                    pending_attempt = attempt_numbers.get("approve_research", 0) + 1
+                    await self._runs.save_step_state(
+                        run_id,
+                        "approve_research",
+                        {
+                            "attempt": pending_attempt,
+                            "status": "awaiting_approval",
+                            "input": {"research": output_snapshot},
+                            "research_version": attempt,
+                            "upstream_versions": self._upstream_versions(
+                                "approve_research", attempts
+                            ),
+                            "started_at": datetime.now(UTC).isoformat(),
+                        },
+                        approval_step.position,
+                    )
+                    return
             except Exception as error:
                 code, message = self._error_details(error)
                 await self._runs.save_step_state(

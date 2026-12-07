@@ -26,6 +26,7 @@ services:
     environment:
       LITELLM_PROXY_URL: http://litellm:4000/v1
       LITELLM_PROXY_API_KEY: ${LITELLM_PROXY_API_KEY:?Set LITELLM_PROXY_API_KEY in .env}
+      EXA_API_KEY: ${EXA_API_KEY:-}
       STUDIO_ARTIFACT_ROOT: /data/artifacts
     volumes:
       - studio-data:/data

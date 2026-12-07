@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from pydantic import BaseModel
@@ -13,6 +13,7 @@ from content_pipeline.application.pipeline.executor import (
 from content_pipeline.application.pipeline.service import PipelineService
 from content_pipeline.application.steps.definitions import build_default_registry
 from content_pipeline.domain.contracts import (
+    AnalysisInput,
     ContentRunOptions,
     GenerateImageInput,
     GenerateImagePromptsInput,
@@ -26,6 +27,9 @@ from content_pipeline.domain.contracts import (
     OptimizedBrief,
     PlatformPost,
     PostTarget,
+    ResearchApprovalInput,
+    ResearchApprovalOutput,
+    ResearchOutput,
 )
 from content_pipeline.domain.runs import ArtifactRef
 from content_pipeline.infrastructure.persistence.repositories import StepAttempt
@@ -70,6 +74,65 @@ class Runs:
 
     async def set_run_status(self, run_id: str, status: str) -> None:
         self.records[run_id]["status"] = status
+
+    async def approve_research(
+        self,
+        run_id: str,
+        research_version: int,
+        approved_input: dict[str, Any],
+        approved_output: dict[str, Any],
+    ) -> bool:
+        states = self.states[run_id]
+        latest_research = max(
+            (item for item in states if item["step_id"] == "research_web"),
+            key=lambda item: item["attempt"],
+            default=None,
+        )
+        gate = next(
+            (
+                item
+                for item in states
+                if item["step_id"] == "approve_research"
+                and item["status"] == "awaiting_approval"
+            ),
+            None,
+        )
+        if (
+            self.records[run_id]["status"] != "awaiting_approval"
+            or latest_research is None
+            or latest_research["attempt"] != research_version
+            or latest_research["status"] != "succeeded"
+            or latest_research["output"] != approved_input.get("research")
+            or gate is None
+            or gate.get("research_version") != research_version
+        ):
+            return False
+        gate.update(
+            {
+                "status": "succeeded",
+                "input": approved_input,
+                "output": approved_output,
+            }
+        )
+        self.records[run_id]["status"] = "running"
+        return True
+
+    async def restore_research_approval(
+        self, run_id: str, research_version: int
+    ) -> bool:
+        return False
+
+    async def claim_run_for_regeneration(self, run_id: str) -> bool:
+        record = self.records[run_id]
+        if record["status"] not in {
+            "awaiting_approval",
+            "failed",
+            "succeeded",
+            "interrupted",
+        }:
+            return False
+        record["status"] = "running"
+        return True
 
     async def claim_failed_run(self, run_id: str) -> bool:
         record = self.records[run_id]
@@ -135,10 +198,13 @@ class Configs:
     async def get_current(self) -> Any:
         return type("Config", (), {"config": {}})()
 
+    async def save(self, config: dict[str, Any]) -> Any:
+        return type("Config", (), {"config": config})()
+
 
 class StatefulSteps:
     def __init__(self, fail_step: str | None = None) -> None:
-        self.calls: list[tuple[str, BaseModel, str]] = []
+        self.calls: list[tuple[str, Any, str]] = []
         self.fail_step = fail_step
         self.release: asyncio.Event | None = None
         self.two_image_calls: asyncio.Event | None = None
@@ -240,8 +306,23 @@ class StatefulSteps:
                 ]
             )
 
+        async def research(
+            data: BaseModel, config: BaseModel, context: Any
+        ) -> BaseModel:
+            self.calls.append(("research_web", data, context.run_id))
+            return ResearchOutput(summary="evidence", sources=[])
+
+        async def approve(
+            data: BaseModel, config: BaseModel, context: Any
+        ) -> BaseModel:
+            self.calls.append(("approve_research", data, context.run_id))
+            value = ResearchApprovalInput.model_validate(data)
+            return ResearchApprovalOutput(approved=True, research=value.research)
+
         return {
             "input": input_step,
+            "research_web": research,
+            "approve_research": approve,
             "normalize_brief": normalize,
             "optimize_input": optimize,
             "generate_posts": posts,
@@ -257,7 +338,24 @@ def build(
     artifacts = Artifacts()
     steps = StatefulSteps(fail_step)
     registry = build_default_registry(steps.executors())
-    return PipelineExecutor(registry, runs, artifacts), runs, artifacts, steps
+    return (
+        PipelineExecutor(registry, cast(Any, runs), cast(Any, artifacts)),
+        runs,
+        artifacts,
+        steps,
+    )
+
+
+def test_full_run_pauses_for_research_approval_before_analysis() -> None:
+    executor, runs, _, steps = build()
+    service = PipelineService(executor, runs, Configs())
+    prepared = asyncio.run(service.create_run("brief", {}))
+    summary = asyncio.run(service.execute(prepared.run_id))
+
+    assert summary.status == "awaiting_approval"
+    assert [call[0] for call in steps.calls] == ["input", "research_web"]
+    assert runs.states[prepared.run_id][-1]["step_id"] == "approve_research"
+    assert runs.states[prepared.run_id][-1]["status"] == "awaiting_approval"
 
 
 def test_full_run_executes_in_order_persists_steps_and_registers_image_artifact() -> (
@@ -290,7 +388,11 @@ def test_full_run_executes_in_order_persists_steps_and_registers_image_artifact(
     assert prepared.status == "running"
     assert runs.records[prepared.run_id]["pipeline_version"] == 2
     assert steps.calls == []
-    summary = asyncio.run(service.execute(prepared.run_id))
+    pending = asyncio.run(service.execute(prepared.run_id))
+    assert pending.status == "awaiting_approval"
+    approved = asyncio.run(service.approve_research(prepared.run_id, 1))
+    assert approved.status == "running"
+    summary = asyncio.run(service.execute(prepared.run_id, "normalize_brief"))
 
     assert summary.status == "succeeded"
     assert runs.states[summary.run_id][1]["upstream_versions"] == {
@@ -298,25 +400,22 @@ def test_full_run_executes_in_order_persists_steps_and_registers_image_artifact(
     }
     assert [call[0] for call in steps.calls] == [
         "input",
+        "research_web",
         "normalize_brief",
         "optimize_input",
         "generate_posts",
         "generate_image_prompts",
         "generate_image",
     ]
-    assert [state["position"] for state in runs.states[summary.run_id]] == [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-    ]
+    assert [state["position"] for state in runs.states[summary.run_id]] == list(
+        range(1, 9)
+    )
     prompt_input = next(
         call[1] for call in steps.calls if call[0] == "generate_image_prompts"
     )
-    assert [post.platform for post in prompt_input.posts] == ["facebook", "instagram"]
-    assert [variant.variant_id for variant in prompt_input.image_variants] == [
+    prompt_request = GenerateImagePromptsInput.model_validate(prompt_input)
+    assert [post.platform for post in prompt_request.posts] == ["facebook", "instagram"]
+    assert [variant.variant_id for variant in prompt_request.image_variants] == [
         "hero",
         "square",
     ]
@@ -352,14 +451,22 @@ def test_manual_run_advances_one_step_at_a_time_and_accepts_edited_output() -> N
     paused = asyncio.run(
         service.advance_manual_run(
             ready.run_id,
-            "normalize_brief",
-            approved_output={"brief": "edited brief"},
+            "research_web",
+            approved_output={"brief": "Edited brief"},
         )
     )
     assert paused.status == "awaiting_review"
-    assert steps.calls[-1][1] == InputBrief(brief="edited brief")
-    assert runs.states[ready.run_id][0]["output"] == {"brief": "edited brief"}
-    assert [call[0] for call in steps.calls] == ["input", "normalize_brief"]
+    assert steps.calls[-1][1] == InputBrief(brief="Edited brief")
+    assert runs.states[ready.run_id][0]["output"] == {"brief": "Edited brief"}
+
+    paused = asyncio.run(service.advance_manual_run(ready.run_id, "approve_research"))
+    assert paused.status == "awaiting_review"
+    paused = asyncio.run(service.advance_manual_run(ready.run_id, "normalize_brief"))
+    assert paused.status == "awaiting_review"
+    normalized_input = steps.calls[-1][1]
+    assert isinstance(normalized_input, AnalysisInput)
+    assert normalized_input.idea == InputBrief(brief="Edited brief")
+    assert normalized_input.approved_research.approved
 
     for step_id in (
         "optimize_input",
@@ -370,7 +477,7 @@ def test_manual_run_advances_one_step_at_a_time_and_accepts_edited_output() -> N
         paused = asyncio.run(service.advance_manual_run(ready.run_id, step_id))
 
     assert paused.status == "succeeded"
-    assert len(steps.calls) == 6
+    assert len(steps.calls) == 8
 
 
 def test_manual_advance_rejects_wrong_step_without_provider_calls() -> None:
@@ -390,7 +497,7 @@ def test_manual_advance_is_atomic() -> None:
     service = PipelineService(executor, runs, Configs())
     ready = asyncio.run(service.create_manual_run("brief", None, {}))
 
-    async def advance_twice() -> list[object]:
+    async def advance_twice() -> tuple[object, object]:
         return await asyncio.gather(
             service.advance_manual_run(ready.run_id, "input"),
             service.advance_manual_run(ready.run_id, "input"),
@@ -409,6 +516,8 @@ def test_manual_retry_retries_failed_step_and_pauses_again() -> None:
     service = PipelineService(executor, runs, Configs())
     ready = asyncio.run(service.create_manual_run("brief", None, {}))
     asyncio.run(service.advance_manual_run(ready.run_id, "input"))
+    asyncio.run(service.advance_manual_run(ready.run_id, "research_web"))
+    asyncio.run(service.advance_manual_run(ready.run_id, "approve_research"))
 
     failed = asyncio.run(service.advance_manual_run(ready.run_id, "normalize_brief"))
     assert failed.status == "failed"
@@ -423,7 +532,9 @@ def test_manual_retry_retries_failed_step_and_pauses_again() -> None:
     ] == [1, 2]
 
 
-def test_unhandled_executor_error_marks_run_failed() -> None:
+def test_unhandled_executor_error_marks_run_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     executor, runs, _, _ = build()
     service = PipelineService(executor, runs, Configs())
     prepared = asyncio.run(service.create_run("brief", {}))
@@ -431,7 +542,7 @@ def test_unhandled_executor_error_marks_run_failed() -> None:
     async def fail(_run_id: str, _start_step_id: str | None = None) -> None:
         raise RuntimeError("unexpected executor error")
 
-    executor.run = fail
+    monkeypatch.setattr(executor, "run", fail)
     with pytest.raises(RuntimeError, match="unexpected executor error"):
         asyncio.run(service.execute(prepared.run_id))
 
@@ -443,13 +554,19 @@ def test_failure_stops_then_retries_failed_step() -> None:
     service = PipelineService(executor, runs, Configs())
 
     summary = asyncio.run(service.create_run("brief", {}))
-    summary = asyncio.run(service.execute(summary.run_id))
+    pending = asyncio.run(service.execute(summary.run_id))
+    assert pending.status == "awaiting_approval"
+    asyncio.run(service.approve_research(summary.run_id, 1))
+    summary = asyncio.run(service.execute(summary.run_id, "normalize_brief"))
 
     failed = [
         state for state in runs.states[summary.run_id] if state["status"] == "failed"
     ]
     assert failed[0]["error"]["code"] == "validation_error"
-    assert failed[0]["upstream_versions"] == {"input": {"attempt": 1, "version": 1}}
+    assert failed[0]["upstream_versions"] == {
+        "input": {"attempt": 1, "version": 1},
+        "approve_research": {"attempt": 1, "version": 1},
+    }
     assert [
         state["step_id"]
         for state in runs.states[summary.run_id]
@@ -477,7 +594,9 @@ def test_prepare_resume_claims_failed_run_once() -> None:
     executor, runs, _, _ = build("normalize_brief")
     service = PipelineService(executor, runs, Configs())
     prepared = asyncio.run(service.create_run("brief", {}))
-    failed = asyncio.run(service.execute(prepared.run_id))
+    asyncio.run(service.execute(prepared.run_id))
+    asyncio.run(service.approve_research(prepared.run_id, 1))
+    failed = asyncio.run(service.execute(prepared.run_id, "normalize_brief"))
 
     assert failed.status == "failed"
     assert asyncio.run(service.prepare_resume(prepared.run_id)) == "normalize_brief"
@@ -495,11 +614,18 @@ def test_isolated_step_test_uses_override_without_mutating_source_run() -> None:
         "run_kind": "full",
     }
     runs.states["source"] = []
+    input_override = AnalysisInput(
+        idea=InputBrief(brief="override"),
+        approved_research=ResearchApprovalOutput(
+            approved=True,
+            research=ResearchOutput(summary="evidence", sources=[]),
+        ),
+    )
 
     summary = asyncio.run(
         service.create_step_test(
             "normalize_brief",
-            InputBrief(brief="override"),
+            input_override,
             "source",
             {},
         )
@@ -511,9 +637,7 @@ def test_isolated_step_test_uses_override_without_mutating_source_run() -> None:
     )
 
     assert summary.status == "succeeded"
-    assert steps.calls == [
-        ("normalize_brief", InputBrief(brief="override"), summary.run_id)
-    ]
+    assert steps.calls == [("normalize_brief", input_override, summary.run_id)]
     assert runs.states["source"] == []
 
 
@@ -629,13 +753,85 @@ def test_stale_running_runs_are_marked_interrupted_without_execution() -> None:
     assert steps.calls == []
 
 
+def test_run_step_rejects_stale_downstream_attempt() -> None:
+    async def scenario() -> None:
+        executor, runs, _, steps = build()
+        runs.records["stale"] = {
+            "pipeline_version": 2,
+            "config_snapshot": {"__input__": {"brief": "cup"}},
+            "run_kind": "full",
+            "status": "succeeded",
+        }
+        runs.states["stale"] = [
+            {
+                "step_id": "input",
+                "position": 0,
+                "attempt": 1,
+                "status": "succeeded",
+                "output": {"brief": "cup"},
+            },
+            {
+                "step_id": "research_web",
+                "position": 1,
+                "attempt": 1,
+                "status": "succeeded",
+                "output": {"sources": []},
+                "upstream_versions": {"input": {"attempt": 1, "version": 1}},
+            },
+            {
+                "step_id": "approve_research",
+                "position": 2,
+                "attempt": 1,
+                "status": "succeeded",
+                "output": {"approved": True},
+                "upstream_versions": {"research_web": {"attempt": 1, "version": 1}},
+            },
+            {
+                "step_id": "normalize_brief",
+                "position": 3,
+                "attempt": 1,
+                "status": "succeeded",
+                "output": {},
+                "upstream_versions": {"approve_research": {"attempt": 1, "version": 1}},
+            },
+            {
+                "step_id": "optimize_input",
+                "position": 4,
+                "attempt": 1,
+                "status": "succeeded",
+                "output": {},
+                "upstream_versions": {"approve_research": {"attempt": 1, "version": 1}},
+            },
+            {
+                "step_id": "generate_posts",
+                "position": 5,
+                "attempt": 1,
+                "status": "succeeded",
+                "output": {"posts": []},
+                "upstream_versions": {"optimize_input": {"attempt": 1, "version": 1}},
+            },
+            {
+                "step_id": "optimize_input",
+                "position": 4,
+                "attempt": 2,
+                "status": "succeeded",
+                "output": {},
+                "upstream_versions": {"approve_research": {"attempt": 1, "version": 1}},
+            },
+        ]
+        with pytest.raises(RunExecutionError, match="stale"):
+            await executor.run_step("stale", "generate_image_prompts")
+        assert steps.calls == []
+
+    asyncio.run(scenario())
+
+
 def test_upstream_reference_tracks_latest_failed_attempt() -> None:
     executor, _, _, _ = build()
     attempts = [
         StepAttempt("optimize_input", 1, {"status": "succeeded"}),
         StepAttempt("optimize_input", 2, {"status": "failed"}),
     ]
-
     assert executor._upstream_versions("generate_posts", attempts) == {
         "optimize_input": {"attempt": 2, "version": 1}
     }

@@ -16,11 +16,11 @@ dependencies = [
     "python-multipart>=0.0.20",
     "sqlalchemy[asyncio]>=2.1.9",
     "uvicorn",
+    "httpx>=0.29.0",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx",
     "mypy",
     "pytest",
     "pytest-asyncio>=1.5.0",
@@ -30,6 +30,7 @@ dev = [
 
 [tool.ruff]
 line-length = 88
+exclude = [".agents"]
 target-version = "py312"
 
 [tool.ruff.lint]

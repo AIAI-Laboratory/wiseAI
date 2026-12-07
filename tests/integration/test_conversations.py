@@ -12,15 +12,12 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from content_pipeline.adapters.images.client import ImageEditUnavailableError
 from content_pipeline.api.studio import (
     ConversationRunRequest,
     create_conversation_run,
 )
 from content_pipeline.application.conversations.deletion import (
     ConversationDeletionService,
-    ConversationHasActiveRuns,
-    ConversationNotFound,
 )
 from content_pipeline.domain.contracts import ResearchSource
 from content_pipeline.infrastructure.persistence.database import Database
@@ -322,41 +319,40 @@ def test_manual_conversation_run_is_ready_without_scheduling(tmp_path, monkeypat
     assert scheduled == []
 
 
-@pytest.mark.parametrize("mode", ["reference", "edit"])
-def test_failed_image_request_retains_source_and_does_not_retry(
-    tmp_path, monkeypatch, mode
-):
+def test_failed_image_request_retains_source_and_does_not_retry(tmp_path, monkeypatch):
     monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
     app = make_app(tmp_path, FakeText())
     calls = []
 
-    async def fail(image, media_type, prompt, requested_mode):
-        calls.append((image, media_type, prompt, requested_mode))
-        raise ImageEditUnavailableError("secret provider key")
+    async def fail(image, media_type, prompt):
+        calls.append((image, media_type, prompt))
+        raise RuntimeError("secret provider key")
 
-    app.state.image_edits_client.edit_image = fail
+    app.state.image_generation_client.generate_from_reference = fail
     buffer = BytesIO()
     Image.new("RGB", (3, 3), "red").save(buffer, format="PNG")
     source = buffer.getvalue()
     with TestClient(app) as client:
         conversation_id = client.post("/studio/conversations", json={}).json()["id"]
         url = f"/studio/conversations/{conversation_id}/image-requests"
-        fields = {"client_request_id": "image-key", "prompt": "edit", "mode": mode}
+        fields = {"client_request_id": "image-key", "prompt": "Create image"}
 
         def send(data=fields):
             return client.post(url, data=data, files={"image": ("image.png", source)})
 
         first = send()
-        assert first.status_code == send().status_code == 501
+        assert first.status_code == send().status_code == 502
         assert "secret provider key" not in first.text
-        assert calls == [(source, "image/png", "edit", mode)]
+        assert calls == [(source, "image/png", "Create image")]
         assert send({**fields, "prompt": "different"}).status_code == 409
         events = client.get(f"/studio/conversations/{conversation_id}/events").json()
         item = events["items"][0]["data"]
         assert item["status"] == "failed"
         assert item["result_artifact_id"] is None
         assert (
-            client.get(f"/studio/image-edits/{item['source_artifact_id']}").content
+            client.get(
+                f"/studio/image-generations/{item['source_artifact_id']}"
+            ).content
             == source
         )
 
@@ -443,48 +439,64 @@ def test_pending_actions_are_interrupted_on_restart(tmp_path, monkeypatch):
         ]
 
 
-def test_image_success_is_retrievable_from_timeline(tmp_path, monkeypatch):
+def test_image_generation_is_retrievable_and_regenerates_as_new_output(
+    tmp_path, monkeypatch
+):
     monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
     app = make_app(tmp_path, FakeText())
     buffer = BytesIO()
     Image.new("RGB", (2, 2), "blue").save(buffer, format="PNG")
     source = buffer.getvalue()
+    calls = []
 
-    async def edit(image, media_type, prompt, mode):
-        assert image == source
+    async def generate(image, media_type, prompt):
+        calls.append((image, media_type, prompt))
         return source
 
-    app.state.image_edits_client.edit_image = edit
+    app.state.image_generation_client.generate_from_reference = generate
     with TestClient(app) as client:
         conversation_id = client.post("/studio/conversations", json={}).json()["id"]
         url = f"/studio/conversations/{conversation_id}/image-requests"
-        payload = {"client_request_id": "shared-key", "prompt": "blue", "mode": "edit"}
-        result = client.post(
-            url, data=payload, files={"image": ("source.png", source, "image/png")}
-        )
-        assert result.status_code == 200
-        image = result.json()
+        payload = {"client_request_id": "first-request", "prompt": "Create blue"}
+
+        def send(data):
+            return client.post(
+                url, data=data, files={"image": ("source.png", source, "image/png")}
+            )
+
+        first = send(payload)
+        assert first.status_code == 200
+        image = first.json()
         assert image["status"] == "succeeded"
+        assert "mode" not in image
         assert (
-            client.get(f"/studio/image-edits/{image['result_artifact_id']}").content
+            client.get(
+                f"/studio/image-generations/{image['result_artifact_id']}"
+            ).content
             == source
         )
         assert (
-            client.get(f"/studio/image-edits/{image['source_artifact_id']}").content
+            client.get(
+                f"/studio/image-generations/{image['source_artifact_id']}"
+            ).content
             == source
         )
-        retry = client.post(
-            url, data=payload, files={"image": ("source.png", source, "image/png")}
-        )
+        retry = send(payload)
         assert retry.json()["id"] == image["id"]
+        regenerated = send(
+            {"client_request_id": "regenerate-request", "prompt": "Create blue"}
+        ).json()
+        assert regenerated["id"] != image["id"]
+        assert regenerated["result_artifact_id"] != image["result_artifact_id"]
+        assert calls == [
+            (source, "image/png", "Create blue"),
+            (source, "image/png", "Create blue"),
+        ]
         events = client.get(f"/studio/conversations/{conversation_id}/events").json()
-        assert (
-            events["items"][0]["data"]["result_artifact_id"]
-            == image["result_artifact_id"]
-        )
+        assert len(events["items"]) == 2
         conflict = client.post(
             f"/studio/conversations/{conversation_id}/messages",
-            json={"client_request_id": "shared-key", "content": "hello"},
+            json={"client_request_id": "first-request", "content": "hello"},
         )
         assert conflict.status_code == 409
 
@@ -494,7 +506,7 @@ def test_image_validation_and_missing_conversation_do_not_save_artifacts(
 ):
     monkeypatch.setenv("LITELLM_PROXY_API_KEY", "test-key")
     app = make_app(tmp_path, FakeText())
-    fields = {"client_request_id": "k", "prompt": "p", "mode": "edit"}
+    fields = {"client_request_id": "k", "prompt": "p"}
     with TestClient(app) as client:
         conversation_id = client.post("/studio/conversations", json={}).json()["id"]
         invalid = client.post(
@@ -536,7 +548,7 @@ def test_link_transaction_failure_does_not_start_work(tmp_path, monkeypatch, kin
         else:
             response = client.post(
                 f"/studio/conversations/{conversation_id}/image-requests",
-                data={"client_request_id": "k", "prompt": "p", "mode": "edit"},
+                data={"client_request_id": "k", "prompt": "p"},
                 files={"image": ("source.png", buffer.getvalue(), "image/png")},
             )
         assert response.status_code == 500
@@ -613,16 +625,16 @@ def test_source_storage_failure_retries_same_event_atomically(
     def fail_save(*args):
         raise OSError("secret filesystem path")
 
-    async def edit(image, media_type, prompt, mode):
+    async def generate_from_reference(image, media_type, prompt):
         calls.append(image)
         return source
 
-    app.state.image_edits_client.edit_image = edit
+    app.state.image_generation_client.generate_from_reference = generate_from_reference
     monkeypatch.setattr(store, "save", fail_save)
     with TestClient(app) as client:
         conversation_id = client.post("/studio/conversations", json={}).json()["id"]
         url = f"/studio/conversations/{conversation_id}/image-requests"
-        fields = {"client_request_id": "key", "prompt": "p", "mode": "edit"}
+        fields = {"client_request_id": "key", "prompt": "p"}
 
         def send():
             return client.post(url, data=fields, files={"image": ("a.png", source)})

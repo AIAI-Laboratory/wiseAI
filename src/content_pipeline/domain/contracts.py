@@ -11,6 +11,8 @@ from pydantic import (
     model_validator,
 )
 
+from content_pipeline.domain.runs import ArtifactRef
+
 
 class ResearchSource(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -69,6 +71,7 @@ class ResearchApprovalOutput(BaseModel):
     approved: bool
     research: ResearchOutput
     rejection_reason: str | None = Field(default=None, max_length=2_000)
+    resource_artifact: ArtifactRef | None = None
 
     @field_validator("rejection_reason")
     @classmethod
@@ -148,8 +151,8 @@ class ImageVariantSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     variant_id: str = Field(min_length=1, max_length=100)
-    width: int = Field(ge=256, le=2048, strict=True)
-    height: int = Field(ge=256, le=2048, strict=True)
+    width: int = Field(ge=256, le=2560, strict=True)
+    height: int = Field(ge=256, le=2560, strict=True)
     layout: str = Field(min_length=1, max_length=500)
     platform: Literal["facebook", "instagram", "tiktok", "linkedin"] | None = None
 
@@ -165,7 +168,7 @@ class ContentRunOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     platforms: list[PostTarget] = Field(min_length=1, max_length=4)
-    image_variants: list[ImageVariantSpec] = Field(min_length=1, max_length=10)
+    image_variants: list[ImageVariantSpec] = Field(min_length=1, max_length=40)
 
     @model_validator(mode="after")
     def require_unique_targets(self) -> "ContentRunOptions":
@@ -230,7 +233,7 @@ class PlatformPost(BaseModel):
             raise ValueError("text must not be blank")
         return value
 
-    @computed_field
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def actual_chars(self) -> int:
         return len(self.text)
@@ -256,7 +259,7 @@ class GenerateImagePromptsInput(BaseModel):
 
     optimized_brief: OptimizedBrief
     posts: list[PlatformPost] = Field(max_length=4)
-    image_variants: list[ImageVariantSpec] = Field(min_length=1, max_length=10)
+    image_variants: list[ImageVariantSpec] = Field(min_length=1, max_length=40)
 
 
 class ImagePrompt(BaseModel):
@@ -288,7 +291,7 @@ class ImagePromptFailure(BaseModel):
 class GenerateImagePromptsOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    prompts: list[ImagePrompt] = Field(max_length=10)
+    prompts: list[ImagePrompt] = Field(max_length=40)
     failures: list[ImagePromptFailure] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")
@@ -304,11 +307,11 @@ class GenerateImagePromptsOutput(BaseModel):
 class GenerateImageInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    prompts: list[ImagePrompt] = Field(max_length=10)
+    prompts: list[ImagePrompt] = Field(max_length=40)
     prompt_failures: list[ImagePromptFailure] = Field(
         default_factory=list, max_length=4
     )
-    image_variants: list[ImageVariantSpec] = Field(min_length=1, max_length=10)
+    image_variants: list[ImageVariantSpec] = Field(min_length=1, max_length=40)
 
     @model_validator(mode="after")
     def require_matching_variants(self) -> "GenerateImageInput":

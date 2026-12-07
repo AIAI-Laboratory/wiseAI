@@ -12,9 +12,7 @@ class Settings(BaseSettings):
 
     proxy_url: str = "http://localhost:4000"
     proxy_api_key: str = ""
-    brave_search_api_key: str = Field(
-        default="", validation_alias="BRAVE_SEARCH_API_KEY"
-    )
+    exa_api_key: str = Field(default="", validation_alias="EXA_API_KEY")
 
 
 class StudioSettings(BaseSettings):

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
 
-from openai import AsyncOpenAI, NotFoundError
+from openai import AsyncOpenAI
 from PIL import Image, ImageOps
 
 from content_pipeline.settings import Settings
@@ -13,10 +13,6 @@ from content_pipeline.settings import Settings
 
 class ImageResponseError(ValueError):
     """The proxy returned an unusable image response."""
-
-
-class ImageEditUnavailableError(ImageResponseError):
-    """The proxy or selected model does not expose image editing."""
 
 
 @dataclass(frozen=True)
@@ -65,6 +61,11 @@ def _fit_image_size(image_bytes: bytes, size: str) -> tuple[bytes, bool]:
             if image.format == "PNG" and image.size == target_size:
                 return image_bytes, False
 
+            if image.width < width or image.height < height:
+                raise ImageResponseError(
+                    "Image provider returned a lower-resolution image than requested; "
+                    "refusing to upscale"
+                )
             fitted = ImageOps.fit(
                 image,
                 target_size,
@@ -77,6 +78,8 @@ def _fit_image_size(image_bytes: bytes, size: str) -> tuple[bytes, bool]:
                 return output.getvalue(), crop_applied
             finally:
                 fitted.close()
+    except ImageResponseError:
+        raise
     except (OSError, ValueError) as exc:
         raise ImageResponseError("Image response contains invalid image data") from exc
 
@@ -96,7 +99,11 @@ class LiteLLMImageClient:
         self, model_alias: str, prompt: str, n: int, size: str
     ) -> Sequence[GeneratedImage]:
         response = await self._client.images.generate(
-            model=model_alias, prompt=prompt, n=n, size=_source_size(size)
+            model=model_alias,
+            prompt=prompt,
+            n=n,
+            size=_source_size(size),
+            quality="high",
         )
         data = getattr(response, "data", None)
         if not data:
@@ -116,24 +123,22 @@ class LiteLLMImageClient:
             decoded.append(GeneratedImage(fitted, crop_applied))
         return decoded
 
-    async def edit_image(
-        self, image: bytes, media_type: str, prompt: str, mode: str
+    async def generate_from_reference(
+        self, image: bytes, media_type: str, prompt: str
     ) -> bytes:
-        instruction = (
-            "Create a new image using the supplied image as a visual reference. "
-            if mode == "reference"
-            else "Edit the supplied image according to the following instruction. "
+        image_url = (
+            f"data:{media_type};base64,{base64.b64encode(image).decode('ascii')}"
         )
-        try:
-            response = await self._client.images.edit(
-                model="content-image",
-                image=("reference", image, media_type),
-                prompt=instruction + prompt,
-                n=1,
-                size="1024x1024",
-            )
-        except NotFoundError as exc:
-            raise ImageEditUnavailableError("Image editing is unavailable") from exc
+        response = await self._client.images.generate(
+            model="content-image",
+            prompt=(
+                "Create a new image using the supplied image as a visual reference. "
+                + prompt
+            ),
+            n=1,
+            size="1024x1024",
+            extra_body={"image_url": image_url},
+        )
         data = getattr(response, "data", None)
         if not data:
             raise ImageResponseError("Image response contains no data")

@@ -1,15 +1,13 @@
 # syntax=docker/dockerfile:1
 
-FROM node:22.16.0-alpine3.22 AS frontend-build
-WORKDIR /build
-COPY web/package.json web/package-lock.json ./web/
-COPY public ./public
-WORKDIR /build/web
+FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
+
+FROM node:22-alpine AS web-build
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
 RUN npm run build
-
-FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 
 FROM python:3.12-slim AS build
 WORKDIR /app
@@ -32,7 +30,7 @@ COPY alembic.ini ./alembic.ini
 COPY alembic ./alembic
 COPY config ./config
 COPY prompts ./prompts
-COPY --from=frontend-build /build/web/dist ./web/dist
+COPY --from=web-build /web/dist ./web/dist
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

@@ -48,6 +48,7 @@ node_modules/
 **/.svelte-kit/
 **/.angular/
 **/coverage/
+**/.vitest/
 
 # IDE and operating-system files
 .idea/
@@ -79,3 +80,5 @@ secrets/
 # Local agent tooling state
 .superpowers/
 .impeccable/
+.pi/
+.playwright-mcp/

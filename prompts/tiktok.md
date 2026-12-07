@@ -1,1 +1,0 @@
-Create a concise TikTok post for {topic}. Use a {tone} tone in {language}. Make the opening immediately engaging.

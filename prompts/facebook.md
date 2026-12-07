@@ -1,1 +1,0 @@
-Create a Facebook post for {topic}. Use a {tone} tone in {language}. Include a clear call to action when requested.

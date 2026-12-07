@@ -1,1 +1,0 @@
-Create a LinkedIn post for {topic}. Use a {tone} tone in {language}. Focus on useful professional insight.

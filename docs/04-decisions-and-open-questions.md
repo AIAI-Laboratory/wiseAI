@@ -1,48 +1,43 @@
-# Quyết định và câu hỏi còn mở
+# Decisions and open questions
 
-## Quyết định đã chốt
+## Current decisions
 
-### D-001: Python modular monolith
+### D-001: Python package and FastAPI application
 
-Backend là package Python dạng `src/`, chia module theo trách nhiệm. Frontend React/Vite/TypeScript nằm trong `web/`.
+The SDK and HTTP API live in the `src/wiseai/` package. The local API uses FastAPI and Uvicorn.
 
-### D-002: FastAPI làm HTTP entry point
+### D-002: LiteLLM as a library
 
-FastAPI đăng ký health route và API Studio để đọc pipeline/config, tạo/xem/resume run, thử step và đọc artifact. Vite proxy `/studio` tới backend ở `127.0.0.1:8000`.
+Text and image calls use LiteLLM's Python SDK directly. WiseAI does not run LiteLLM Proxy.
 
-### D-003: Pipeline cố định năm bước
+### D-003: XAH-compatible defaults
 
-Thứ tự là `input`, `normalize_brief`, `optimize_input`, `generate_image_prompts`, `generate_image`. Developer thêm/đổi step trong `src/content_pipeline/application/steps/definitions.py` và `implementations.py`, bảo đảm registry nhận đúng executor map.
+The default text and image URL is `https://api.xah.io/v1`. The default model IDs are configured in `Settings`; environment variables can override them. Provider compatibility, availability, and billing depend on the configured account and model.
 
-### D-004: SQLite và filesystem artifacts
+### D-004: Separate search credentials
 
-SQLite mặc định `./data/studio.db`; artifact root mặc định `data/artifacts`. Alembic migrations phải chạy trước khi khởi động backend. `STUDIO_DATABASE_URL` có thể đặt URL database khác.
+Tavily handles web search and uses `SEARCH_API_KEY`. Text requests use `LLM_API_KEY`. Image requests use `IMAGE_API_KEY` when set, otherwise `LLM_API_KEY`.
 
-### D-005: uv quản lý backend Python
+### D-005: Local test API
 
-`uv` quản lý dependency, môi trường và các lệnh quality backend.
+The Make target binds Uvicorn to `127.0.0.1`. The API has no authentication or rate limiting and must not be exposed publicly as-is.
 
-### D-006: Cấu hình per-step chưa có
+### D-006: No request or artifact persistence
 
-Các endpoint đọc/lưu config pipeline đã được triển khai, nhưng mọi step khai báo `EmptyConfig`. Không có editable per-step options; đây là khoảng trống triển khai.
+The current API does not store conversations, workflow runs, search results, or generated image files. Image responses return a provider URL or base64 data.
 
-### D-007: LiteLLM Proxy quản lý định tuyến model
+### D-007: Redacted request logging
 
-Backend gọi hai alias `content-text` và `content-image` qua tiến trình LiteLLM Proxy riêng. `config/litellm_config.yaml` quản lý các model ID; `LITELLM_PROXY_URL` và `LITELLM_PROXY_API_KEY` cấu hình kết nối ứng dụng–proxy, còn `XAH_API_KEY` là credential dùng chung cho upstream.
+HTTP logs include request ID, method, route template, status, and duration. Provider failures include the operation and exception type. Prompts, request bodies, and provider error messages are not logged.
 
-## Run lifecycle
+## Open questions for the main flow
 
-Run mới được trả về trạng thái `queued` và xử lý bất đồng bộ trong tiến trình. Run lỗi có thể resume từ step lỗi đầu tiên. Khi app khởi động, run còn `queued` hoặc `running` được đánh dấu `interrupted`, không tự động resume.
+1. What fields make up a content brief, and which are required?
+2. Which content platforms and output formats should the first flow support?
+3. Does research require human approval before content generation?
+4. What should happen when search returns no sources or a provider fails?
+5. Should runs, intermediate results, and generated images persist? If so, for how long and where?
+6. Does the first flow need retries, cancellation, or resume after an application restart?
+7. What access controls are required before any deployment beyond local development?
 
-## Câu hỏi còn mở
-
-1. Brief cần chuẩn hóa thành những trường nào và xử lý trường thiếu/sai ra sao?
-2. Cần những tùy chọn per-step nào và loại cấu hình nào sẽ thay thế `EmptyConfig`?
-3. Định dạng, metadata và thời hạn lưu artifact là gì?
-4. Có cần authentication, phân quyền hay rate limiting cho API không?
-5. Có cần queue bền vững, timeout, hủy tác vụ hoặc tự động phục hồi run bị gián đoạn không?
-6. Quy trình vận hành/deploy của ứng dụng và provider cần đáp ứng yêu cầu nào?
-
-## Nguyên tắc
-
-Chỉ chốt các lựa chọn còn mở khi có yêu cầu sử dụng hoặc bằng chứng vận hành. Không mô tả tính năng chưa triển khai như quyết định hay hành vi hiện có.
+Resolve these decisions before describing the main flow as implemented or exposing it outside local development.

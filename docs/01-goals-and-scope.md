@@ -1,37 +1,28 @@
-# Mục tiêu và phạm vi
+# Goals and scope
 
-## Mục tiêu
+## Current API capabilities
 
-Ứng dụng cung cấp Studio để chạy một workflow cố định: nhận brief, chuẩn hóa và tối ưu nội dung, tạo prompt ảnh, rồi tạo ảnh.
+The current application exposes these provider-backed operations:
 
-Ưu tiên:
+- Text Q&A through the configured text model.
+- Web search through Tavily.
+- Research synthesis by passing search excerpts to the text model.
+- Image generation through the configured image model.
 
-- Đầu ra chính xác.
-- Thời gian xử lý nhanh.
-- Hành vi ổn định.
-- Ranh giới dữ liệu rõ để có thể thay thế hoặc mở rộng từng bước.
+The API accepts one request at a time. It does not save conversations, create workflow runs, or retain generated images. See the [API reference](05-api.md) for request limits, response shapes, and errors.
 
-## Phạm vi hiện có
+## Product direction
 
-- Giao diện React/Vite/TypeScript và API Python/FastAPI.
-- Năm step theo thứ tự: `input`, `normalize_brief`, `optimize_input`, `generate_image_prompts`, `generate_image`.
-- Tạo run toàn workflow và đọc trạng thái/attempt của run.
-- Chạy thử một step, resume run lỗi và đọc artifact.
-- Lưu trạng thái run/cấu hình/artifact metadata trong SQLite mặc định `./data/studio.db`; nội dung artifact nằm dưới `data/artifacts`.
+The project aims to support a content-creation flow from a user brief through research and review to generated content and images. That flow is not implemented. The current endpoints do not orchestrate one another except for `/api/v1/research`, which runs search followed by text synthesis.
 
-API cấu hình pipeline đã có, nhưng mọi step hiện dùng `EmptyConfig`; chưa có tùy chọn per-step có thể chỉnh sửa. Đây là khoảng trống triển khai.
+The exact stages and contracts for the main flow remain undecided. In particular, the project has not defined its brief schema, approval behavior, run lifecycle, persistence, or recovery requirements.
 
-## Ngoài phạm vi hiện có
+## Outside the current implementation
 
-Chưa được triển khai hoặc chưa được chốt:
+- A web UI or Studio.
+- Main-flow orchestration, approvals, run status, and history.
+- Persistent storage for requests, responses, or generated images.
+- Authentication, authorization, or rate limiting.
+- Public deployment configuration.
 
-- Workflow tùy ý hoặc trình dựng workflow kéo thả.
-- Cấu hình thực sự cho từng step.
-- QA ảnh, chèn chữ/logo, đăng bài, lịch chạy hoặc phân phối nội dung.
-- Hàng đợi bền vững hay tự động khởi động lại run bị gián đoạn khi tiến trình khởi động lại.
-- Xác thực/phân quyền và giới hạn sử dụng.
-- Hợp đồng brief chi tiết và chính sách lưu trữ artifact dài hạn.
-
-## Tiêu chí
-
-Người dùng có thể gửi brief, chạy workflow hoặc thử một step, theo dõi kết quả và mở artifact đã tạo. Cấu hình hiện tại không được mô tả như có các tùy chọn chỉnh sửa chưa tồn tại.
+The Make targets bind the API to `127.0.0.1`. Do not expose this test API publicly without deciding and implementing the required access controls.

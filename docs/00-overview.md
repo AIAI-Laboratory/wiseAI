@@ -1,40 +1,21 @@
-# Pipeline nội dung và tạo ảnh
+# WiseAI overview
 
-## Trạng thái
+## Current implementation
 
-Ứng dụng có backend Python/FastAPI và Studio React/Vite. Giao diện workflow canvas lấy trạng thái từ các API run/workflow; nghiệp vụ và điều phối vẫn thuộc backend.
+WiseAI currently provides a Python SDK and a local FastAPI application for text Q&A, web search, research synthesis, and image generation. The app composes small provider clients from `src/wiseai/` and exposes them through `/api/v1` routes. The API contract is documented in [API reference](05-api.md).
 
-## Mục tiêu
+The current code does not include a web Studio, workflow runner, database, run history, or persistent artifact store. The API calls providers directly through the configured clients.
 
-Luồng hiện tại:
+## Product direction
 
-```text
-brief → nghiên cứu → duyệt → phân tích → tạo nội dung → tạo ảnh
-```
+The product direction recorded in the project docs is a content-creation flow that starts with a brief and uses research, review, content generation, and image generation. The current endpoints are building blocks for that work; they are not connected into that flow yet.
 
-Ưu tiên: chính xác, nhanh, ổn định và có thể mở rộng từng bước theo nhu cầu thực tế.
+The exact flow steps, approval rules, request and response contracts, and persistence behavior remain open. Treat them as product decisions to settle before implementation, not as existing API behavior.
 
-## Stack hiện có
+## Documentation map
 
-- FastAPI cung cấp API cho Studio và `GET /health`.
-- Studio React/Vite tại `/` gọi API cùng origin; Swagger tại `/docs` vẫn có sẵn.
-- SQLite mặc định tại `./data/studio.db`; artifact lưu dưới `data/artifacts`.
-- Alembic quản lý schema; phải chạy migration trước khi khởi động backend.
-- `uv` quản lý môi trường và dependency Python.
-- LiteLLM Proxy cung cấp hai alias model: `content-text` và `content-image`. `config/litellm_config.yaml` ánh xạ cả hai tới API XAH tương thích OpenAI bằng `XAH_API_KEY`.
-
-Workflow gồm sáu node hiển thị (idea, research, approval, analysis, content, image) ánh xạ tới các step nội bộ trong backend. Studio cho phép tạo run, theo dõi lịch sử/trạng thái, xem dữ liệu node và duyệt research; các API run và conversation vẫn là nguồn dữ liệu chính.
-
-## Thứ tự đọc
-
-1. [Mục tiêu và phạm vi](01-goals-and-scope.md)
-2. [Kiến trúc hệ thống](02-system-architecture.md)
-3. [Workflow và hợp đồng dữ liệu](03-workflow-and-data-contracts.md)
-4. [Quyết định và câu hỏi còn mở](04-decisions-and-open-questions.md)
-
-## Nguyên tắc chính
-
-- Giữ workflow dễ hiểu, với trách nhiệm và đầu vào/đầu ra theo từng bước.
-- Bước tạo ảnh sử dụng artifact được lưu và tham chiếu bởi run.
-- Cấu hình các step chỉ khả dụng về mặt API hiện nay; tùy chọn chỉnh sửa chưa được triển khai.
-- Mở rộng workflow qua registry và các executor tương ứng, không giả định các thành phần vận hành chưa có.
+1. [Goals and scope](01-goals-and-scope.md)
+2. [System architecture](02-system-architecture.md)
+3. [API flows and data contracts](03-workflow-and-data-contracts.md)
+4. [Decisions and open questions](04-decisions-and-open-questions.md)
+5. [API reference](05-api.md)

@@ -1,8 +1,14 @@
-# Agent instructions
+# AI agent instructions
 
-Before changing or reviewing this repository, read `RULE.md`. It is the source of truth for project structure, module boundaries, formatting, migrations, configuration, and verification.
+WiseAI is a new project. Do not assume that earlier repository contents, implementation details, or conventions still apply.
 
-- Use `pyproject.toml` for exact Python tool settings; do not copy tool configuration into other docs.
-- Prefer the current source tree and `README.md` over older architecture notes. Verify routes, services, and workflow steps in code before documenting them.
-- For code changes, follow `RULE.md`, update the focused tests, and run the relevant project checks from `README.md`.
-- Keep real credentials, local databases/artifacts, and agent-tool state out of commits. Keep `.env.example` placeholders-only.
+Before making changes:
+
+1. Read `RULE.md` and the relevant documents under `docs/`.
+2. Inspect the current working tree and project configuration. Treat documents as product intent, not proof that a feature exists.
+3. Ask for clarification when a request depends on an undecided product or architecture choice.
+4. Keep changes within the requested scope and preserve unrelated user changes.
+5. Use `uv` for Python environment and dependency management. Keep `pyproject.toml` and `uv.lock` in sync.
+6. Run checks that exist in the current project. Report only checks you actually ran and their observed results.
+
+Do not commit, push, reset, or discard changes unless explicitly asked. Keep credentials, private data, local databases, and generated artifacts out of version control.

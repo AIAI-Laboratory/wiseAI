@@ -1,84 +1,57 @@
-# Local environment and credentials
+# Environment files and secrets
 .env
 .env.*
 !.env.example
+!.env.sample
 *.local
 
-# Python environments, caches, and bytecode
-.venv/
-venv/
-ENV/
+# Python
 __pycache__/
 *.py[cod]
-*$py.class
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-.pyright/
-.pytype/
-.dmypy.json
-.tox/
-.nox/
-.hypothesis/
-
-# Python build and coverage output
+*.pyd
+.Python
+.venv/
+venv/
+env/
+site-packages/
+.eggs/
+*.egg
+*.egg-info/
 build/
 dist/
-*.egg-info/
-wheels/
-pip-wheel-metadata/
+
+# uv and Python tooling
+.uv-cache/
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.tox/
+.nox/
 .coverage
 .coverage.*
 htmlcov/
 
-# Local databases, generated artifacts, and runtime data
-data/
+# Node.js and frontend build output
+node_modules/
+web/node_modules/
+web/dist/
+.npm/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Local application data
+/data/
+/artifacts/
 *.db
-*.db-*
 *.sqlite
 *.sqlite3
 
-# Node dependencies and generated frontend output
-node_modules/
-**/.vite/
-**/.next/
-**/.nuxt/
-**/.turbo/
-**/.parcel-cache/
-**/.svelte-kit/
-**/.angular/
-**/coverage/
-**/.vitest/
-
-# IDE and operating-system files
+# Editors and operating systems
 .idea/
-.fleet/
 .vscode/
 .DS_Store
 Thumbs.db
-Desktop.ini
 
-# Logs, temporary files, and editor swap files
-*.log
-*.tmp
-*.swp
-*.swo
-*~
-
-# Private keys and local package-manager credentials
-*.pem
-*.key
-*.p12
-*.pfx
-.npmrc
-.pypirc
-.netrc
-pip.conf
-credentials/
-secrets/
-
-# Local agent tooling state
-.superpowers/
-.impeccable/
+# Local agent and task state
 .pi/
-.playwright-mcp/

@@ -1,18 +1,21 @@
 # WiseAI
 
-WiseAI is a new project. Its product and design context is documented in [`docs/`](docs/00-overview.md). Those documents describe intended behavior; they do not confirm that application features are implemented.
+WiseAI provides local Python clients and a FastAPI API for text Q&A, web search, research synthesis, and image generation. The current HTTP contract is in [docs/05-api.md](docs/05-api.md); the planned main flow is documented separately from the implemented endpoints.
 
 ## Requirements
 
 - Python 3.12 or later
 - [uv](https://docs.astral.sh/uv/)
+- `make`
+- `curl`
+- `flock` (util-linux on Linux)
 
 ## Set up the Python environment
 
 Install uv using the [official installation instructions](https://docs.astral.sh/uv/getting-started/installation/), then run:
 
 ```sh
-uv sync
+make setup
 ```
 
 Add runtime dependencies with `uv add <package>` and development dependencies with `uv add --dev <package>`. Commit both `pyproject.toml` and `uv.lock` so environments resolve from the same dependency lock.
@@ -30,4 +33,72 @@ Add runtime dependencies with `uv add <package>` and development dependencies wi
 - [`RULE.md`](RULE.md): project rules.
 - [`docs/00-overview.md`](docs/00-overview.md): product overview and links to the design documents.
 
-Application code, runtime commands, and test instructions will be documented after they are added and verified.
+## LLM, search, and image SDK
+
+The project provides a local FastAPI app with interactive Swagger docs, plus asynchronous Python clients. Text Q&A and research synthesis use the LiteLLM Python SDK directly (not LiteLLM Proxy). Web search uses Tavily, and image generation has its own model and endpoint settings. See the [API reference](docs/05-api.md) for request and response contracts, validation, errors, logging, and provider settings.
+
+### Configure providers
+
+Run `make env` to create `.env` from `.env.example` if it is missing; an existing `.env` is left unchanged. Then set `LLM_API_KEY` and `SEARCH_API_KEY`. Text and image defaults use the XAH OpenAI-compatible endpoint at `https://api.xah.io/v1`, with models `deepseek-v4.1-flash` and `daongocson12022004/gpt-image-2`. The `openai/` prefix in `LLM_MODEL` and `IMAGE_MODEL` is LiteLLM routing syntax; LiteLLM resolves it to the model ID sent to XAH. Both calls use `LLM_API_KEY`; set `IMAGE_API_KEY` only if you need a separate image credential. `SEARCH_API_KEY` is a Tavily key.
+
+`Settings.from_env()` reads process environment variables. For a local `.env`, run commands with `uv run --env-file .env ...`. Do not commit `.env` or put real credentials in `.env.example`.
+
+### Run the API and open Swagger
+
+```sh
+make env
+# Add provider keys to .env, then start the local server.
+make start
+```
+
+Open <http://127.0.0.1:8000/docs> to try requests interactively. Use `make status` to check the server, `make logs` to follow its log, `make restart` to restart it, and `make stop` to stop it. `Ctrl+C` exits the log viewer without stopping the API. Logs are stored under the ignored `.wiseai/` directory. The API also serves `/openapi.json` and `/redoc`. Request logs include route, status, duration, and request ID; provider failures include the operation and error type. Prompts, request bodies, and provider error messages are not logged. Match the response's `X-Request-ID` header to its log entry.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /health` | Process health check |
+| `POST /api/v1/qa` | Text-model question answering |
+| `POST /api/v1/search` | Web search |
+| `POST /api/v1/research` | Search and cited synthesis |
+| `POST /api/v1/images` | Image generation |
+
+This test API has no authentication, rate limiting, or cross-origin access. Keep it bound to `127.0.0.1`; do not expose it publicly. Provider calls can incur charges.
+
+### Use the Python clients
+
+```python
+import asyncio
+
+from wiseai import ImageGenerator, LLMClient, ResearchService, Settings, WebSearchClient
+
+
+async def main() -> None:
+    settings = Settings.from_env()
+    llm = LLMClient(settings)
+
+    answer = await llm.ask("Explain the difference between weather and climate.")
+    print(answer)
+
+    research = ResearchService(WebSearchClient(settings), llm)
+    report = await research.research("Recent advances in battery recycling")
+    print(report.answer)
+    for source in report.sources:
+        print(source.title, source.url)
+
+    image = await ImageGenerator(settings).generate("A red fox in a snowy forest")
+    print(image.url or "Image returned as base64 data")
+
+
+asyncio.run(main())
+```
+
+Search excerpts are treated as untrusted reference data during synthesis. The image client returns the provider's URL or base64 payload; it does not download or store generated files. Calling these methods sends prompts or search queries to the configured providers and may incur charges.
+
+### Checks
+
+```sh
+uv run pytest
+uv run ruff check .
+uv build
+```
+
+Tests mock provider calls; they do not verify credentials, model availability, provider compatibility, or live billing behavior.

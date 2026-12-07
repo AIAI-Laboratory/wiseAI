@@ -12,12 +12,11 @@
     "lint": "tsc -b --pretty"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.108.4",
     "@vitejs/plugin-react": "latest",
-    "vite": "latest",
-    "typescript": "latest",
     "react": "latest",
-    "react-dom": "latest"
+    "react-dom": "latest",
+    "typescript": "latest",
+    "vite": "latest"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",

@@ -1,6 +1,6 @@
 # WiseAI
 
-WiseAI provides local Python clients and a FastAPI API for text Q&A, web search, research synthesis, and image generation. The current HTTP contract is in [docs/05-api.md](docs/05-api.md); the planned main flow is documented separately from the implemented endpoints.
+WiseAI provides local Python clients and a FastAPI API for text Q&A, web search, research synthesis, image generation, and a synchronous three-phase content workflow. The current HTTP contract is in [docs/05-api.md](docs/05-api.md); POC behavior and limitations are documented in [docs/06-content-workflow-spec.md](docs/06-content-workflow-spec.md).
 
 ## Requirements
 
@@ -60,6 +60,11 @@ Open <http://127.0.0.1:8000/docs> to try requests interactively. Use `make statu
 | `POST /api/v1/search` | Web search |
 | `POST /api/v1/research` | Search and cited synthesis |
 | `POST /api/v1/images` | Image generation |
+| `POST /api/v1/content-runs` | Create and research a content run |
+| `GET /api/v1/content-runs/{run_id}` | Retrieve run status and outputs |
+| `POST /api/v1/content-runs/{run_id}/phase-2` | Create a reviewable creative plan |
+| `POST /api/v1/content-runs/{run_id}/phase-3` | Generate approved copy and selected images |
+| `GET /api/v1/content-runs/{run_id}/assets/{asset_id}` | Download a tracked run image |
 
 This test API has no authentication, rate limiting, or cross-origin access. Keep it bound to `127.0.0.1`; do not expose it publicly. Provider calls can incur charges.
 

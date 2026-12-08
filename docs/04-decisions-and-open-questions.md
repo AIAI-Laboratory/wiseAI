@@ -22,22 +22,21 @@ Tavily handles web search and uses `SEARCH_API_KEY`. Text requests use `LLM_API_
 
 The Make target binds Uvicorn to `127.0.0.1`. The API has no authentication or rate limiting and must not be exposed publicly as-is.
 
-### D-006: No request or artifact persistence
+### D-006: Local content-run persistence
 
-The current API does not store conversations, workflow runs, search results, or generated image files. Image responses return a provider URL or base64 data.
+The content workflow stores brief, sources, manifests, validated uploads, creative plan, generated copy, and generated-image records/files under `.wiseai/runs/<run-id>/phase-{1,2,3}/`. Runs expire after 30 days. Other API operations remain request/response calls; image generation outside a content run returns provider output without storing it.
 
 ### D-007: Redacted request logging
 
 HTTP logs include request ID, method, route template, status, and duration. Provider failures include the operation and exception type. Prompts, request bodies, and provider error messages are not logged.
 
-## Open questions for the main flow
+## Open questions for the POC
 
-1. What fields make up a content brief, and which are required?
-2. Which content platforms and output formats should the first flow support?
-3. Does research require human approval before content generation?
-4. What should happen when search returns no sources or a provider fails?
-5. Should runs, intermediate results, and generated images persist? If so, for how long and where?
-6. Does the first flow need retries, cancellation, or resume after an application restart?
-7. What access controls are required before any deployment beyond local development?
+1. Which platform and language allowlists should replace caller-supplied strings?
+2. Should users be able to edit a creative plan before approval?
+3. Which sources are authoritative for claims, and how should facts be verified?
+4. What per-run cost ceiling and provider/model allowlist are required?
+5. Should failed runs support targeted retry or resume after restart?
+6. What authentication, ownership checks, and rate limits are required before shared deployment?
 
-Resolve these decisions before describing the main flow as implemented or exposing it outside local development.
+The current workflow is a local POC, not a public service. Keep it bound to loopback until access controls are implemented and reviewed.

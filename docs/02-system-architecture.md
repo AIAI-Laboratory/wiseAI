@@ -9,6 +9,8 @@ flowchart LR
     API --> Search[WebSearchClient]
     API --> Research[ResearchService]
     API --> Images[ImageGenerator]
+    API --> Content[Content workflow]
+    Content --> RunStore[Local run store]
     LLM --> LiteLLM[LiteLLM Python SDK]
     Images --> LiteLLM
     LiteLLM --> XAH[XAH-compatible endpoint]
@@ -17,7 +19,7 @@ flowchart LR
     Research --> LLM
 ```
 
-`create_app()` builds the provider clients from `Settings` and registers the health, Q&A, search, research, and image routes. The API has no database or persistent workflow state.
+`create_app()` builds provider clients from `Settings` and registers health, Q&A, search, research, image, and content-workflow routes. Content runs and artifacts are persisted under `.wiseai/runs/`; there is no database.
 
 ## Modules
 
@@ -27,6 +29,8 @@ flowchart LR
 - `src/wiseai/search.py` calls Tavily with basic search depth and filters malformed or non-HTTP(S) source URLs.
 - `src/wiseai/research.py` calls search once, then asks the text model to answer from the returned excerpts. If no sources are found, it returns a fixed no-sources answer without calling the model.
 - `src/wiseai/images.py` calls `litellm.aimage_generation` for one image and returns the provider URL, base64 data, and revised prompt when available.
+- `src/wiseai/content_runs.py` validates run briefs, persists run manifests and artifacts, validates uploaded/generated images, enforces retention, and serves only tracked assets through the API.
+- `src/wiseai/content_workflow.py` defines bounded plan/copy schemas, prompts, and provider-response parsing. The API gates phase transitions and provider calls.
 
 LiteLLM is used as a Python library. The project does not run LiteLLM Proxy. Text and image requests use their configured model and URL; image credentials fall back to `LLM_API_KEY` when `IMAGE_API_KEY` is empty. Search uses the separate `SEARCH_API_KEY`.
 
@@ -38,4 +42,4 @@ The API serves Swagger UI at `/docs`, ReDoc at `/redoc`, and the OpenAPI schema 
 
 ## Main flow status
 
-The content-creation flow described in the product direction is not part of this runtime. There is no orchestration layer, persistence, run queue, or frontend. Those parts need a separate design and implementation.
+The synchronous local content POC supports Phase 1 intake and search, Phase 2 creative planning, and Phase 3 copy/image generation. It has filesystem persistence but no run queue or frontend. Consent fields record caller intent only; they are not authentication. The flow does not publish, fetch arbitrary URLs, or send uploaded reference photos to the image provider.

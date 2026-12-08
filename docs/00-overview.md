@@ -2,15 +2,13 @@
 
 ## Current implementation
 
-WiseAI currently provides a Python SDK and a local FastAPI application for text Q&A, web search, research synthesis, and image generation. The app composes small provider clients from `src/wiseai/` and exposes them through `/api/v1` routes. The API contract is documented in [API reference](05-api.md).
+WiseAI provides a Python SDK and a local FastAPI application for text Q&A, web search, research synthesis, image generation, and a synchronous three-phase content workflow. The workflow stores run manifests and artifacts on the local filesystem. The app composes provider clients from `src/wiseai/` and exposes them through `/api/v1` routes. The API contract is documented in [API reference](05-api.md).
 
-The current code does not include a web Studio, workflow runner, database, run history, or persistent artifact store. The API calls providers directly through the configured clients.
+There is no web Studio, database, authenticated approval, automatic retry, or public deployment configuration.
 
 ## Product direction
 
-The product direction recorded in the project docs is a content-creation flow that starts with a brief and uses research, review, content generation, and image generation. The current endpoints are building blocks for that work; they are not connected into that flow yet.
-
-The exact flow steps, approval rules, request and response contracts, and persistence behavior remain open. Treat them as product decisions to settle before implementation, not as existing API behavior.
+The current local POC connects a brief and search excerpts to a reviewable creative plan, then generates copy and selected images after explicit caller intent. Search excerpts are not verified facts, and generated content requires human review. Approvals are booleans, not authenticated identity. The workflow does not publish or schedule content; see [content workflow specification](06-content-workflow-spec.md).
 
 ## Documentation map
 

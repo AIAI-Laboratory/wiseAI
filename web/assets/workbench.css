@@ -1,0 +1,17 @@
+@media (min-width: 75rem) {
+  .view[data-view="qa"], .view[data-view="images"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(22rem, 0.95fr);
+    align-items: start;
+    column-gap: var(--space-6);
+  }
+  .view[data-view="qa"] > .page-heading, .view[data-view="images"] > .page-heading,
+  .view[data-view="qa"] > .tabs { grid-column: 1 / -1; }
+  .view[data-view="qa"] > .result-area, .view[data-view="images"] > .result-area {
+    grid-column: 2;
+    margin-top: 0;
+  }
+  .view[data-view="qa"] > .result-area { grid-row: 3; }
+  .view[data-view="images"] > .result-area { grid-row: 2; }
+  .view[data-view="qa"] > form, .view[data-view="images"] > form { grid-column: 1; }
+}

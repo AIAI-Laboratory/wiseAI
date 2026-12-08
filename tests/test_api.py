@@ -199,6 +199,32 @@ def test_swagger_and_openapi_document_all_routes(
     assert docs.headers["x-content-type-options"] == "nosniff"
 
 
+def test_workbench_static_files_do_not_shadow_api_or_docs(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    (tmp_path / "index.html").write_text("<main>Workbench fixture</main>")
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    (assets / "app.js").write_text("console.log('workbench');")
+    brand = tmp_path / "brand"
+    brand.mkdir()
+    (brand / "wiseai-mark.svg").write_text("<svg></svg>")
+    monkeypatch.setattr(api_module, "WEB_DIR", tmp_path)
+    monkeypatch.setattr(api_module, "BRAND_DIR", brand)
+    client, _, _, _ = make_client(settings, monkeypatch)
+
+    assert "Workbench fixture" in client.get("/").text
+    assert client.get("/assets/app.js").text == "console.log('workbench');"
+    assert client.get("/brand/wiseai-mark.svg").text == "<svg></svg>"
+    assert client.get("/assets/%2e%2e/index.html").status_code == 404
+    assert client.get("/health").json() == {"status": "ok"}
+    assert client.post("/api/v1/qa", json={"question": "hello"}).status_code == 200
+    assert client.get("/docs").status_code == 200
+    assert client.get("/redoc").status_code == 200
+    assert client.get("/openapi.json").status_code == 200
+    assert client.get("/api/v1/not-a-route").status_code == 404
+
+
 def test_endpoints_return_typed_results_and_sources(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:

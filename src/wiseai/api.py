@@ -4,6 +4,7 @@ import binascii
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from time import perf_counter
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -12,6 +13,7 @@ from weakref import WeakValueDictionary
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from wiseai.content_runs import (
@@ -41,6 +43,9 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 logger = logging.getLogger(__name__)
+PROJECT_DIR = Path(__file__).resolve().parents[2]
+WEB_DIR = PROJECT_DIR / "web"
+BRAND_DIR = PROJECT_DIR / "assets" / "brand"
 
 
 class RequestModel(BaseModel):
@@ -1010,6 +1015,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             image_base64=image.b64_json,
             revised_prompt=image.revised_prompt,
         )
+
+    @app.get("/", include_in_schema=False)
+    async def workbench_ui():
+        index_file = WEB_DIR / "index.html"
+        if not index_file.is_file():
+            raise HTTPException(status_code=404, detail="Workbench UI not found.")
+        return FileResponse(index_file)
+
+    app.mount(
+        "/assets",
+        StaticFiles(directory=WEB_DIR / "assets", check_dir=False),
+        name="workbench-assets",
+    )
+    app.mount(
+        "/brand",
+        StaticFiles(directory=BRAND_DIR, check_dir=False),
+        name="brand-assets",
+    )
 
     return app
 

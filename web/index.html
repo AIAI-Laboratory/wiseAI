@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#FAF9FF">
+  <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg">
+  <link rel="icon" type="image/x-icon" href="/brand/favicon.ico" sizes="any">
+  <title>WiseAI Studio</title>
+  <link rel="stylesheet" href="/assets/main.css">
+  <link rel="stylesheet" href="/assets/workbench.css">
+  <script src="/assets/workbench.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Bỏ qua điều hướng</a>
+  <header class="topbar">
+    <a class="brand" href="#qa" aria-label="WiseAI Studio, trang hỏi đáp">
+      <img class="brand-mark" src="/brand/wiseai-mark.svg" alt="">
+      <span class="brand-copy"><span class="brand-name">WiseAI</span><span class="brand-product">Studio</span></span>
+    </a>
+    <div class="health">
+      <span class="health-status"><span id="process-indicator" class="status-dot" aria-hidden="true"></span><span class="health-caption" aria-hidden="true">API</span><span id="process-status" aria-live="polite">Chưa kiểm tra API</span></span>
+      <button id="health-check" class="button small" type="button">Kiểm tra API</button>
+    </div>
+  </header>
+  <div class="shell">
+    <nav id="workspace-sidebar" class="sidebar" aria-label="Khu vực làm việc">
+      <div class="sidebar-heading">
+        <p class="eyebrow">KHU VỰC LÀM VIỆC</p>
+        <button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-controls="workspace-sidebar" aria-expanded="true" aria-label="Thu gọn thanh điều hướng" title="Thu gọn thanh điều hướng">
+          <svg class="sidebar-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M9 3v18"></path><path d="m16 15-3-3 3-3"></path></svg>
+        </button>
+      </div>
+      <div class="nav-items" id="workspace-nav">
+        <a class="nav-link" href="#qa" data-route="qa" aria-label="Nghiên cứu và hỏi đáp" title="Nghiên cứu và hỏi đáp"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.35-4.35"></path></svg><span>Nghiên cứu & hỏi đáp</span></a>
+        <a class="nav-link" href="#images" data-route="images" aria-label="Tạo hình ảnh" title="Tạo hình ảnh"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect width="18" height="18" x="3" y="3" rx="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></svg><span>Tạo hình ảnh</span></a>
+        <a class="nav-link" href="#content" data-route="content" aria-label="Quy trình nội dung" title="Quy trình nội dung"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m3 17 2 2 4-4"></path><path d="m3 7 2 2 4-4"></path><path d="M13 6h8"></path><path d="M13 12h8"></path><path d="M13 18h8"></path></svg><span>Quy trình nội dung</span></a>
+        <a class="nav-link" href="#runs" data-route="runs" aria-label="Tra cứu lượt chạy" title="Tra cứu lượt chạy"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path></svg><span>Tra cứu lượt chạy</span></a>
+      </div>
+    </nav>
+    <main id="main" tabindex="-1">
+      <section class="view" data-view="qa">
+        <div class="page-heading"><p class="eyebrow">HỎI ĐÁP VÀ TÌM KIẾM</p><h1>Nghiên cứu & hỏi đáp</h1><p>Gửi câu hỏi tới mô hình, tìm kiếm web hoặc tổng hợp thông tin từ các trích đoạn nguồn.</p></div>
+        <div class="tabs" role="group" aria-label="Chế độ truy vấn">
+          <button class="tab active" type="button" aria-pressed="true" data-mode="qa">Hỏi đáp</button><button class="tab" type="button" aria-pressed="false" data-mode="search">Tìm kiếm</button><button class="tab" type="button" aria-pressed="false" data-mode="research">Nghiên cứu</button>
+        </div>
+        <form id="query-form" class="panel form-stack">
+          <label for="query-input" id="query-label">Câu hỏi</label><textarea id="query-input" rows="5" required maxlength="20000" placeholder="Nhập câu hỏi hoặc chủ đề cần tìm..."></textarea>
+          <label for="max-results" id="max-label" hidden>Số kết quả tối đa (1-10)</label><input id="max-results" type="number" min="1" max="10" value="5" hidden>
+          <div class="button-row"><button class="button primary" type="submit" id="query-submit">Xem trước & Xác nhận gửi</button><span class="hint">Mỗi lần gửi có thể phát sinh phí provider.</span></div>
+          <div class="notice" id="query-status" aria-live="polite">Chưa gọi provider. Nhập nội dung để xem trước payload.</div>
+        </form>
+        <section class="result-area" id="query-result" aria-live="polite"><div class="empty-state"><strong>Chưa có kết quả</strong><p>Kết quả từ API sẽ hiển thị tại đây sau khi bạn xác nhận gửi.</p></div></section>
+      </section>
+      <section class="view" data-view="images" hidden>
+        <div class="page-heading"><p class="eyebrow">TẠO HÌNH ẢNH</p><h1>Tạo hình ảnh</h1><p>Tạo một ảnh từ prompt. Kết quả không được API lưu thành lượt chạy.</p></div>
+        <form id="image-form" class="panel form-stack"><label for="image-prompt">Prompt hình ảnh</label><textarea id="image-prompt" rows="5" required maxlength="4000" placeholder="Mô tả hình ảnh cần tạo..."></textarea><div class="button-row"><button class="button primary" type="submit">Xem trước & Xác nhận tạo ảnh</button><span class="hint">Provider có thể tính phí; không có ước tính hoặc giới hạn chi phí.</span></div><div class="notice" id="image-status" aria-live="polite">Chưa gọi provider.</div></form>
+        <section id="image-result" class="result-area" aria-live="polite"><div class="empty-state"><strong>Chưa có hình ảnh</strong><p>Ảnh và prompt đã chỉnh sửa sẽ hiển thị sau khi hoàn tất.</p></div></section>
+      </section>
+      <section class="view" data-view="content" hidden>
+        <div class="page-heading"><p class="eyebrow">QUY TRÌNH NỘI DUNG</p><h1>Quy trình nội dung</h1><p>Tạo lượt chạy theo ba giai đoạn. Dữ liệu được gửi tới API local và các provider tương ứng sau khi xác nhận từng lần gọi.</p></div>
+        <div class="phase-strip" role="group" aria-label="Các giai đoạn"><span>01 · Nhập brief</span><span>02 · Duyệt kế hoạch</span><span>03 · Tạo nội dung</span></div>
+        <form id="brief-form" class="panel form-stack">
+          <h2>Thông tin brief</h2>
+          <div class="field-grid">
+            <div><label for="product-name">Tên sản phẩm <b>*</b></label><input id="product-name" required maxlength="200"></div>
+            <div><label for="market">Thị trường</label><input id="market" maxlength="100"></div>
+            <div class="wide"><label for="objective">Mục tiêu <b>*</b></label><textarea id="objective" required rows="2" maxlength="1000"></textarea></div>
+            <div><label for="platforms">Nền tảng <b>*</b></label><input id="platforms" required placeholder="Instagram, Facebook" aria-describedby="platform-help"><small id="platform-help">Phân tách bằng dấu phẩy; tên được gửi như bạn nhập.</small></div>
+            <div><label for="post-type">Loại bài đăng <b>*</b></label><input id="post-type" required maxlength="100" placeholder="single_image"></div>
+            <div><label for="audience">Đối tượng <b>*</b></label><input id="audience" required maxlength="500"></div>
+            <div><label for="language">Ngôn ngữ <b>*</b></label><input id="language" required placeholder="Tiếng Việt"></div>
+            <div class="wide"><label for="tone">Giọng điệu</label><input id="tone" placeholder="thân thiện, rõ ràng"><small>Phân tách bằng dấu phẩy.</small></div>
+            <div class="wide"><label for="key-points">Điểm cần nêu</label><textarea id="key-points" rows="2" placeholder="Mỗi dòng hoặc dấu phẩy là một mục"></textarea></div>
+            <div class="wide"><label for="claims">Điều cần tránh khẳng định</label><textarea id="claims" rows="2"></textarea></div>
+            <div class="wide"><label for="call-to-action">Kêu gọi hành động</label><input id="call-to-action" maxlength="500"></div>
+            <div class="wide"><label for="source-urls">URL nguồn (không được fetch)</label><textarea id="source-urls" rows="2" placeholder="https://..."></textarea></div>
+            <div class="wide"><label for="asset-ids">Asset ID đã có</label><textarea id="asset-ids" rows="2"></textarea></div>
+            <div class="wide"><label for="upload-images">Ảnh tham khảo tải lên (0-5)</label><input id="upload-images" type="file" accept="image/jpeg,image/png,image/webp" multiple><small>Ảnh tải lên chỉ được lưu làm tài nguyên tham khảo; không gửi tới model tạo ảnh.</small></div>
+          </div>
+          <div class="button-row"><button class="button primary" type="submit" id="create-run">Xem brief & Xác nhận tìm nguồn</button><span class="hint">Giai đoạn 1 gọi tìm kiếm web; provider có thể tính phí.</span></div><div id="content-status" class="notice" aria-live="polite">Chưa tạo lượt chạy.</div>
+        </form>
+        <section id="run-detail" class="result-area"><div class="empty-state"><strong>Chưa có lượt chạy</strong><p>Điền brief để tạo và xem một lượt chạy.</p></div></section>
+      </section>
+      <section class="view" data-view="runs" hidden>
+        <div class="page-heading"><p class="eyebrow">LỊCH SỬ TRÊN TRÌNH DUYỆT</p><h1>Tra cứu lượt chạy</h1><p>Nhập run ID để đọc trạng thái và tài nguyên đã lưu. Đây không phải danh sách lịch sử trên máy chủ.</p></div>
+        <form id="lookup-form" class="panel form-stack"><label for="lookup-id">Run ID</label><input id="lookup-id" required autocomplete="off" placeholder="Nhập run ID"><div class="button-row"><button class="button primary" type="submit">Tra cứu (GET)</button></div><div id="lookup-status" class="notice" aria-live="polite">Tra cứu chỉ đọc, không gọi provider.</div></form>
+        <section id="lookup-result" class="result-area"><div class="empty-state"><strong>Chưa tra cứu run ID</strong><p>Nhập ID ở trên hoặc chọn một ID đã lưu trong danh sách trình duyệt.</p></div></section>
+        <section class="panel local-history"><div class="section-head"><div><h2>ID đã lưu trên trình duyệt</h2><p>Danh sách này chỉ nằm trong localStorage của trình duyệt hiện tại; không có API liệt kê run trên máy chủ.</p></div><button id="clear-history" class="button" type="button">Xóa danh sách</button></div><ul id="saved-runs" class="saved-list"><li class="empty-inline">Chưa lưu run ID nào trên trình duyệt.</li></ul></section>
+      </section>
+      <footer class="site-footer">
+        <span>© 2026 WiseAI Studio. Bảo lưu mọi quyền.</span>
+        <span>Nghiên cứu, tạo hình ảnh và quản lý quy trình nội dung.</span>
+      </footer>
+    </main>
+  </div>
+  <dialog id="cost-dialog" aria-labelledby="dialog-title"><form method="dialog" id="confirm-form"><p class="eyebrow">XÁC NHẬN GỬI</p><h2 id="dialog-title">Xác nhận provider call</h2><p id="dialog-description"></p><div class="preview-box"><pre id="dialog-preview"></pre></div><p class="warning-text">Có thể phát sinh phí provider. Không có ước tính hoặc mức trần chi phí được đảm bảo. Xác nhận này ghi nhận ý định của bạn, không phải ủy quyền hay kiểm soát chi phí.</p><div class="button-row end"><button class="button" value="cancel">Quay lại</button><button class="button primary" id="confirm-action" value="confirm">Xác nhận gọi provider</button></div></form></dialog>
+</body>
+</html>

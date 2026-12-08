@@ -166,12 +166,16 @@ class WorkbenchApp {
     const el = typeof target === 'string' ? $(target) : target;
     el.textContent = text; el.className = `notice${kind ? ` ${kind}` : ''}`;
   }
-  $('#health-check').addEventListener('click', async (event) => {
-    const button = event.currentTarget, original = button.textContent; button.disabled = true; button.textContent = 'Đang kiểm tra…';
-    try { await request('/health'); $('#process-status').textContent = 'API đang phản hồi'; $('#process-indicator').className = 'status-dot ok'; }
-    catch { $('#process-status').textContent = 'Không kết nối được API'; $('#process-indicator').className = 'status-dot bad'; }
-    finally { button.disabled = false; button.textContent = original; }
-  });
+  async function checkHealth(button) {
+    const label = button.querySelector('.health-check-label');
+    button.disabled = true; button.classList.remove('health-ok', 'health-bad'); label.textContent = 'Đang kiểm tra…';
+    try { await request('/health'); label.textContent = 'API sẵn sàng'; button.classList.add('health-ok'); }
+    catch { label.textContent = 'API lỗi'; button.classList.add('health-bad'); }
+    finally { button.disabled = false; }
+  }
+  const healthCheck = $('#health-check');
+  healthCheck.addEventListener('click', () => checkHealth(healthCheck));
+  checkHealth(healthCheck);
   $$('.tab').forEach((tab) => tab.addEventListener('click', () => {
     this.mode = tab.dataset.mode;
     $$('.tab').forEach((el) => { const selected = el === tab; el.classList.toggle('active', selected); el.setAttribute('aria-pressed', String(selected)); });

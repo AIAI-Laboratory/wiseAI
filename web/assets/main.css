@@ -66,20 +66,6 @@ a { color: var(--primary); }
 }
 .skip-link:focus { transform: translateY(0); }
 
-.topbar {
-  position: relative;
-  z-index: 10;
-  top: 0;
-  min-height: 3.5rem;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: nowrap;
-  gap: var(--space-2);
-  padding: var(--space-1) clamp(0.75rem, 2.5vw, 2rem);
-  background: var(--surface);
-  border-bottom: 1px solid var(--outline-soft);
-}
 .brand {
   display: inline-flex;
   align-items: center;
@@ -109,43 +95,6 @@ a { color: var(--primary); }
 }
 .muted, .hint, small, .page-heading > p:last-child,
 .local-history p { color: var(--text-muted); }
-.health {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: nowrap;
-  gap: var(--space-2);
-  color: var(--text-muted);
-  font-size: 0.75rem;
-}
-.health-status {
-  min-height: 2rem;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-2);
-  white-space: nowrap;
-  background: var(--surface-soft);
-  border: 1px solid var(--outline-soft);
-  border-radius: 999px;
-}
-.health-caption { display: none; font-size: 0.6875rem; font-weight: 600; }
-.health .button.small {
-  min-height: 2rem;
-  border-color: var(--outline-soft);
-  border-radius: 999px;
-}
-.health .button.small:hover { background: var(--surface-raised); border-color: var(--outline); }
-.status-dot {
-  flex: 0 0 auto;
-  width: 0.65rem;
-  height: 0.65rem;
-  border-radius: 50%;
-  border: 1px solid var(--outline);
-}
-.status-dot.ok { background: var(--success); border-color: var(--success); }
-.status-dot.bad { background: var(--error); border-color: var(--error); }
-
 .shell { min-height: calc(100vh - 3.5rem); }
 .sidebar {
   position: sticky;
@@ -161,16 +110,11 @@ a { color: var(--primary); }
   scrollbar-width: thin;
 }
 @supports (backdrop-filter: blur(1px)) {
-  .topbar {
-    background: color-mix(in srgb, var(--surface) 88%, transparent);
-    backdrop-filter: saturate(1.2) blur(14px);
-  }
   .sidebar {
     background: color-mix(in srgb, var(--surface-soft) 92%, transparent);
     backdrop-filter: saturate(1.1) blur(14px);
   }
 }
-.sidebar-heading { display: none; }
 .sidebar-toggle {
   display: inline-flex;
   align-items: center;
@@ -474,25 +418,7 @@ dialog p { margin: var(--space-3) 0; }
 }
 .end { justify-content: flex-end; }
 
-@media (max-width: 22rem) {
-  .topbar { padding-inline: var(--space-3); }
-  .health-status { padding: 0; background: transparent; border-color: transparent; }
-  .health-caption { display: inline; }
-  #process-status {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-  }
-}
-
 @media (min-width: 48rem) {
-  .topbar { position: sticky; }
   .shell { display: grid; grid-template-columns: 17rem minmax(0, 1fr); }
   .shell.is-sidebar-collapsed { grid-template-columns: 4.5rem minmax(0, 1fr); }
   .sidebar {
@@ -505,24 +431,9 @@ dialog p { margin: var(--space-3) 0; }
     border-right: 1px solid var(--outline-soft);
     border-bottom: 0;
   }
-  .sidebar-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 2.25rem;
-    margin: 0 0 var(--space-2);
-    padding: 0 var(--space-2);
-  }
-  .sidebar .eyebrow {
-    display: block;
-    margin: 0;
-    padding: 0;
-    font-size: 0.6875rem;
-  }
   .nav-items { flex-direction: column; gap: var(--space-1); }
   .nav-link { width: 100%; min-height: 2.5rem; padding: var(--space-2) var(--space-3); }
   .shell.is-sidebar-collapsed .sidebar { padding-inline: var(--space-2); }
-  .shell.is-sidebar-collapsed .sidebar-heading { justify-content: center; padding: 0; }
   .shell.is-sidebar-collapsed .sidebar .eyebrow,
   .shell.is-sidebar-collapsed .nav-link span { display: none; }
   .shell.is-sidebar-collapsed .nav-link { justify-content: center; padding-inline: var(--space-2); }
@@ -561,8 +472,6 @@ dialog p { margin: var(--space-3) 0; }
     --error-text: #ffd8d2;
     --shadow-soft: 0 8px 24px rgb(0 0 0 / 0.24);
   }
-  .status-dot.ok { background: var(--success); border-color: var(--success); }
-  .status-dot.bad { background: var(--error); border-color: var(--error); }
   .button.primary { color: var(--on-primary); }
   dialog::backdrop { background: rgb(0 0 0 / 0.65); }
 }

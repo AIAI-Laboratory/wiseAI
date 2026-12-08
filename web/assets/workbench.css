@@ -1,35 +1,58 @@
-/* Keep the dense workflow surfaces crisp; reserve translucency for the app chrome. */
-.topbar {
-  min-height: 4rem;
-  padding-inline: clamp(1rem, 2.5vw, 2.25rem);
-  border-color: color-mix(in srgb, var(--outline-soft) 72%, transparent);
+/* Keep the dense workflow surfaces crisp; reserve translucency for app chrome. */
+.shell { min-height: 100vh; }
+.sidebar {
+  min-width: 0;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 0.75rem;
+  overflow: visible;
+  padding: 0.75rem;
 }
-
-.brand-mark { width: 2.25rem; height: 2.25rem; }
-.health { gap: 0.4rem; }
-.health .button.small { padding-inline: 0.65rem; font-size: 0.75rem; white-space: nowrap; }
-
-@media (max-width: 47.99rem) {
-  .sidebar { align-items: stretch; overflow-x: visible; }
-  .nav-items { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .nav-link { min-width: 0; white-space: normal; }
-}
+.sidebar-top { display: flex; align-items: center; justify-content: space-between; min-height: 2.5rem; }
+.brand-mark { width: 1.75rem; height: 1.75rem; }
+.brand-name { font-size: 0.875rem; }
+.sidebar-top .brand-product { font-size: 0.5625rem; }
+.sidebar-toggle { display: none; }
+.nav-items { width: 100%; display: flex; flex-direction: column; gap: 0.5rem; }
+.nav-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem; }
+.nav-link { width: 100%; min-width: 0; white-space: normal; border-radius: 0.75rem; }
+.nav-divider { width: 100%; height: 1px; margin: 0.125rem 0; background: var(--outline-soft); border: 0; }
+.sidebar-footer { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--outline-soft); }
+.sidebar-footer .button { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; flex: 0 0 auto; width: 100%; white-space: nowrap; }
+.sidebar-footer .button.health-ok { color: var(--success-text); background: var(--success-bg); border-color: var(--success); }
+.sidebar-footer .button.health-bad { color: var(--error-text); background: var(--error-bg); border-color: var(--error); }
+.health-icon { width: 1rem; height: 1rem; flex: 0 0 auto; }
 
 @media (min-width: 48rem) {
-  .shell { grid-template-columns: max-content minmax(0, 1fr); }
+  .shell { grid-template-columns: minmax(15rem, max-content) minmax(0, 1fr); }
   .shell.is-sidebar-collapsed { grid-template-columns: 4.75rem minmax(0, 1fr); }
-  .nav-link { white-space: nowrap; }
   .sidebar {
-    top: 4.75rem;
-    height: calc(100vh - 5.5rem);
+    top: 0.75rem;
+    height: calc(100vh - 1.5rem);
     margin: 0.75rem;
-    padding: 1.25rem 0.75rem;
+    padding: 1.25rem 1rem;
     background: color-mix(in srgb, var(--surface) 82%, var(--surface-soft));
     border: 1px solid var(--outline-soft);
     border-radius: 1.125rem;
   }
+  .sidebar-toggle { display: inline-flex; }
+  .nav-group { display: flex; flex-direction: column; gap: 0.25rem; }
+  .nav-link { min-height: 2.75rem; white-space: nowrap; }
+  .sidebar-footer { display: flex; flex-direction: column; align-items: stretch; gap: 0.5rem; margin-top: auto; }
+  .sidebar-footer .button { width: 100%; }
   .shell.is-sidebar-collapsed .sidebar { padding-inline: 0.5rem; }
+  .shell.is-sidebar-collapsed .brand-copy,
+  .shell.is-sidebar-collapsed .nav-link span { display: none; }
+  .shell.is-sidebar-collapsed .health-check-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .shell.is-sidebar-collapsed .sidebar-top { flex-direction: column; justify-content: center; gap: 0.5rem; }
+  .shell.is-sidebar-collapsed .sidebar-footer .button { width: 100%; padding-inline: 0; }
   main { padding-top: clamp(2rem, 4vw, 3.5rem); }
+}
+
+@media (max-width: 47.99rem) {
+  .sidebar { position: relative; }
+  .sidebar-top { padding-inline: 0.25rem; }
+  .sidebar-footer { justify-content: flex-start; }
 }
 
 .nav-link { border-radius: 0.75rem; }

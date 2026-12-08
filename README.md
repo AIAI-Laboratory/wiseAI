@@ -5,7 +5,7 @@
 [![GitHub issues](https://img.shields.io/github/issues/AIAI-Laboratory/wiseAI?style=flat)](https://github.com/AIAI-Laboratory/wiseAI/issues)
 [![License: PolyForm Strict 1.0.0](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-lightgrey)](LICENSE)
 
-WiseAI provides local Python clients and a FastAPI API for text Q&A, web search, research synthesis, image generation, and a synchronous three-phase content workflow. The current HTTP contract is in [docs/05-api.md](docs/05-api.md); POC behavior and limitations are documented in [docs/06-content-workflow-spec.md](docs/06-content-workflow-spec.md).
+WiseAI provides local Python clients and a FastAPI API for text Q&A, web search, research synthesis, image generation, and a synchronous three-phase content workflow. The same local server serves a browser Workbench for testing those routes; it is not a product-facing Studio. The current HTTP contract is in [docs/05-api.md](docs/05-api.md); POC behavior and limitations are documented in [docs/06-content-workflow-spec.md](docs/06-content-workflow-spec.md).
 
 ## Requirements
 
@@ -45,6 +45,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks, and pull request guida
 - [`AGENTS.md`](AGENTS.md): instructions for AI coding agents.
 - [`RULE.md`](RULE.md): project rules.
 - [`docs/00-overview.md`](docs/00-overview.md): product overview and links to the design documents.
+- [`docs/07-repository-layout.md`](docs/07-repository-layout.md): source, documentation, UX/UI kit, and local artifact directories.
 
 ## LLM, search, and image SDK
 
@@ -64,7 +65,7 @@ make env
 make start
 ```
 
-Open <http://127.0.0.1:8000/docs> to try requests interactively. Use `make status` to check the server, `make logs` to follow its log, `make restart` to restart it, and `make stop` to stop it. `Ctrl+C` exits the log viewer without stopping the API. Logs are stored under the ignored `.wiseai/` directory. The API also serves `/openapi.json` and `/redoc`. Request logs include route, status, duration, and request ID; provider failures include the operation and error type. Prompts, request bodies, and provider error messages are not logged. Match the response's `X-Request-ID` header to its log entry.
+Open <http://127.0.0.1:8000/> for the browser Workbench or <http://127.0.0.1:8000/docs> to try requests through Swagger UI. The Workbench calls same-origin API routes and asks for confirmation before provider calls; confirmation does not estimate or cap cost. Its run-history view stores run IDs in browser storage because the API has no run-list endpoint. Use `make status` to check the server, `make logs` to follow its log, `make restart` to restart it, and `make stop` to stop it. `Ctrl+C` exits the log viewer without stopping the API. Logs are stored under the ignored `.wiseai/` directory. The API also serves `/openapi.json` and `/redoc`. Request logs include route, status, duration, and request ID; provider failures include the operation and error type. Prompts, request bodies, and provider error messages are not logged. Match the response's `X-Request-ID` header to its log entry.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -115,7 +116,7 @@ Search excerpts are treated as untrusted reference data during synthesis. The im
 
 ```sh
 uv run pytest
-uv run ruff check .
+uv run ruff check src/wiseai tests
 uv build
 ```
 

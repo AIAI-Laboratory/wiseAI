@@ -18,7 +18,7 @@ The synchronous POC connects a brief and search excerpts to a reviewable plan an
 
 ## Outside the current implementation
 
-- A web UI or Studio.
+- A product-facing web UI or Studio. A local API testing Workbench is served at `/`; it is an operator tool, not part of the product experience.
 - Authenticated approvals, run ownership, retry/resume, and database-backed history.
 - Authentication, authorization, or rate limiting.
 - Public deployment configuration.

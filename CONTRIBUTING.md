@@ -16,11 +16,11 @@ Provider credentials are not needed for the automated test suite. Do not commit 
 
 ## Before opening a pull request
 
-Run the checks used by the project:
+Run the checks used by the project. Ruff targets WiseAI runtime code and tests; the repository also contains separate UX/UI kit scripts.
 
 ```sh
 uv run pytest
-uv run ruff check .
+uv run ruff check src/wiseai tests
 uv build
 ```
 

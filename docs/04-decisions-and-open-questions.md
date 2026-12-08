@@ -30,6 +30,10 @@ The content workflow stores brief, sources, manifests, validated uploads, creati
 
 HTTP logs include request ID, method, route template, status, and duration. Provider failures include the operation and exception type. Prompts, request bodies, and provider error messages are not logged.
 
+### D-008: Local API testing Workbench
+
+FastAPI serves a vanilla browser UI from `/` for local API testing. It is not a product-facing Studio, has no authentication, and must remain on loopback with the API. Recent run IDs are stored in browser storage because the server has no run-list endpoint. Provider confirmation in the UI is not a cost estimate or spending limit.
+
 ## Open questions for the POC
 
 1. Which platform and language allowlists should replace caller-supplied strings?

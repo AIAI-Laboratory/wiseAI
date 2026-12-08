@@ -25,6 +25,18 @@ The API is for local testing. It has no authentication or rate limiting. Keep it
 
 `/health` checks only the API process. It does not contact provider APIs. `LiteLLM` is a Swagger grouping for model-backed routes; Search and Research use Tavily and a search-plus-text combination, respectively.
 
+## Browser Workbench routes
+
+FastAPI also serves these same-origin routes. They are excluded from the OpenAPI schema because they serve the browser UI and its static files.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /` | Serve `web/index.html`, the local API testing Workbench. |
+| `GET /assets/{path}` | Serve CSS, JavaScript, and other files from `web/assets/`. |
+| `GET /brand/{path}` | Serve brand files from `assets/brand/`. |
+
+The Workbench has QA, search, research, image, content-run, and run-lookup views. It calls the same-origin `/api/v1` routes. Provider-call confirmation does not estimate or cap spending. The run-lookup view reads IDs saved in browser storage; the API has no endpoint that lists runs.
+
 ## Request and response contracts
 
 Most request bodies are JSON. The content-run creation endpoint uses multipart form data. Fields not listed for an operation are rejected. String inputs are trimmed before validation.

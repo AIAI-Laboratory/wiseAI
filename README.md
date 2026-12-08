@@ -1,5 +1,10 @@
 # WiseAI
 
+[![GitHub stars](https://img.shields.io/github/stars/AIAI-Laboratory/wiseAI?style=flat)](https://github.com/AIAI-Laboratory/wiseAI/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/AIAI-Laboratory/wiseAI?style=flat)](https://github.com/AIAI-Laboratory/wiseAI/forks)
+[![GitHub issues](https://img.shields.io/github/issues/AIAI-Laboratory/wiseAI?style=flat)](https://github.com/AIAI-Laboratory/wiseAI/issues)
+[![License: PolyForm Strict 1.0.0](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-lightgrey)](LICENSE)
+
 WiseAI provides local Python clients and a FastAPI API for text Q&A, web search, research synthesis, image generation, and a synchronous three-phase content workflow. The current HTTP contract is in [docs/05-api.md](docs/05-api.md); POC behavior and limitations are documented in [docs/06-content-workflow-spec.md](docs/06-content-workflow-spec.md).
 
 ## Requirements
@@ -20,12 +25,20 @@ make setup
 
 Add runtime dependencies with `uv add <package>` and development dependencies with `uv add --dev <package>`. Commit both `pyproject.toml` and `uv.lock` so environments resolve from the same dependency lock.
 
+## License
+
+WiseAI is licensed under [PolyForm Strict 1.0.0](LICENSE), a source-available license that is not OSI-approved open source. It permits noncommercial purposes, including personal use and specified noncommercial organizations, but does not grant rights to distribute, modify, or create derivative works. Copyright (c) 2026 Ha Trong Nguyen.
+
 ## Brand assets
 
 [`assets/brand/`](assets/brand/) contains the reusable WiseAI brand files:
 
 - `wiseai-mark.svg`: standalone N mark.
 - `favicon.svg` and `favicon.ico`: browser icons.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks, and pull request guidance. Report bugs or request changes through [GitHub Issues](https://github.com/AIAI-Laboratory/wiseAI/issues).
 
 ## Project guidance
 

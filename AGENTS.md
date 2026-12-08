@@ -11,6 +11,10 @@ Before making changes:
 5. Use `uv` for Python environment and dependency management. Keep `pyproject.toml` and `uv.lock` in sync.
 6. Run checks that exist in the current project. Report only checks you actually ran and their observed results.
 
+## Browser verification lifecycle
+
+When using a browser for verification, close the agent-opened browser session after the checks finish, whether they pass or fail. Do not leave browser tabs open when completing a task unless the user explicitly asks to keep them open for inspection.
+
 ## Social content and image work
 
 For social posts, campaign visuals, image prompts, or carousel concepts, read `.agents/skills/wiseai-social-creative/SKILL.md` and any supplied brand guide before planning. Treat that skill as the authoritative project-specific guidance for this work.

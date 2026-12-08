@@ -3,8 +3,8 @@ from unittest.mock import Mock
 
 import pytest
 
-import wiseai.search as search_module
-from wiseai.search import WebSearchClient
+import wiseai.providers.search as search_module
+from wiseai.providers.search import WebSearchClient
 from wiseai.settings import Settings
 
 

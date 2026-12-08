@@ -2,9 +2,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from wiseai.llm import LLMClient
-from wiseai.research import ResearchService
-from wiseai.search import SearchResult, WebSearchClient
+from wiseai.features.research.service import ResearchService
+from wiseai.providers.llm import LLMClient
+from wiseai.providers.search import SearchResult, WebSearchClient
 from wiseai.settings import Settings
 
 

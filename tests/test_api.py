@@ -151,13 +151,13 @@ def test_swagger_and_openapi_document_all_routes(
     }
     expected_operations = {
         ("/health", "get"): ("Trạng thái API", "Kiểm tra API đang hoạt động"),
-        ("/api/v1/qa", "post"): ("Mô hình AI", "Đặt câu hỏi cho mô hình văn bản"),
+        ("/api/v1/qa", "post"): ("Hỏi đáp", "Đặt câu hỏi cho mô hình văn bản"),
         ("/api/v1/search", "post"): ("Tìm kiếm web", "Tìm thông tin trên web"),
         ("/api/v1/research", "post"): (
             "Nghiên cứu",
             "Tìm nguồn và tổng hợp câu trả lời",
         ),
-        ("/api/v1/images", "post"): ("Mô hình AI", "Tạo một hình ảnh"),
+        ("/api/v1/images", "post"): ("Tạo ảnh", "Tạo một hình ảnh"),
         ("/api/v1/content-runs", "post"): (
             "Quy trình nội dung",
             "Giai đoạn 1: Nhập thông tin nội dung",

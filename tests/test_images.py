@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-import wiseai.images as images_module
-from wiseai.images import ImageGenerator
+import wiseai.providers.images as images_module
+from wiseai.providers.images import ImageGenerator
 from wiseai.settings import Settings
 
 

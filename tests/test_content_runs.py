@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 from pydantic import ValidationError
 
-from wiseai.content_runs import ContentBrief, ContentRunStore
+from wiseai.features.content_runs.store import ContentBrief, ContentRunStore
 
 
 def make_brief(**overrides: object) -> ContentBrief:
@@ -69,7 +69,7 @@ def test_upload_uses_detected_format_and_generated_path(tmp_path) -> None:
 def test_upload_rejects_invalid_content_and_oversized_dimensions(
     tmp_path, monkeypatch
 ) -> None:
-    import wiseai.content_runs as content_runs
+    import wiseai.features.content_runs.store as content_runs
 
     monkeypatch.setattr(content_runs, "MAX_IMAGE_PIXELS", 3)
     store = ContentRunStore(tmp_path / "runs")

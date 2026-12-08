@@ -13,17 +13,17 @@ The API is for local testing. It has no authentication or rate limiting. Keep it
 | Method and path | Swagger tag | Purpose |
 | --- | --- | --- |
 | `GET /health` | `Trạng thái API` | Check that the API process responds. |
-| `POST /api/v1/qa` | `Mô hình AI` | Send a question to the text model. |
+| `POST /api/v1/qa` | `Hỏi đáp` | Send a question to the text model. |
 | `POST /api/v1/search` | `Tìm kiếm web` | Return web search results. |
 | `POST /api/v1/research` | `Nghiên cứu` | Search the web, then return a synthesized answer and sources. |
-| `POST /api/v1/images` | `Mô hình AI` | Generate one image. |
+| `POST /api/v1/images` | `Tạo ảnh` | Generate one image. |
 | `POST /api/v1/content-runs` | `Quy trình nội dung` | Create and persist a Phase 1 intake run. |
 | `GET /api/v1/content-runs/{run_id}` | `Quy trình nội dung` | Retrieve a saved workflow run. |
 | `POST /api/v1/content-runs/{run_id}/phase-2` | `Quy trình nội dung` | Create a creative plan after explicit approval and text-model authorization. |
 | `POST /api/v1/content-runs/{run_id}/phase-3` | `Quy trình nội dung` | Generate approved copy and selected platform images after explicit authorization. |
 | `GET /api/v1/content-runs/{run_id}/assets/{asset_id}` | `Quy trình nội dung` | Download a validated uploaded or generated image. |
 
-`/health` checks only the API process. It does not contact provider APIs. `LiteLLM` is a Swagger grouping for model-backed routes; Search and Research use Tavily and a search-plus-text combination, respectively.
+`/health` checks only the API process. It does not contact provider APIs. Search uses Tavily; Research combines Tavily search with text-model synthesis.
 
 ## Browser Workbench routes
 

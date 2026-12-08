@@ -6,7 +6,7 @@ WiseAI application code and the UX/UI agent kit share the repository root. The P
 
 | Path | Purpose |
 | --- | --- |
-| `src/wiseai/` | Python package: FastAPI routes, provider clients, settings, and content-run workflow. |
+| `src/wiseai/` | Python package: FastAPI composition, feature routers, provider clients, settings, and content-run workflow. |
 | `tests/` | Pytest tests for the API and Python package. Provider calls are mocked. |
 | `web/` | Vanilla HTML, CSS, and JavaScript for the local testing Workbench served by FastAPI. |
 | `assets/brand/` | WiseAI marks and browser icons served under `/brand/`. |
@@ -16,7 +16,7 @@ WiseAI application code and the UX/UI agent kit share the repository root. The P
 | `pyproject.toml`, `uv.lock` | Python project metadata, dependencies, and locked versions. |
 | `Makefile` | Short commands for environment setup and local API lifecycle. |
 
-The API serves the Workbench at `/`, its frontend files under `/assets/`, and Swagger, ReDoc, and OpenAPI at `/docs`, `/redoc`, and `/openapi.json`. The Workbench and API routes use the same local FastAPI server. See the [API reference](05-api.md) and [system architecture](02-system-architecture.md).
+Feature routers, schemas, and feature-owned services live under `src/wiseai/features/`; external model/search adapters live under `src/wiseai/providers/`. `api.py` composes the app, middleware, health route, and static-file mounts. Top-level compatibility modules re-export the relocated code. The API serves the Workbench at `/`, its frontend files under `/assets/`, and Swagger, ReDoc, and OpenAPI at `/docs`, `/redoc`, and `/openapi.json`. The Workbench and API routes use the same local FastAPI server. See the [API reference](05-api.md) and [system architecture](02-system-architecture.md).
 
 ## UX/UI agent kit
 

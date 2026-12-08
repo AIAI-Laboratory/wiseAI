@@ -21,18 +21,16 @@ flowchart LR
     Research --> LLM
 ```
 
-`create_app()` builds provider clients from `Settings` and registers health, Q&A, search, research, image, and content-workflow routes. It also serves the Workbench and static files from the repository. Content runs and artifacts are persisted under `.wiseai/runs/`; there is no database.
+`create_app()` builds provider clients and the run store from `Settings`, injects them into the feature router factories, and registers the health route. It also installs middleware and serves the Workbench and static files from the repository. Content runs and artifacts are persisted under `.wiseai/runs/`; there is no database.
 
 ## Modules
 
-- `src/wiseai/api.py` defines the FastAPI app, request and response models, validation, provider error mapping, request IDs, and HTTP request logging.
+- `src/wiseai/api.py` composes the FastAPI app, middleware, health route, feature routers, and static-file mounts.
 - `src/wiseai/settings.py` reads provider URLs, models, API keys, image size, and timeouts from environment variables.
-- `src/wiseai/llm.py` calls `litellm.acompletion` for non-streaming text responses.
-- `src/wiseai/search.py` calls Tavily with basic search depth and filters malformed or non-HTTP(S) source URLs.
-- `src/wiseai/research.py` calls search once, then asks the text model to answer from the returned excerpts. If no sources are found, it returns a fixed no-sources answer without calling the model.
-- `src/wiseai/images.py` calls `litellm.aimage_generation` for one image and returns the provider URL, base64 data, and revised prompt when available.
-- `src/wiseai/content_runs.py` validates run briefs, persists run manifests and artifacts, validates uploaded/generated images, enforces retention, and serves only tracked assets through the API.
-- `src/wiseai/content_workflow.py` defines bounded plan/copy schemas, prompts, and provider-response parsing. The API gates phase transitions and provider calls.
+- `src/wiseai/providers/llm.py` calls `litellm.acompletion` for non-streaming text responses; `providers/search.py` calls Tavily and filters malformed or non-HTTP(S) source URLs; `providers/images.py` calls `litellm.aimage_generation`.
+- `src/wiseai/features/qa/`, `search/`, `research/`, and `images/` contain per-feature schemas and injected APIRouter factories. `features/research/service.py` combines search results with text-model synthesis.
+- `src/wiseai/features/content_runs/` contains the content-run router, API schemas, filesystem store, and bounded plan/copy prompts and parsers. The router gates phase transitions and provider calls.
+- The old top-level `llm.py`, `search.py`, `images.py`, `research.py`, `content_runs.py`, and `content_workflow.py` modules re-export their new locations for existing imports.
 - `web/index.html` and `web/assets/` contain the vanilla HTML, CSS, and JavaScript for the local testing Workbench. The UI calls the same-origin `/api/v1` routes and does not add a separate frontend server.
 
 LiteLLM is used as a Python library. The project does not run LiteLLM Proxy. Text and image requests use their configured model and URL; image credentials fall back to `LLM_API_KEY` when `IMAGE_API_KEY` is empty. Search uses the separate `SEARCH_API_KEY`.

@@ -36,6 +36,9 @@ node_modules/
 web/node_modules/
 web/dist/
 .npm/
+
+# Browser-tool snapshots and screenshots
+/.playwright-mcp/
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*

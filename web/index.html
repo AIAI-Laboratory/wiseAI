@@ -3,7 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#FAF9FF">
+  <meta id="theme-color" name="theme-color" content="#f4f5f7">
+  <script>
+    (() => {
+      let preference = 'auto';
+      try {
+        const saved = localStorage.getItem('wiseai-theme');
+        if (['auto', 'light', 'dark'].includes(saved)) preference = saved;
+      } catch {
+        preference = 'auto';
+      }
+      const followsDark = preference === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.dataset.themePreference = preference;
+      document.documentElement.dataset.theme = preference === 'dark' || followsDark ? 'dark' : 'light';
+    })();
+  </script>
   <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg">
   <link rel="icon" type="image/x-icon" href="/brand/favicon.ico" sizes="any">
   <title>WiseAI Studio</title>
@@ -36,6 +50,33 @@
         </div>
       </nav>
       <div class="sidebar-footer">
+        <fieldset class="theme-picker">
+          <legend class="visually-hidden">Giao diện</legend>
+          <div class="theme-options">
+            <label class="theme-option" title="Theo thiết lập thiết bị">
+              <input type="radio" name="theme" value="auto" aria-label="Tự động theo thiết bị">
+              <span class="theme-option-content">
+                <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg>
+                <span class="theme-option-label visually-hidden">Thiết bị</span>
+              </span>
+            </label>
+            <label class="theme-option" title="Giao diện sáng">
+              <input type="radio" name="theme" value="light" aria-label="Giao diện sáng">
+              <span class="theme-option-content">
+                <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path></svg>
+                <span class="theme-option-label visually-hidden">Sáng</span>
+              </span>
+            </label>
+            <label class="theme-option" title="Giao diện tối">
+              <input type="radio" name="theme" value="dark" aria-label="Giao diện tối">
+              <span class="theme-option-content">
+                <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z"></path></svg>
+                <span class="theme-option-label visually-hidden">Tối</span>
+              </span>
+            </label>
+          </div>
+          <span id="theme-status" class="visually-hidden" aria-live="polite"></span>
+        </fieldset>
         <button id="health-check" class="button small" type="button" aria-label="Kiểm tra lại API" title="Kiểm tra lại API">
           <svg class="health-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2 12h4l3-8 5 16 3-8h5"></path></svg>
           <span class="health-check-label" aria-live="polite">Đang kiểm tra…</span>

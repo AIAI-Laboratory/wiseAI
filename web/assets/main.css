@@ -446,35 +446,33 @@ dialog p { margin: var(--space-3) 0; }
   .meta-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --primary: #aec6ff;
-    --primary-hover: #d1ddff;
-    --on-primary: #002e6b;
-    --background: #10131b;
-    --surface: #191b23;
-    --surface-soft: #1d1f27;
-    --surface-raised: #272a32;
-    --surface-variant: #424754;
-    --text: #e0e2ed;
-    --text-muted: #c2c6d7;
-    --outline: #8c90a0;
-    --outline-soft: #424754;
-    --success: #83d69b;
-    --success-bg: #123521;
-    --success-text: #c7f3d2;
-    --warning: #ffd08a;
-    --warning-bg: #3b2a12;
-    --warning-text: #ffe0b0;
-    --error: #ffb4ab;
-    --error-bg: #3a1718;
-    --error-text: #ffd8d2;
-    --shadow-soft: 0 8px 24px rgb(0 0 0 / 0.24);
-  }
-  .button.primary { color: var(--on-primary); }
-  dialog::backdrop { background: rgb(0 0 0 / 0.65); }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --primary: #aec6ff;
+  --primary-hover: #d1ddff;
+  --on-primary: #002e6b;
+  --background: #10131b;
+  --surface: #191b23;
+  --surface-soft: #1d1f27;
+  --surface-raised: #272a32;
+  --surface-variant: #424754;
+  --text: #e0e2ed;
+  --text-muted: #c2c6d7;
+  --outline: #8c90a0;
+  --outline-soft: #424754;
+  --success: #83d69b;
+  --success-bg: #123521;
+  --success-text: #c7f3d2;
+  --warning: #ffd08a;
+  --warning-bg: #3b2a12;
+  --warning-text: #ffe0b0;
+  --error: #ffb4ab;
+  --error-bg: #3a1718;
+  --error-text: #ffd8d2;
+  --shadow-soft: 0 8px 24px rgb(0 0 0 / 0.24);
 }
+:root[data-theme="dark"] .button.primary { color: var(--on-primary); }
+:root[data-theme="dark"] dialog::backdrop { background: rgb(0 0 0 / 0.65); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

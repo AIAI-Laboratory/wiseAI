@@ -162,6 +162,38 @@ class WorkbenchApp {
     sidebarToggle.setAttribute('aria-label', label);
     sidebarToggle.title = label;
   });
+  const root = document.documentElement;
+  const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+  const themeInputs = $$('input[name="theme"]');
+  const themeStatus = $('#theme-status');
+  let themePreference = root.dataset.themePreference || 'auto';
+  function applyTheme(preference) {
+    if (!['auto', 'light', 'dark'].includes(preference)) return;
+    themePreference = preference;
+    root.dataset.themePreference = preference;
+    let theme = preference;
+    if (preference === 'auto') theme = systemTheme.matches ? 'dark' : 'light';
+    root.dataset.theme = theme;
+    $('#theme-color').content = getComputedStyle(root).getPropertyValue('--background').trim();
+    themeInputs.forEach((input) => { input.checked = input.value === preference; });
+  }
+  function saveThemePreference(preference) {
+    try {
+      localStorage.setItem('wiseai-theme', preference);
+      themeStatus.textContent = '';
+    } catch {
+      themeStatus.textContent = 'Không lưu được lựa chọn. Chế độ này chỉ có hiệu lực trong trang hiện tại.';
+    }
+  }
+  themeInputs.forEach((input) => input.addEventListener('change', () => {
+    if (!input.checked) return;
+    applyTheme(input.value);
+    saveThemePreference(input.value);
+  }));
+  systemTheme.addEventListener('change', () => {
+    if (themePreference === 'auto') applyTheme('auto');
+  });
+  applyTheme(themePreference);
   function setStatus(target, text, kind = '') {
     const el = typeof target === 'string' ? $(target) : target;
     el.textContent = text; el.className = `notice${kind ? ` ${kind}` : ''}`;

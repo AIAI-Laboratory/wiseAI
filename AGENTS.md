@@ -11,4 +11,8 @@ Before making changes:
 5. Use `uv` for Python environment and dependency management. Keep `pyproject.toml` and `uv.lock` in sync.
 6. Run checks that exist in the current project. Report only checks you actually ran and their observed results.
 
+## Social content and image work
+
+For social posts, campaign visuals, image prompts, or carousel concepts, read `.agents/skills/wiseai-social-creative/SKILL.md` and any supplied brand guide before planning. Treat that skill as the authoritative project-specific guidance for this work.
+
 Do not commit, push, reset, or discard changes unless explicitly asked. Keep credentials, private data, local databases, and generated artifacts out of version control.

@@ -1,3 +1,62 @@
+/* Keep the dense workflow surfaces crisp; reserve translucency for the app chrome. */
+.topbar {
+  min-height: 4rem;
+  padding-inline: clamp(1rem, 2.5vw, 2.25rem);
+  border-color: color-mix(in srgb, var(--outline-soft) 72%, transparent);
+}
+
+.brand-mark { width: 2.25rem; height: 2.25rem; }
+.health { gap: 0.4rem; }
+.health .button.small { padding-inline: 0.65rem; font-size: 0.75rem; white-space: nowrap; }
+
+@media (max-width: 47.99rem) {
+  .sidebar { align-items: stretch; overflow-x: visible; }
+  .nav-items { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nav-link { min-width: 0; white-space: normal; }
+}
+
+@media (min-width: 48rem) {
+  .shell { grid-template-columns: max-content minmax(0, 1fr); }
+  .shell.is-sidebar-collapsed { grid-template-columns: 4.75rem minmax(0, 1fr); }
+  .nav-link { white-space: nowrap; }
+  .sidebar {
+    top: 4.75rem;
+    height: calc(100vh - 5.5rem);
+    margin: 0.75rem;
+    padding: 1.25rem 0.75rem;
+    background: color-mix(in srgb, var(--surface) 82%, var(--surface-soft));
+    border: 1px solid var(--outline-soft);
+    border-radius: 1.125rem;
+  }
+  .shell.is-sidebar-collapsed .sidebar { padding-inline: 0.5rem; }
+  main { padding-top: clamp(2rem, 4vw, 3.5rem); }
+}
+
+.nav-link { border-radius: 0.75rem; }
+.nav-link.active { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12); }
+
+.tabs {
+  width: fit-content;
+  max-width: 100%;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--outline-soft);
+  border-radius: 0.875rem;
+}
+.tab { min-height: 2.5rem; padding-inline: 1rem; border-radius: 0.65rem; }
+.tab.active { background: var(--surface); border-color: transparent; box-shadow: 0 1px 3px rgb(29 29 31 / 0.12); }
+
+.panel, .result-card { border-radius: 1.125rem; }
+.panel:hover, .result-card:hover { transform: none; box-shadow: none; }
+input, textarea { border-radius: 0.75rem; }
+.button { border-radius: 0.75rem; }
+.button:active { transform: scale(0.985); }
+.button:disabled { opacity: 0.68; }
+
+.empty-state { border-radius: 1.125rem; }
+.source-item, .plan-item, .asset-item, .copy-item { border-radius: 0.875rem; }
+
 @media (min-width: 75rem) {
   .view[data-view="qa"], .view[data-view="images"] {
     display: grid;
@@ -14,4 +73,16 @@
   .view[data-view="qa"] > .result-area { grid-row: 3; }
   .view[data-view="images"] > .result-area { grid-row: 2; }
   .view[data-view="qa"] > form, .view[data-view="images"] > form { grid-column: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nav-link, .tab, .button, input, textarea {
+    transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out, transform 140ms ease-out;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .tabs { background: var(--surface-soft); }
+  .tab.active { background: var(--surface-raised); box-shadow: none; }
+  .sidebar { background: color-mix(in srgb, var(--surface) 88%, transparent); }
 }

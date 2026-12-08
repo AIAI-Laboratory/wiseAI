@@ -5,6 +5,8 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.2",
     "litellm>=1.112.2",
+    "pillow>=13.0.0",
+    "python-multipart>=0.0.34",
     "tavily-python>=0.8.5",
     "uvicorn>=0.56.0",
 ]

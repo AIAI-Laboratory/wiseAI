@@ -46,7 +46,7 @@ def test_run_is_created_before_processing_and_expires_after_30_days(
 
     assert (phase_dir / "normalized-brief.json").is_file()
     assert json.loads((phase_dir / "run-manifest.json").read_text())["status"] == (
-        "phase_1_running"
+        "intake_running"
     )
     expires_at = datetime.fromisoformat(manifest["expires_at"])
     created_at = datetime.fromisoformat(manifest["created_at"])

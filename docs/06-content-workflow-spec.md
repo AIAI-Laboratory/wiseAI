@@ -1,20 +1,20 @@
 # Content workflow specification
 
-Status: POC scope approved; Phases 1–3 are implemented for local testing
+Status: Content workflow is not exposed through the API
 
-Scope: Local WiseAI workflow for research-backed social posts and images
+Scope: Separate local workflow prototype for research-backed social posts and images
 
-Implementation status: Synchronous intake, creative planning, gated copy/image generation, persistence, retrieval, and image downloads are implemented. Publishing, authenticated approvals, retries, and independent content verification are not.
+Implementation status: Workflow code remains in the repository but is not registered as an API route. The API exposes Q&A, Search, Research, and Image as separate tools.
 
 ## 1. Purpose
 
-Define the local POC workflow from a user brief to a saved content package. This document records implemented contracts and their limits; it is not a claim that generated facts or creative output are independently verified.
+Define a possible local workflow from a user brief to a saved content package. This is a design specification, not an available API contract; generated facts and creative output are not independently verified.
 
 The workflow must preserve the user's brief, distinguish sourced facts from generated copy, keep image provenance, and make provider-backed actions visible. It must not publish to social platforms.
 
 ## 2. Current implementation baseline
 
-The API provides separate Q&A, web search, research synthesis, image generation, and a three-phase content-run workflow. Phase 1 validates a brief, records Tavily excerpts, and accepts validated user uploads. Phase 2 calls the configured text model only after explicit caller intent. Phase 3 requires explicit plan approval and provider-call intent, generates copy and selected images, and saves results locally. The booleans record intent only; the API has no authenticated identity or approval audit.
+The API provides separate Q&A, web search, research synthesis, and image generation tools. Content-workflow code remains separate and is not mounted as an API route.
 
 `POST /api/v1/images` accepts a prompt and returns a provider URL and/or base64 data. It does not accept reference images or edit photographs. The content workflow uses image prompts only; it does not send uploaded images to the image provider. `POST /api/v1/search` returns excerpts, not fetched pages. No endpoint publishes or schedules social content.
 
@@ -24,9 +24,9 @@ Keep the local API bound to loopback. It has no authentication or rate limiting.
 
 ### Goals
 
-- Turn a brief into a validated, reviewable content run.
-- Gather source-backed product facts and permitted assets.
-- Prepare a platform-specific creative plan before image generation.
+- Turn a brief into a validated, saved content package through one autonomous request.
+- Preserve supplied facts and assets; search results remain unverified reference excerpts.
+- Prepare a platform-specific creative plan before image generation without requiring intermediate user approval.
 - Produce post copy and requested images, then save a traceable result package.
 - Preserve completed outputs when a later generation step fails; automatic retry is not implemented.
 
@@ -35,7 +35,7 @@ Keep the local API bound to loopback. It has no authentication or rate limiting.
 - Publishing, scheduling, or account access on social platforms.
 - Autonomous claims of medical benefit or legal compliance.
 - Reusing web images without a recorded basis for reuse.
-- Editing a real product or user photograph unless the selected provider explicitly supports reference-image editing and the user has authorized it.
+- Editing a real product or user photograph; the current image endpoint accepts prompts only and does not receive uploaded reference images.
 - Public deployment of the current unauthenticated local API.
 
 ## 4. Proposed domain model
@@ -68,9 +68,9 @@ The example is illustrative, not an approved claim about the named product. Vali
 
 ### 4.2 Content run
 
-A run is the durable unit for the complete workflow. It has a server-generated ID, current phase, status, timestamps, the validated brief, phase outputs, errors, caller-intent records, and artifact references. State updates and caller intent are persisted together. Do not claim an authenticated identity while the API has no authentication.
+A run is the durable unit for the complete workflow. It has a server-generated ID, status, timestamps, the validated brief, saved outputs, errors, and artifact references. Internal checkpoints support persistence and partial-failure recovery; callers receive one run result, not phase state or approval records.
 
-Implemented top-level states: `phase_1_running`, `phase_2_running`, `phase_3_running`, `needs_review`, `partially_completed`, `completed`, and `failed`. The manifest also records status per phase. Approval booleans are caller intent only; there is no authenticated reviewer, cancellation, retry, or resume operation.
+Implemented run states: `intake_running`, `intake_completed`, `planning_running`, `plan_ready`, `generation_running`, `partially_completed`, `completed`, and `failed`. Intermediate states are stored internally and are not part of the public response. There is no cancellation, retry, or resume operation.
 
 ### 4.3 Source and asset records
 
@@ -80,15 +80,15 @@ Do not use a client-supplied filename or URL as a filesystem path. Keep original
 
 ## 5. Workflow overview
 
-| Phase | Purpose | Required output | Gate to next phase |
+| Internal step | Purpose | Required output | End-to-end behavior |
 | --- | --- | --- | --- |
-| 1. Intake and resource collection | Validate the brief, collect search excerpts, and validate uploads. | Normalized brief, empty facts list, source records, asset manifest. | Caller must explicitly approve Phase 1 before Phase 2. |
-| 2. Creative preparation | Use the text model to create a per-platform plan and image prompts. | Creative plan with outlines, prompts, and unresolved risks. | Caller must explicitly approve the saved plan and authorize provider calls. |
-| 3. Generation and delivery | Generate copy and selected images, then save outputs. | Per-platform copy and selected image files or provider references. | `completed` means generation finished; human factual and visual review is still required. |
+| Intake and resource collection | Validate the brief, conditionally collect one search result set, and validate uploads. | Normalized brief, empty facts list, source records, asset manifest. | Search runs only when requested or when no product key points are supplied. |
+| Creative preparation | Use the text model to create a per-platform plan and image prompts. | Creative plan with outlines, prompts, and unresolved risks. | Runs automatically after intake. |
+| Generation and delivery | Generate copy and up to three images, then save outputs. | Per-platform copy and image files or provider references. | Runs automatically; `completed` means generation finished, not independently verified. |
 
-The phases are workflow states, not OpenAPI tags. Group tags by API capability. A likely tag set is `Content workflow`, `Research`, `Resources`, `Content`, and `Images`, with the existing `health` tag retained. Add a capability tag only when an operation is exposed independently; do not create one tag for each phase by default.
+No content-workflow routes are currently exposed. Search, Research, and image generation remain independently callable.
 
-## 6. Phase 1: intake, research, and resources
+## 6. Intake, research, and resources
 
 ### Inputs
 
@@ -106,7 +106,7 @@ The phases are workflow states, not OpenAPI tags. Group tags by API capability. 
 6. Validate uploaded files by actual file content, not filename or declared MIME type. Enforce configured byte, pixel, and format limits; use generated storage names and keep files inside the run's approved storage root. Strip metadata when it is not needed.
 7. Record permission/provenance for each image. If reuse rights are unclear, keep it as a reference only and do not place it in the deliverable.
 8. If search returns no usable sources or sources conflict, record that outcome and do not present unsupported claims as facts. Pause for user input or mark the affected claims for omission/review.
-9. Save the phase output as a reviewable resource bundle. The storage location and retention period must be selected before implementation.
+9. Save an internal checkpoint with sources and assets so later workflow failures do not discard collected data.
 
 ### Outputs
 
@@ -117,7 +117,7 @@ The phases are workflow states, not OpenAPI tags. Group tags by API capability. 
 - `asset-manifest.json`, including provenance, hash, media details, and rights status
 - `run-manifest.json` with status, timestamps, expiry, artifact paths, and warnings
 
-The synchronous implementation returns `needs_review` after a successful search. If processing or search fails after run creation, it preserves the run with status `failed`.
+The workflow implementation is not invoked by the API. Its internal behavior and persistence tests do not imply an available public route.
 
 ### Acceptance criteria
 
@@ -128,13 +128,13 @@ The synchronous implementation returns `needs_review` after a successful search.
 - Files are stored under a server-generated run path; uploaded filenames cannot escape it.
 - Unlicensed or unclear-rights web images are not included as reusable output assets.
 - The run records enough provenance to explain where each fact and asset came from.
-- No-source and conflicting-source cases are visible in the phase output and do not become unsupported product claims.
+- No-source and conflicting-source cases are visible in the saved output and do not become unsupported product claims.
 
-## 7. Phase 2: creative preparation
+## 7. Creative preparation
 
 ### Inputs
 
-- Approved Phase 1 brief, fact sheet, sources, and asset manifest.
+- Validated brief, fact sheet, sources, and asset manifest from the preceding internal step.
 - Brand guide and platform requirements, when supplied.
 
 ### Processing requirements
@@ -144,9 +144,9 @@ The synchronous implementation returns `needs_review` after a successful search.
 3. Preserve product names, required wording, and prohibited claims exactly as specified. Do not ask an image model to render exact logos, packaging text, or long copy.
 4. Verify current platform dimensions from official platform documentation when exact exports matter; save the source and verification date. Never treat remembered dimensions as verified.
 5. Identify whether each visual is AI-generated, a user-provided original, a proposed edit, or a post-processed composite. Do not claim image editing or reference fidelity unless the selected generation tool supports it and the result is inspected.
-6. Call the configured text model only after explicit caller authorization. Do not call the image provider during creative preparation. Cost estimation is not implemented.
+6. The text model is called as part of the user-requested content-studio run. Cost estimation and spending limits are not implemented.
 7. Preserve caller-supplied platform names; platform allowlists and export specifications are not implemented. Report missing creative inputs as unresolved risks.
-8. Return the plan in `needs_review`; Phase 3 requires explicit approval of that saved plan. The boolean is caller intent, not authenticated approval.
+8. The plan is persisted internally and the same run advances directly to generation.
 
 ### Outputs
 
@@ -161,39 +161,39 @@ The synchronous implementation returns `needs_review` after a successful search.
 - The plan does not invent supplied brand guidance; missing guidance is recorded as an unresolved risk.
 - Prompt and exact overlay text are separate so typography can be rendered by a real post-processing tool.
 - Exact export requirements are sourced or marked unverified.
-- The text provider is called only after explicit authorization; the image provider is not called in this phase.
-- Missing creative inputs appear as unresolved risks while preserving completed Phase 1 artifacts.
+- The text provider is called during the content-studio run; the image provider is not called during this step.
+- Missing creative inputs appear as unresolved risks while preserving the intake checkpoint.
 
-## 8. Phase 3: generation and delivery
+## 8. Generation and delivery
 
 ### Inputs
 
-- Approved creative plan.
-- Explicit user authorization for provider-backed generation.
-- Configured provider/model and an agreed generation count or budget policy.
+- Creative plan generated earlier in the same run.
+- A user request to run the autonomous endpoint.
+- Configured provider/model. No spending ceiling is implemented.
 
 ### Processing requirements
 
-1. Generate only the copy and images approved in the creative plan. Do not publish, schedule, or distribute them.
-2. Use configured WiseAI provider clients. The endpoint requires explicit caller intent and limits image requests to three selected platforms. Calls are recorded with configured model and time without logging prompts or keys.
+1. Generate only the copy and images specified in the creative plan. Do not publish, schedule, or distribute them.
+2. Use configured WiseAI provider clients. The autonomous endpoint generates for up to three planned platforms. Calls are recorded with configured model and time without logging prompts or keys.
 3. Until reference-image editing is implemented and selected, do not send uploaded photos as if the current image endpoint can edit or preserve them. Do not generate an approximation of an exact product, person, or interface and label it as authentic.
 4. Save each image result with its platform, prompt, configured model, timestamp, content hash, and status. Copy generation time and model are recorded in run metadata. Uploaded and generated files remain separate.
 5. Inspect outputs when available. Record failed checks and do not claim spelling, branding, layout, dimensions, or factual correctness unless verified.
-6. Record image status per selected output. If an image fails after copy generation, preserve completed artifacts and mark the run `partially_completed`. A copy-generation failure marks Phase 3 `failed`.
+6. Record image status per output. If an image fails after copy generation, preserve completed artifacts and mark the run `partially_completed`. A copy-generation failure marks the run `failed`.
 7. Provider calls are not automatically retried. There is no retry endpoint; users must create a new run to try again.
 
 ### Outputs
 
 - Per-platform caption/copy; sources remain separate and are not mechanically linked to claims
 - Requested generated images or clear provider references, with actual dimensions when measured
-- Approved prompts and output metadata
+- Planned prompts and output metadata
 - Final `run-manifest.json` and completion status
 - A user-facing summary separating verified output from unverified items
 
 ### Acceptance criteria
 
-- No provider call occurs before explicit authorization and applicable approval gates.
-- Only approved prompts and requested output counts are sent.
+- The autonomous endpoint makes no more than one search, two LLM calls, and three image calls for a run.
+- Only planned prompts and requested output counts are sent.
 - Provider failures leave the run and prior artifacts recoverable and do not expose provider error text or credentials.
 - Output files are associated with the correct run and platform and are not written to user-controlled paths.
 - Completion is reported only after all required artifacts are saved and the run manifest is valid.
@@ -203,45 +203,45 @@ The synchronous implementation returns `needs_review` after a successful search.
 
 ## 9. API direction
 
-Treat the workflow as one run resource with explicit transitions. The synchronous API exposes `POST /api/v1/content-runs` and `GET /api/v1/content-runs/{run_id}`, `POST /api/v1/content-runs/{run_id}/phase-2`, `POST /api/v1/content-runs/{run_id}/phase-3`, and `GET /api/v1/content-runs/{run_id}/assets/{asset_id}`. Phase 2 requires `approve_phase_1` and `authorize_text_model`; Phase 3 requires `approve_plan`, `authorize_provider_calls`, and one to three selected image platforms. These booleans and selected image platforms are recorded with timestamps as caller intent only. They do not identify an authenticated reviewer. Do not expose arbitrary phase mutation. Keep the API bound to loopback.
+Content-workflow routes are not exposed. Standalone Search, Research, and Image endpoints remain available. Keep the API bound to loopback.
 
 ## 10. Persistence and recovery
 
-All phases persist under `.wiseai/runs/<run-id>/phase-{1,2,3}/` with restrictive local permissions. Runs expire after 30 days; safe cleanup is attempted when a new run is created. JSON and image writes use temporary files. The asset route serves only manifest-tracked uploads and generated files. There is no database, backup, cross-user ownership model, automatic retry, or resume operation. Phase failures preserve prior artifacts where possible; interrupted writes may leave a run requiring manual inspection.
+Runs persist under `.wiseai/runs/<run-id>/` with restrictive local permissions. Internal checkpoint folders retain their existing numbered names so saved local runs remain readable; these are storage details, not API phases. Runs expire after 30 days; safe cleanup is attempted when a new run is created. JSON and image writes use temporary files. Internal asset lookup is covered by storage tests; there is no API route for retrieving saved assets. There is no database, backup, cross-user ownership model, automatic retry, or resume operation. Failures preserve prior artifacts where possible; interrupted writes may leave a run requiring manual inspection.
 
 ## 11. Testing and release requirements
 
-- Unit-test brief validation, phase state transitions, output persistence, asset manifests, path safety, MIME/magic-byte checks, and image limits. Retry/idempotency behavior is not implemented.
+- Unit-test brief validation, internal checkpoint transitions, output persistence, asset manifests, path safety, MIME/magic-byte checks, and image limits. Retry/idempotency behavior is not implemented.
 - Test URL fetching against loopback, private and link-local IPv4/IPv6, redirects to blocked addresses, DNS rebinding conditions, oversized responses, invalid content, and timeouts. A preflight URL check alone is not sufficient if the HTTP client resolves the hostname again at connection time.
 - Use mocked provider clients in automated tests. Tests must not call paid providers.
-- Integration-test that each phase persists its output before advancing and that later failures preserve completed artifacts. Restart/resume behavior remains unimplemented.
-- Verify API schemas and status/error behavior from generated OpenAPI.
+- Integration-test that each internal step persists its output before advancing and that later failures preserve completed artifacts. Restart/resume behavior remains unimplemented.
+- Verify generated OpenAPI does not expose content-workflow routes.
 - Keep the API bound to loopback until authentication, authorization, rate limits, and deployment configuration are implemented and reviewed.
 
 ## 12. Decisions and remaining questions
 
-The owner approved the Phase 1 defaults below. Platform and language allowlists remain unspecified, so Phase 1 requires caller-supplied values without claiming they are supported or verified.
+The owner approved the defaults below. Platform and language allowlists remain unspecified, so the workflow requires caller-supplied values without claiming they are supported or verified.
 
-| Decision | Phase 1 decision | Remaining question |
+| Decision | Current behavior | Remaining question |
 | --- | --- | --- |
-| Platforms and language | Require at least one platform and a language in each brief; store caller-supplied strings without an allowlist. | Which platform and locale allowlists are needed before Phase 2? |
+| Platforms and language | Require at least one platform and a language in each brief; store caller-supplied strings without an allowlist. | Which platform and locale allowlists are needed? |
 | Brief schema | Require product name, objective, platforms, post type, audience, and language; bound optional fields and reject unknown fields. | Where should reusable brand profiles live? |
-| Research | Use existing Tavily search excerpts; save URLs, titles, excerpts, and retrieval time. Facts remain empty rather than being inferred from excerpts. | Which authoritative sources should Phase 2 accept for claims? |
-| URL fetching and assets | Do not fetch user URLs, pages, or web images. Accept only user-uploaded JPEG/PNG/WebP. | Whether Phase 2 should add a constrained fetcher remains open. |
+| Research | Search at most once when requested or when product key points are absent. Save Tavily excerpts as unverified; facts remain empty. | Authoritative claim sources and explicit clarification for missing material details remain open. |
+| URL fetching and assets | Do not fetch user URLs, pages, or web images. Accept only user-uploaded JPEG/PNG/WebP. | Whether to add a constrained fetcher remains open. |
 | Upload limits | Up to five files, 10 MB per image, and 20 megapixels per image. User filenames do not determine storage paths. | Revisit aggregate request limits if the API is exposed beyond local use. |
-| Storage and retention | Local files under `.wiseai/runs/<run-id>/phase-{1,2,3}/`; expire after 30 days. | Backup/export and user deletion behavior remain open. |
-| Review and execution | All phases are synchronous. Phase 1 and Phase 2 return `needs_review`; Phase 3 requires explicit caller intent. These flags are not authenticated approvals. | Authentication, user identity, resumable retries, and edit/approval history remain open. |
-| Image editing, provider budget, publication, deployment | Prompt-only generation; uploaded images are not sent to the image model. No publishing; API remains local/loopback-only. | Reference-image editing, cost ceilings, and shared deployment controls remain open. |
-| Run execution | Durable synchronous phase status and saved outputs; per-run phase calls are serialized in-process. Automatic retry and resume are not implemented. | Cross-process coordination, cancellation, and recovery after interruption remain open. |
+| Storage and retention | Local files under `.wiseai/runs/<run-id>/` with internal checkpoint folders; expire after 30 days. | Backup/export and user deletion behavior remain open. |
+| Review and execution | One synchronous end-to-end studio endpoint; no intermediate approval routes. | Authentication, user identity, resumable retries, and edit/approval history remain open. |
+| Image editing, provider budget, publication, deployment | Prompt-only generation; uploaded images are not sent to the image model. No spending ceiling or publishing; API remains local/loopback-only. | Reference-image editing and shared deployment controls remain open. |
+| Run execution | Durable synchronous run status and saved outputs; internal run steps are serialized in-process. Automatic retry and resume are not implemented. | Cross-process coordination, cancellation, and recovery after interruption remain open. |
 | Image editing and reference use | Do not promise editing until a provider/client supports image inputs. | Is prompt-only image generation acceptable for v1, or is reference-image editing required? |
-| Provider budget | Require explicit text/image intent; at most three image-platform selections per Phase 3 call. No cost estimator or spend ceiling. | Cost ceiling and provider/model allowlist remain open. |
+| Provider budget | No spending ceiling. The autonomous endpoint is bounded to one search, two LLM calls, and up to three image calls per run. | Provider/model allowlist remains open. |
 | Publication | Draft and save only; no direct social posting. | Is publication explicitly out of scope for v1? |
 | Deployment | Keep local and loopback-only. | What access controls are required before any shared deployment? |
 
 ## 13. Implementation sequence
 
-1. Phases 1–3 are implemented as a synchronous local POC with mocked-provider tests.
-2. Revisit platform/language allowlists, evidence policy, plan editing, cost ceilings, and retry/resume behavior before expanding the workflow.
+1. Workflow code and internal checkpoints remain in the repository, tested with mocked providers, but are not exposed through the API.
+2. Revisit platform/language allowlists, evidence policy, clarification/resume behavior, and retry handling before expanding the workflow.
 3. Before shared deployment, add and review authentication, authorization, rate limits, and deployment controls.
 4. Continue verifying with mocked provider tests, hostile upload/path tests, generated OpenAPI review, and human review of real provider outputs.
 

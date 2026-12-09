@@ -6,7 +6,7 @@ WiseAI application code and the UX/UI agent kit share the repository root. The P
 
 | Path | Purpose |
 | --- | --- |
-| `src/wiseai/` | Python package: FastAPI composition, feature routers, provider clients, settings, and content-run workflow. |
+| `src/wiseai/` | Python package: FastAPI composition, feature routers, provider clients, settings, content-run workflow, and curated runtime marketing skills. |
 | `tests/` | Pytest tests for the API and Python package. Provider calls are mocked. |
 | `web/` | Vanilla HTML, CSS, and JavaScript for the local testing Workbench served by FastAPI. |
 | `assets/brand/` | WiseAI marks and browser icons served under `/brand/`. |

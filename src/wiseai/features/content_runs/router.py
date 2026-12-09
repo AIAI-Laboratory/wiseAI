@@ -15,11 +15,7 @@ from wiseai.features.common import (
     provider_error_responses,
     require_provider_key,
 )
-from wiseai.features.content_runs.schemas import (
-    ContentRunResponse,
-    Phase2Request,
-    Phase3Request,
-)
+from wiseai.features.content_runs.schemas import ContentRunResponse
 from wiseai.features.content_runs.store import MAX_IMAGE_BYTES, MAX_IMAGES, ContentBrief
 from wiseai.features.content_runs.workflow import (
     COPY_SYSTEM_PROMPT,
@@ -79,17 +75,12 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
             )
         return ContentRunResponse(
             run_id=run_id,
-            phase=manifest.get("phase", 1),
             status=manifest["status"],
             error_code=manifest.get("error_code"),
             created_at=manifest["created_at"],
             expires_at=manifest["expires_at"],
             warnings=manifest.get("warnings", []),
-            phase_statuses=manifest.get("phase_statuses", {}),
-            phase_metadata=manifest.get("phase_metadata", {}),
-            caller_intent=manifest.get("caller_intent", {}),
             brief=brief,
-            artifacts=manifest.get("artifacts", []),
             sources=sources if isinstance(sources, list) else [],
             facts=facts if isinstance(facts, list) else [],
             assets=assets if isinstance(assets, list) else [],
@@ -104,39 +95,10 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
             ),
         )
 
-    @router.post(
-        "/api/v1/content-runs",
-        response_model=ContentRunResponse,
-        status_code=201,
-        tags=["Quy trình nội dung"],
-        summary="Giai đoạn 1: Nhập thông tin nội dung",
-        description=(
-            "Nhận bản mô tả và ảnh tải lên, lưu dữ liệu, rồi tìm trích đoạn web "
-            "cho giai đoạn 1. URL do người dùng cung cấp không được truy cập."
-        ),
-        responses={
-            413: {
-                "model": ErrorResponse,
-                "description": "Vượt quá giới hạn kích thước yêu cầu hoặc số ảnh.",
-            },
-            422: {
-                "model": ErrorResponse,
-                "description": "Bản mô tả hoặc ảnh tải lên không hợp lệ.",
-            },
-            502: {
-                "model": ErrorResponse,
-                "description": "Nhà cung cấp tìm kiếm không xử lý được yêu cầu.",
-            },
-            503: {
-                "model": ErrorResponse,
-                "description": "Chưa cấu hình nhà cung cấp tìm kiếm.",
-            },
-        },
-    )
     async def create_content_run(
         http_request: Request,
-        brief: str = Form(...),
-        images: list[UploadFile] = File(default=[]),
+        brief: str,
+        images: list[UploadFile],
     ) -> ContentRunResponse:
         if len(images) > MAX_IMAGES:
             raise HTTPException(
@@ -154,9 +116,6 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
         run_id, phase_dir, manifest = content_runs.create(parsed_brief)
         stored_assets = []
         try:
-            require_provider_key(
-                settings.search_api_key, "Web search", "SEARCH_API_KEY"
-            )
             for upload in images:
                 content = bytearray()
                 while chunk := await upload.read(64 * 1024):
@@ -166,18 +125,27 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
                 stored_assets.append(
                     content_runs.save_upload(run_id, phase_dir, bytes(content))
                 )
-            query_parts = [parsed_brief.product_name, parsed_brief.objective]
-            if parsed_brief.market:
-                query_parts.append(parsed_brief.market)
-            results = await provider_call(
-                lambda: search.search(" ".join(query_parts), max_results=5),
-                operation_name="content_run.search",
-                request_id=http_request.state.request_id,
-            )
+            results = []
             warnings_list = []
-            if not results:
+            if parsed_brief.research_requested or not parsed_brief.key_points:
+                require_provider_key(
+                    settings.search_api_key, "Web search", "SEARCH_API_KEY"
+                )
+                query_parts = [parsed_brief.product_name, parsed_brief.objective]
+                if parsed_brief.market:
+                    query_parts.append(parsed_brief.market)
+                results = await provider_call(
+                    lambda: search.search(" ".join(query_parts), max_results=5),
+                    operation_name="content_run.search",
+                    request_id=http_request.state.request_id,
+                )
+                if not results:
+                    warnings_list.append(
+                        "No usable search sources were found; facts need review."
+                    )
+            else:
                 warnings_list.append(
-                    "No usable search sources were found; facts need review."
+                    "Search skipped because the brief includes product key points."
                 )
             if parsed_brief.source_urls:
                 warnings_list.append(
@@ -194,7 +162,7 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
                 sources=results,
                 assets=stored_assets,
                 warnings_list=warnings_list,
-                status="needs_review",
+                status="intake_completed",
             )
         except HTTPException as exc:
             content_runs.mark_failed(run_id, phase_dir, manifest, stored_assets)
@@ -226,25 +194,8 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
 
         return content_run_response(run_id, manifest)
 
-    @router.post(
-        "/api/v1/content-runs/{run_id}/phase-2",
-        response_model=ContentRunResponse,
-        tags=["Quy trình nội dung"],
-        summary="Giai đoạn 2: Lập kế hoạch sáng tạo",
-        description=(
-            "Tạo kế hoạch cho từng nền tảng bằng mô hình văn bản. Cần xác nhận đã "
-            "duyệt giai đoạn 1 và cho phép gọi mô hình."
-        ),
-        responses=provider_error_responses()
-        | {
-            409: {
-                "model": ErrorResponse,
-                "description": "Lượt xử lý chưa ở trạng thái phù hợp.",
-            }
-        },
-    )
     async def prepare_creative_plan(
-        run_id: str, payload: Phase2Request, http_request: Request
+        run_id: str, http_request: Request
     ) -> ContentRunResponse:
         require_provider_key(settings.llm_api_key, "Text model", "LLM_API_KEY")
         run_lock = run_locks.setdefault(run_id, asyncio.Lock())
@@ -253,10 +204,13 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
             if stored_run is None:
                 raise HTTPException(status_code=404, detail="Content run not found.")
             manifest, _ = stored_run
-            if manifest.get("phase") != 1 or manifest.get("status") != "needs_review":
+            if (
+                manifest.get("phase") != 1
+                or manifest.get("status") != "intake_completed"
+            ):
                 raise HTTPException(
                     status_code=409,
-                    detail="Phase 1 must be reviewed before Phase 2.",
+                    detail="The brief must be collected before planning.",
                 )
             brief_record = content_runs.read_phase_json(
                 run_id, 1, "normalized-brief.json"
@@ -267,12 +221,7 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
                     status_code=500, detail="Stored content run is invalid."
                 )
             brief = ContentBrief.model_validate(brief_record)
-            manifest.setdefault("caller_intent", {})["phase_2"] = {
-                "phase_1_approved": payload.approve_phase_1,
-                "text_model_authorized": payload.authorize_text_model,
-                "recorded_at": datetime.now(UTC).isoformat(),
-            }
-            content_runs.update_phase_status(run_id, manifest, 2, "phase_2_running")
+            content_runs.update_phase_status(run_id, manifest, 2, "planning_running")
             try:
                 response = await provider_call(
                     lambda: llm.ask(
@@ -302,10 +251,10 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
                     "generated_at": datetime.now(UTC).isoformat(),
                     "model": settings.llm_model,
                 }
-                content_runs.update_phase_status(run_id, manifest, 2, "needs_review")
+                content_runs.update_phase_status(run_id, manifest, 2, "plan_ready")
             except HTTPException as exc:
                 content_runs.update_phase_status(
-                    run_id, manifest, 2, "failed", error_code="phase_2_failed"
+                    run_id, manifest, 2, "failed", error_code="planning_failed"
                 )
                 raise HTTPException(
                     status_code=exc.status_code,
@@ -314,7 +263,7 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
                 ) from exc
             except ValueError as exc:
                 content_runs.update_phase_status(
-                    run_id, manifest, 2, "failed", error_code="phase_2_failed"
+                    run_id, manifest, 2, "failed", error_code="planning_failed"
                 )
                 raise HTTPException(
                     status_code=502,
@@ -323,25 +272,8 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
                 ) from exc
             return content_run_response(run_id, manifest)
 
-    @router.post(
-        "/api/v1/content-runs/{run_id}/phase-3",
-        response_model=ContentRunResponse,
-        tags=["Quy trình nội dung"],
-        summary="Giai đoạn 3: Tạo nội dung và ảnh",
-        description=(
-            "Tạo nội dung cho các nền tảng trong kế hoạch và chỉ tạo ảnh cho nền "
-            "tảng đã chọn. Kết quả cần được người dùng kiểm tra."
-        ),
-        responses=provider_error_responses()
-        | {
-            409: {
-                "model": ErrorResponse,
-                "description": "Lượt xử lý chưa ở trạng thái phù hợp.",
-            }
-        },
-    )
     async def generate_content(
-        run_id: str, payload: Phase3Request, http_request: Request
+        run_id: str, image_platforms: list[str], http_request: Request
     ) -> ContentRunResponse:
         require_provider_key(settings.llm_api_key, "Text model", "LLM_API_KEY")
         require_provider_key(
@@ -355,10 +287,10 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
             if stored_run is None:
                 raise HTTPException(status_code=404, detail="Content run not found.")
             manifest, _ = stored_run
-            if manifest.get("phase") != 2 or manifest.get("status") != "needs_review":
+            if manifest.get("phase") != 2 or manifest.get("status") != "plan_ready":
                 raise HTTPException(
                     status_code=409,
-                    detail="A Phase 2 plan must be reviewed before Phase 3.",
+                    detail="A creative plan must be ready before generation.",
                 )
             brief_record = content_runs.read_phase_json(
                 run_id, 1, "normalized-brief.json"
@@ -376,18 +308,12 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
                     status_code=500, detail="Stored creative plan is invalid."
                 ) from exc
             plan_platforms = [entry.platform for entry in plan.platform_plans]
-            if any(name not in plan_platforms for name in payload.image_platforms):
+            if any(name not in plan_platforms for name in image_platforms):
                 raise HTTPException(
                     status_code=422,
-                    detail="Image platforms must be selected from the approved plan.",
+                    detail="Image platforms must be included in the saved plan.",
                 )
-            manifest.setdefault("caller_intent", {})["phase_3"] = {
-                "plan_approved": payload.approve_plan,
-                "provider_calls_authorized": payload.authorize_provider_calls,
-                "image_platforms": payload.image_platforms,
-                "recorded_at": datetime.now(UTC).isoformat(),
-            }
-            content_runs.update_phase_status(run_id, manifest, 3, "phase_3_running")
+            content_runs.update_phase_status(run_id, manifest, 3, "generation_running")
             try:
                 response = await provider_call(
                     lambda: llm.ask(
@@ -400,7 +326,7 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
                 generated_copy = parse_generated_copy(response, plan_platforms)
             except (HTTPException, ValueError) as exc:
                 content_runs.update_phase_status(
-                    run_id, manifest, 3, "failed", error_code="phase_3_failed"
+                    run_id, manifest, 3, "failed", error_code="generation_failed"
                 )
                 if isinstance(exc, HTTPException):
                     raise HTTPException(
@@ -434,7 +360,7 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
             plan_by_platform = {entry.platform: entry for entry in plan.platform_plans}
             image_records = []
             image_failed = False
-            for platform in payload.image_platforms:
+            for platform in image_platforms:
                 image_plan = plan_by_platform[platform]
                 try:
                     generated = await provider_call(
@@ -505,6 +431,35 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
             content_runs.update_phase_status(run_id, manifest, 3, final_status)
             return content_run_response(run_id, manifest)
 
+    @router.post(
+        "/api/v1/content-studio",
+        response_model=ContentRunResponse,
+        status_code=201,
+        tags=["Quy trình nội dung"],
+        summary="Tạo gói nội dung tự động",
+        description=(
+            "Thực hiện nhập liệu, tìm kiếm tối đa một lần, lập kế hoạch, tạo bài viết "
+            "và tối đa ba ảnh trong một yêu cầu. Có thể phát sinh phí provider."
+        ),
+        responses=provider_error_responses(),
+    )
+    async def create_content_studio_run(
+        http_request: Request,
+        brief: str = Form(...),
+        images: list[UploadFile] = File(default=[]),
+    ) -> ContentRunResponse:
+        run = await create_content_run(http_request, brief, images)
+        run_id = run.run_id
+        plan_run = await prepare_creative_plan(run_id, http_request)
+        if plan_run.creative_plan is None:
+            raise HTTPException(
+                status_code=500, detail="The creative plan was not saved."
+            )
+        image_platforms = [
+            entry["platform"] for entry in plan_run.creative_plan["platform_plans"][:3]
+        ]
+        return await generate_content(run_id, image_platforms, http_request)
+
     @router.get(
         "/api/v1/content-runs/{run_id}/assets/{asset_id}",
         tags=["Quy trình nội dung"],
@@ -529,7 +484,7 @@ def create_router(settings, llm, search, images, content_runs, run_locks) -> API
         tags=["Quy trình nội dung"],
         summary="Xem kết quả lượt xử lý",
         description=(
-            "Trả về bản mô tả, trạng thái các giai đoạn, nguồn, tài nguyên và "
+            "Trả về bản mô tả, trạng thái lượt chạy, nguồn, tài nguyên và "
             "kết quả đã lưu."
         ),
     )

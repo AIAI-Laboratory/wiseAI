@@ -40,6 +40,7 @@ class ContentBrief(BriefModel):
     language: str = Field(min_length=1, max_length=50)
     tone: list[str] = Field(default_factory=list, max_length=10)
     key_points: list[str] = Field(default_factory=list, max_length=20)
+    research_requested: bool = False
     claims_to_avoid: list[str] = Field(default_factory=list, max_length=20)
     call_to_action: str | None = Field(default=None, max_length=500)
     source_urls: list[HttpUrl] = Field(default_factory=list, max_length=10)
@@ -75,13 +76,12 @@ class ContentRunStore:
         manifest = {
             "run_id": run_id,
             "phase": 1,
-            "status": "phase_1_running",
+            "status": "intake_running",
             "phase_statuses": {
-                "1": "phase_1_running",
+                "1": "intake_running",
                 "2": "not_started",
                 "3": "not_started",
             },
-            "caller_intent": {},
             "created_at": now.isoformat(),
             "expires_at": (now + RUN_RETENTION).isoformat(),
             "warnings": [],
@@ -316,7 +316,7 @@ class ContentRunStore:
         self._write_json(phase_dir / "asset-manifest.json", assets)
         manifest.update(
             status="failed",
-            error_code="phase_1_failed",
+            error_code="content_studio_failed",
             updated_at=datetime.now(UTC).isoformat(),
             artifacts=[
                 "phase-1/normalized-brief.json",

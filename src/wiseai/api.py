@@ -1,19 +1,13 @@
-import asyncio
 import logging
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
-from weakref import WeakValueDictionary
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from wiseai.features.content_runs.router import (
-    create_router as create_content_runs_router,
-)
-from wiseai.features.content_runs.store import MAX_REQUEST_BYTES, ContentRunStore
 from wiseai.features.images.router import create_router as create_images_router
 from wiseai.features.qa.router import create_router as create_qa_router
 from wiseai.features.research.router import create_router as create_research_router
@@ -38,79 +32,12 @@ class HealthResponse(BaseModel):
     status: str
 
 
-class RequestBodyTooLarge(Exception):
-    pass
-
-
-class ContentRunBodyLimitMiddleware:
-    def __init__(self, app, max_bytes: int):
-        self.app = app
-        self.max_bytes = max_bytes
-
-    async def __call__(self, scope, receive, send):
-        if (
-            scope["type"] != "http"
-            or scope["method"] != "POST"
-            or scope["path"] != "/api/v1/content-runs"
-        ):
-            await self.app(scope, receive, send)
-            return
-        content_length = next(
-            (
-                value
-                for name, value in scope["headers"]
-                if name.lower() == b"content-length"
-            ),
-            None,
-        )
-        if content_length is not None:
-            try:
-                if int(content_length) > self.max_bytes:
-                    await JSONResponse(
-                        status_code=413,
-                        content={"detail": "Content run request is too large."},
-                    )(scope, receive, send)
-                    return
-            except ValueError:
-                content_length = None
-        bytes_received = 0
-        response_messages = []
-
-        async def limited_receive():
-            nonlocal bytes_received
-            message = await receive()
-            if message["type"] == "http.request":
-                bytes_received += len(message.get("body", b""))
-                if bytes_received > self.max_bytes:
-                    scope["content_run_body_too_large"] = True
-                    raise RequestBodyTooLarge
-            return message
-
-        async def buffered_send(message):
-            response_messages.append(message)
-
-        try:
-            await self.app(scope, limited_receive, buffered_send)
-        except RequestBodyTooLarge:
-            scope["content_run_body_too_large"] = True
-        if scope.get("content_run_body_too_large"):
-            await JSONResponse(
-                status_code=413,
-                content={"detail": "Content run request is too large."},
-            )(scope, receive, send)
-            return
-        for message in response_messages:
-            await send(message)
-
-
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     llm = LLMClient(settings)
     search = WebSearchClient(settings)
     research = ResearchService(search, llm)
     images = ImageGenerator(settings)
-    content_runs = ContentRunStore()
-    run_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
     app = FastAPI(
         title="API WiseAI",
@@ -137,24 +64,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "name": "Nghiên cứu",
                 "description": "Tìm nguồn trên web rồi tổng hợp câu trả lời.",
             },
-            {
-                "name": "Quy trình nội dung",
-                "description": (
-                    "Tạo, xem và tải tài nguyên của một lượt xử lý nội dung."
-                ),
-            },
         ],
     )
-    app.add_middleware(ContentRunBodyLimitMiddleware, max_bytes=MAX_REQUEST_BYTES)
     app.include_router(create_qa_router(settings, llm))
     app.include_router(create_search_router(settings, search))
     app.include_router(create_research_router(settings, research))
     app.include_router(create_images_router(settings, images))
-    app.include_router(
-        create_content_runs_router(
-            settings, llm, search, images, content_runs, run_locks
-        )
-    )
 
     @app.middleware("http")
     async def log_requests_and_set_security_headers(request: Request, call_next):

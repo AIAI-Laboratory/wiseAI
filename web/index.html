@@ -40,11 +40,11 @@
       </div>
       <nav class="nav-items" id="workspace-nav" aria-label="Điều hướng">
         <div class="nav-group" role="group" aria-label="Các trang">
-          <a class="nav-link" href="#runs" data-route="runs" aria-label="Lịch sử" title="Lịch sử">
-            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path></svg><span>Lịch sử</span>
-          </a>
           <a class="nav-link" href="#posts" data-route="posts" aria-label="Bài đăng" title="Bài đăng">
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 3h14v18H5z"></path><path d="M8 8h8M8 12h8M8 16h5"></path></svg><span>Bài đăng</span>
+          </a>
+          <a class="nav-link" href="#runs" data-route="runs" aria-label="Lịch sử" title="Lịch sử">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path></svg><span>Lịch sử</span>
           </a>
         </div>
       </nav>
@@ -84,7 +84,83 @@
     </aside>
     <main id="main" tabindex="-1">
       <section class="view" data-view="runs" aria-label="Lịch sử"></section>
-      <section class="view" data-view="posts" aria-label="Bài đăng" hidden></section>
+      <section class="view studio-view" data-view="posts" aria-label="Bài đăng" hidden>
+        <div class="studio-workspace">
+          <section class="studio-chat" aria-labelledby="studio-title">
+            <header class="studio-chat-heading">
+              <h1 id="studio-title">Tạo bài đăng</h1>
+            </header>
+            <div id="studio-thread" class="studio-thread" role="log" aria-label="Tin nhắn trong cuộc trò chuyện" aria-live="polite" aria-relevant="additions"></div>
+            <form id="studio-form" class="studio-composer">
+              <input type="hidden" name="audience" value="Mọi lứa tuổi, ưu tiên phụ nữ quan tâm đến làm đẹp, thời trang và sức khỏe">
+              <div class="studio-form-fields">
+                <div class="studio-field">
+                  <label for="studio-product">Sản phẩm <span aria-hidden="true">*</span></label>
+                  <input id="studio-product" name="product_name" required maxlength="200" autocomplete="off" placeholder="Tên sản phẩm hoặc dịch vụ">
+                </div>
+                <div class="studio-field">
+                  <label for="studio-objective">Bạn muốn bài đăng làm gì? <span aria-hidden="true">*</span></label>
+                  <textarea id="studio-objective" name="objective" required maxlength="1000" rows="2" placeholder="Ví dụ: giới thiệu sản phẩm mới"></textarea>
+                </div>
+                <div class="studio-field">
+                  <label for="studio-platforms">Nền tảng <span aria-hidden="true">*</span></label>
+                  <input id="studio-platforms" name="platforms" required maxlength="500" autocomplete="off" placeholder="Instagram, Facebook">
+                  <small>Ngăn cách các nền tảng bằng dấu phẩy.</small>
+                </div>
+                <fieldset class="studio-format">
+                  <legend>Định dạng</legend>
+                  <label class="format-option"><input type="radio" name="post_type" value="single_image" checked> Bài đơn</label>
+                  <label class="format-option"><input type="radio" name="post_type" value="carousel"> Carousel</label>
+                </fieldset>
+                <div class="studio-field">
+                  <label for="studio-language">Ngôn ngữ <span aria-hidden="true">*</span></label>
+                  <input id="studio-language" name="language" required maxlength="50" value="vi" autocomplete="off">
+                </div>
+                <div class="studio-field">
+                  <label for="studio-key-points">Thông tin sản phẩm đã xác nhận</label>
+                  <textarea id="studio-key-points" name="key_points" maxlength="4000" rows="3" placeholder="Mỗi ý trên một dòng"></textarea>
+                  <small>Có thông tin ở đây thì WiseAI bỏ qua tìm kiếm, trừ khi bạn bật tìm kiếm bổ sung.</small>
+                </div>
+                <details class="studio-details">
+                  <summary>Thêm hướng dẫn</summary>
+                  <div class="studio-detail-fields">
+                    <div class="studio-field">
+                      <label for="studio-tone">Giọng điệu</label>
+                      <input id="studio-tone" name="tone" maxlength="500" placeholder="Thân thiện, rõ ràng">
+                    </div>
+                    <div class="studio-field">
+                      <label for="studio-cta">Lời kêu gọi hành động</label>
+                      <input id="studio-cta" name="call_to_action" maxlength="500" placeholder="Xem thêm thông tin">
+                    </div>
+                    <div class="studio-field">
+                      <label for="studio-claims">Điều cần tránh</label>
+                      <textarea id="studio-claims" name="claims_to_avoid" maxlength="4000" rows="2" placeholder="Mỗi ý trên một dòng"></textarea>
+                    </div>
+                    <label class="research-option"><input type="checkbox" name="research_requested"> Tìm nguồn bổ sung</label>
+                  </div>
+                </details>
+              </div>
+              <div class="studio-composer-footer">
+                <p id="studio-form-note">Gọi tối đa hai lượt mô hình văn bản và tạo tối đa ba ảnh. Có thể phát sinh phí.</p>
+                <button class="button primary" type="submit">Tạo bản nháp</button>
+              </div>
+            </form>
+          </section>
+          <section class="studio-canvas" aria-labelledby="canvas-title">
+            <header class="studio-canvas-heading">
+              <div>
+                <h2 id="canvas-title">Canvas</h2>
+              </div>
+              <p id="studio-status" role="status" aria-live="polite"></p>
+            </header>
+            <div id="studio-canvas-content" class="studio-canvas-content" aria-live="polite">
+              <div class="canvas-empty">
+                <p>Điền thông tin bên trái để xem kế hoạch, bài viết và ảnh.</p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
     </main>
   </div>
 </body>

@@ -5,7 +5,7 @@
 [![GitHub issues](https://img.shields.io/github/issues/AIAI-Laboratory/wiseAI?style=flat)](https://github.com/AIAI-Laboratory/wiseAI/issues)
 [![License: PolyForm Strict 1.0.0](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-lightgrey)](LICENSE)
 
-WiseAI cung cấp thư viện Python và API FastAPI chạy cục bộ để hỏi đáp bằng văn bản, tìm kiếm web, tổng hợp nghiên cứu và tạo ảnh. Đường dẫn `/` hiện trả trang HTML trống; giao diện được tạm hoãn để tập trung vào backend. Mã quy trình nội dung vẫn có trong kho nhưng router chưa được đăng ký. Xem [docs/05-api.md](docs/05-api.md) để biết các API đang hoạt động và [docs/06-content-workflow-spec.md](docs/06-content-workflow-spec.md) để xem prototype cùng định hướng đề xuất.
+WiseAI cung cấp thư viện Python và API FastAPI chạy cục bộ để hỏi đáp bằng văn bản, tìm kiếm web, tổng hợp nghiên cứu và tạo ảnh. Đường dẫn `/` hiện trả trang HTML trống; giao diện được tạm hoãn để tập trung vào backend. Quy trình nội dung hiện chỉ có tài liệu định hướng, chưa có mã triển khai. Xem [docs/05-api.md](docs/05-api.md) để biết các API đang hoạt động và [docs/06-content-workflow-spec.md](docs/06-content-workflow-spec.md) để xem đặc tả đề xuất.
 
 ## Yêu cầu
 

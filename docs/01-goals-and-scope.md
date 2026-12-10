@@ -9,7 +9,7 @@
 - Tổng hợp nghiên cứu bằng cách gửi trích đoạn tìm kiếm tới model văn bản.
 - Tạo ảnh qua model đã cấu hình.
 
-Router quy trình nội dung có trong kho mã, nhưng `create_app()` chưa đăng ký router. API đang chạy chưa hỗ trợ request của quy trình nội dung. Trang `/` hiện là HTML trống; giao diện được tạm hoãn để tập trung vào backend. Xem [tài liệu API](05-api.md) để biết giới hạn request, cấu trúc response và lỗi của các route đã đăng ký.
+Quy trình nội dung hiện chỉ có tài liệu định hướng, chưa có mã triển khai hoặc API. Trang `/` hiện là HTML trống; giao diện được tạm hoãn để tập trung vào backend. Xem [tài liệu API](05-api.md) để biết giới hạn request, cấu trúc response và lỗi của các route đã đăng ký.
 
 ## Định hướng sản phẩm
 

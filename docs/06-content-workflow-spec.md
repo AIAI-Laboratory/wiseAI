@@ -1,10 +1,10 @@
 # Đặc tả quy trình nội dung
 
-Trạng thái: Đã có mã prototype, nhưng ứng dụng chưa đăng ký router quy trình
+Trạng thái: Đặc tả đề xuất; chưa có mã triển khai
 
 Phạm vi: Quy trình tạo bài đăng và ảnh mạng xã hội có research; hướng mở rộng để nhận folder đang được nghiên cứu
 
-Trạng thái triển khai: API cung cấp riêng các công cụ Hỏi đáp, Tìm kiếm, Nghiên cứu và Tạo ảnh. Kho mã có router prototype cho lượt chạy nội dung, nhưng `create_app()` chưa đăng ký router. Trang `/` hiện là HTML trống.
+Trạng thái triển khai: API cung cấp riêng các công cụ Hỏi đáp, Tìm kiếm, Nghiên cứu và Tạo ảnh. Quy trình nội dung chưa có mã triển khai hoặc API. Trang `/` hiện là HTML trống.
 
 ## 1. Bài toán
 
@@ -48,13 +48,13 @@ Người dùng xem lại thông tin đã trích xuất, xác nhận tài liệu 
 5. **Lập kế hoạch:** chuẩn bị góc tiếp cận theo nền tảng, cấu trúc nội dung, ý tưởng hình ảnh và claim cần xem lại. Hỏi người dùng bổ sung đầu vào còn thiếu hoặc duyệt kế hoạch.
 6. **Tạo và xem lại:** chỉ tạo nội dung hoặc ảnh được yêu cầu. Tách asset AI tạo khỏi ảnh sản phẩm và hình minh họa người dùng cung cấp; trả về gói để con người xem lại.
 
-Đây là định hướng sản phẩm được yêu cầu, chưa phải hợp đồng API cuối cùng. Mã hiện tại không nhận folder, trích xuất tài liệu, phân tích ảnh tải lên bằng model thị giác hoặc chỉnh sửa ảnh tham chiếu. Các quyết định về định dạng tệp, giới hạn folder/tệp, nhà cung cấp phân tích ảnh, chia sẻ dữ liệu ra bên ngoài, thời hạn lưu giữ, yêu cầu nền tảng có thể đo lường và phạm vi chỉnh sửa/ghép ảnh vẫn chưa được chốt.
+Đây là định hướng sản phẩm được yêu cầu, chưa phải hợp đồng API cuối cùng. Các tính năng nhận folder, trích xuất tài liệu, phân tích ảnh tải lên bằng model thị giác và chỉnh sửa ảnh tham chiếu chưa được triển khai. Các quyết định về định dạng tệp, giới hạn folder/tệp, nhà cung cấp phân tích ảnh, chia sẻ dữ liệu ra bên ngoài, thời hạn lưu giữ, yêu cầu nền tảng có thể đo lường và phạm vi chỉnh sửa/ghép ảnh vẫn chưa được chốt.
 
 ## 3. Trạng thái triển khai hiện tại
 
-API cung cấp riêng các công cụ Hỏi đáp, Tìm kiếm web, Tổng hợp nghiên cứu và Tạo ảnh. Mã quy trình nội dung vẫn tách biệt và chưa được mount thành route API.
+API cung cấp riêng các công cụ Hỏi đáp, Tìm kiếm web, Tổng hợp nghiên cứu và Tạo ảnh. Quy trình nội dung chưa có mã triển khai hoặc route API.
 
-`POST /api/v1/images` nhận prompt và trả URL từ nhà cung cấp và/hoặc dữ liệu base64. Endpoint không nhận ảnh tham chiếu hoặc chỉnh sửa ảnh. Quy trình nội dung chỉ dùng prompt tạo ảnh, không gửi ảnh tải lên tới nhà cung cấp ảnh. `POST /api/v1/search` trả trích đoạn, không tải toàn bộ trang. Không endpoint nào đăng hoặc lên lịch đăng nội dung mạng xã hội.
+`POST /api/v1/images` nhận prompt và trả URL từ nhà cung cấp và/hoặc dữ liệu base64. Endpoint không nhận ảnh tham chiếu hoặc chỉnh sửa ảnh. `POST /api/v1/search` trả trích đoạn, không tải toàn bộ trang. Không endpoint nào đăng hoặc lên lịch đăng nội dung mạng xã hội.
 
 Chỉ chạy API cục bộ trên loopback. API chưa có xác thực hoặc giới hạn tần suất. Lời gọi nhà cung cấp có thể gửi prompt ra ngoài và phát sinh phí.
 
@@ -109,7 +109,7 @@ Ví dụ chỉ nhằm minh họa, không phải claim đã được duyệt về
 
 Lượt xử lý là đơn vị lưu bền vững cho một tác vụ nội dung đã chuẩn bị. Lượt xử lý có ID do máy chủ tạo, trạng thái, mốc thời gian, brief đã kiểm tra, danh mục đầu vào, kết quả đã lưu, lỗi và tham chiếu tới các tệp. Các điểm lưu giúp giữ kết quả đã được người dùng xem và hỗ trợ khôi phục khi một phần thất bại. Prototype hiện lưu trạng thái các giai đoạn nội bộ; hợp đồng công khai sau này phải quy định người dùng có thể xem và duyệt những gì.
 
-Các trạng thái lượt chạy đã có trong prototype: `intake_running`, `intake_completed`, `planning_running`, `plan_ready`, `generation_running`, `partially_completed`, `completed` và `failed`. Trạng thái trung gian được lưu nội bộ, không nằm trong response công khai. Chưa có thao tác hủy, thử lại hoặc tiếp tục.
+Các trạng thái và thao tác của lượt chạy chưa được chốt.
 
 ### 5.3 Bản ghi nguồn và asset
 
@@ -157,7 +157,7 @@ Hiện không có route quy trình nội dung nào được cung cấp. Tìm ki�
 - `asset-manifest.json`, gồm nguồn gốc, mã băm, thông tin media và trạng thái quyền sử dụng
 - `run-manifest.json` có trạng thái, mốc thời gian, hạn lưu, đường dẫn artifact và cảnh báo
 
-API hiện không gọi phần triển khai quy trình này. Test nội bộ về hành vi và lưu dữ liệu không có nghĩa là route công khai đã khả dụng.
+API hiện không có các chức năng trong quy trình đề xuất.
 
 ### Tiêu chí nghiệm thu
 
@@ -185,7 +185,7 @@ API hiện không gọi phần triển khai quy trình này. Test nội bộ v�
 4. Khi cần xuất đúng kích thước, xác minh thông số hiện hành từ tài liệu chính thức của nền tảng; lưu nguồn và ngày xác minh. Không xem kích thước nhớ được là đã xác minh.
 5. Ghi rõ mỗi hình ảnh là ảnh AI tạo, ảnh gốc do người dùng cung cấp, đề xuất chỉnh sửa hay ảnh ghép hậu kỳ. Không tuyên bố đã chỉnh ảnh hoặc giữ đúng ảnh tham chiếu nếu công cụ không hỗ trợ và kết quả chưa được kiểm tra.
 6. Chỉ gọi model văn bản ở giai đoạn người dùng yêu cầu. Hiện chưa có dự toán hoặc giới hạn chi phí.
-7. Giữ nguyên tên nền tảng do caller cung cấp; prototype chưa có danh sách nền tảng cho phép hoặc quy cách xuất đã xác minh. Ghi đầu vào sáng tạo còn thiếu thành rủi ro chưa giải quyết.
+7. Chốt danh sách nền tảng cho phép và cách xác minh quy cách xuất. Ghi đầu vào sáng tạo còn thiếu thành rủi ro chưa giải quyết.
 8. Lưu kế hoạch và chờ người dùng yêu cầu rõ ràng trước khi tạo nội dung.
 
 ### Đầu ra
@@ -196,7 +196,7 @@ API hiện không gọi phần triển khai quy trình này. Test nội bộ v�
 
 ### Tiêu chí nghiệm thu
 
-- Mỗi nền tảng được yêu cầu có vai trò riêng; prototype chưa lập kế hoạch tới cấp slide.
+- Mỗi nền tảng được yêu cầu có vai trò riêng; nếu cần lập kế hoạch tới cấp slide, phải xác định yêu cầu đó trước khi triển khai.
 - Claim thực tế dự kiến phải nằm trong `claims_for_review`; copy được tạo vẫn cần người kiểm tra dữ kiện vì lượt chạy chưa có dữ kiện đã xác minh.
 - Kế hoạch không tự bịa hướng dẫn thương hiệu; phần còn thiếu phải được ghi thành rủi ro chưa giải quyết.
 - Tách prompt khỏi chữ cần đặt chính xác lên ảnh để công cụ hậu kỳ có thể dàn chữ.
@@ -247,40 +247,40 @@ Các route quy trình nội dung chưa được cung cấp. Endpoint Tìm kiếm
 
 ## 11. Lưu dữ liệu và khôi phục
 
-Kho prototype ghi lượt chạy dưới `.wiseai/runs/<run-id>/` với quyền truy cập cục bộ hạn chế. Thư mục checkpoint nội bộ dùng tên đánh số; đây là chi tiết lưu trữ, không phải phase API. Lượt chạy hết hạn sau 30 ngày; hệ thống thử dọn dữ liệu khi tạo lượt chạy mới. Tệp JSON và ảnh được ghi qua tệp tạm. Test lưu trữ có kiểm tra việc tìm asset nội bộ. Router chưa mount có khai báo route tải asset, nên route này không dùng được qua API đang chạy. Hệ thống chưa có cơ sở dữ liệu, bản sao lưu, mô hình quyền sở hữu giữa người dùng, tự động thử lại hoặc tiếp tục lượt chạy. Khi lỗi, hệ thống cố giữ artifact trước đó; thao tác bị ngắt có thể để lại lượt chạy cần kiểm tra thủ công.
+Chưa có cơ chế lưu trữ, khôi phục hoặc tải asset cho quy trình nội dung. Các yêu cầu về thời hạn lưu, phân quyền, sao lưu, thử lại và tiếp tục cần được quyết định trước khi triển khai.
 
 ## 12. Yêu cầu kiểm thử và phát hành
 
-- Viết unit test cho kiểm tra brief, chuyển trạng thái checkpoint nội bộ, lưu đầu ra, manifest asset, an toàn đường dẫn, kiểm tra MIME/magic byte và giới hạn ảnh. Chưa triển khai thử lại/idempotency.
+- Khi triển khai, viết unit test cho kiểm tra brief, trạng thái lượt chạy, lưu đầu ra, manifest asset, an toàn đường dẫn, kiểm tra MIME/magic byte và giới hạn ảnh.
 - Kiểm thử tải URL với địa chỉ loopback, IPv4/IPv6 private và link-local, redirect tới địa chỉ bị chặn, tình huống DNS rebinding, response quá lớn, nội dung không hợp lệ và timeout. Chỉ kiểm tra URL trước khi request là chưa đủ nếu HTTP client tự phân giải hostname lần nữa khi kết nối.
 - Dùng client provider giả lập trong test tự động. Test không được gọi dịch vụ tính phí.
-- Integration test phải xác nhận từng bước nội bộ lưu đầu ra trước khi chuyển bước và lỗi về sau vẫn giữ artifact đã hoàn tất. Chưa triển khai khởi động lại/tiếp tục lượt chạy.
+- Integration test cần xác nhận từng bước lưu đầu ra trước khi chuyển bước và lỗi về sau vẫn giữ artifact đã hoàn tất. Cần định nghĩa yêu cầu khởi động lại/tiếp tục lượt chạy.
 - Xác minh OpenAPI được sinh ra không công khai route quy trình nội dung.
 - Giữ API trên loopback cho đến khi xác thực, phân quyền, giới hạn tần suất và cấu hình triển khai được bổ sung và rà soát.
 
 ## 13. Quyết định và câu hỏi còn mở
 
-Bảng dưới đây phân biệt hành vi có trong prototype cục bộ với các quyết định sản phẩm còn bỏ ngỏ. Hành vi prototype không đồng nghĩa người dùng đã duyệt hợp đồng API cuối cùng. Danh sách nền tảng và ngôn ngữ cho phép chưa được xác định; prototype nhận giá trị do caller gửi nhưng không khẳng định chúng được hỗ trợ hoặc đã xác minh.
+Bảng dưới đây ghi các quyết định sản phẩm còn bỏ ngỏ. Danh sách nền tảng và ngôn ngữ cho phép chưa được xác định.
 
-| Nội dung | Hành vi prototype hiện tại | Câu hỏi còn mở |
+| Nội dung | Định hướng hiện tại | Câu hỏi còn mở |
 | --- | --- | --- |
-| Nền tảng và ngôn ngữ | Brief yêu cầu ít nhất một nền tảng và một ngôn ngữ; prototype lưu chuỗi do caller gửi, chưa có danh sách cho phép. | Cần hỗ trợ những nền tảng và locale nào? |
-| Schema brief | Bắt buộc tên sản phẩm, mục tiêu, nền tảng, loại bài đăng, đối tượng và ngôn ngữ; giới hạn trường tùy chọn và từ chối trường lạ. | Lưu hồ sơ thương hiệu dùng lại ở đâu? |
-| Research | Tìm tối đa một lần khi được yêu cầu hoặc khi không có key point sản phẩm. Lưu trích đoạn Tavily ở trạng thái chưa xác minh; danh sách facts vẫn rỗng. | Nguồn nào đủ thẩm quyền cho claim và khi thiếu thông tin quan trọng thì cần hỏi lại ra sao? |
-| Tải URL và tài nguyên | Không tải URL, trang hoặc ảnh web do người dùng gửi. Chỉ nhận ảnh JPEG/PNG/WebP tải lên. | Có bổ sung bộ tải URL có giới hạn hay không? |
-| Giới hạn tải lên | Tối đa năm tệp, 10 MB mỗi ảnh và 20 megapixel mỗi ảnh. Tên tệp người dùng không quyết định đường dẫn lưu. | Cần xem lại giới hạn tổng request nếu API được dùng ngoài môi trường cục bộ. |
-| Lưu trữ và thời hạn | Tệp cục bộ dưới `.wiseai/runs/<run-id>/`, có thư mục checkpoint nội bộ; hết hạn sau 30 ngày. | Cách sao lưu/xuất dữ liệu và xóa theo yêu cầu người dùng là gì? |
-| Duyệt và thực thi | Router prototype khai báo endpoint đồng bộ cho quy trình nội dung nhưng chưa được đăng ký. | Quy trình mong muốn có điểm xác nhận giữa tiếp nhận, lập kế hoạch và tạo nội dung. Cần định nghĩa thao tác API, sửa đổi và bản ghi duyệt trước khi triển khai. |
-| Chỉnh ảnh, ngân sách provider, đăng bài, triển khai | Chỉ tạo ảnh từ prompt; không gửi ảnh tải lên tới model ảnh. Chưa có giới hạn chi phí hoặc chức năng đăng bài; API chỉ chạy cục bộ. | Có cần chỉnh ảnh tham chiếu và kiểm soát gì trước khi triển khai dùng chung? |
-| Thực thi lượt chạy | Lưu trạng thái đồng bộ và đầu ra; các bước nội bộ được tuần tự hóa trong một tiến trình. Chưa có tự động thử lại hoặc tiếp tục. | Cần phối hợp nhiều tiến trình, hủy và khôi phục sau gián đoạn ra sao? |
-| Chỉnh sửa và dùng ảnh tham chiếu | Không hứa có chức năng chỉnh sửa cho đến khi provider/client hỗ trợ ảnh đầu vào. | Tạo ảnh chỉ từ prompt có đủ cho phiên bản đầu hay cần chỉnh sửa ảnh tham chiếu? |
-| Ngân sách provider | Chưa có mức trần chi phí. Prototype giới hạn số lần gọi provider trong mã. | Cần giới hạn theo giai đoạn, mức trần mỗi lượt và danh sách provider/model cho phép nào? |
-| Đăng nội dung | Chỉ tạo bản nháp và lưu; không đăng trực tiếp lên mạng xã hội. | Có xác nhận đăng bài nằm ngoài phạm vi phiên bản đầu không? |
+| Nền tảng và ngôn ngữ | Chưa có danh sách cho phép. | Cần hỗ trợ những nền tảng và locale nào? |
+| Schema brief | Chưa chốt schema. | Lưu hồ sơ thương hiệu dùng lại ở đâu? |
+| Research | Chính sách nguồn và cách xác minh claim chưa được chốt. | Nguồn nào đủ thẩm quyền cho claim và khi thiếu thông tin quan trọng thì cần hỏi lại ra sao? |
+| Tải URL và tài nguyên | Chưa có cơ chế tải URL hoặc tài nguyên cho quy trình này. | Có bổ sung bộ tải URL có giới hạn hay không? |
+| Giới hạn tải lên | Chưa xác định. | Cần giới hạn tổng request và từng tệp ra sao? |
+| Lưu trữ và thời hạn | Chưa có cơ chế lưu trữ. | Cách sao lưu/xuất dữ liệu và xóa theo yêu cầu người dùng là gì? |
+| Duyệt và thực thi | Chưa có API hoặc luồng duyệt. | Quy trình mong muốn có điểm xác nhận giữa tiếp nhận, lập kế hoạch và tạo nội dung. Cần định nghĩa thao tác API, sửa đổi và bản ghi duyệt trước khi triển khai. |
+| Chỉnh ảnh, ngân sách provider, đăng bài, triển khai | Chưa chốt phạm vi hoặc biện pháp kiểm soát. | Có cần chỉnh ảnh tham chiếu và kiểm soát gì trước khi triển khai dùng chung? |
+| Thực thi lượt chạy | Chưa có xử lý lượt chạy. | Cần phối hợp nhiều tiến trình, hủy và khôi phục sau gián đoạn ra sao? |
+| Chỉnh sửa và dùng ảnh tham chiếu | Chưa có chức năng chỉnh ảnh. | Tạo ảnh chỉ từ prompt có đủ cho phiên bản đầu hay cần chỉnh sửa ảnh tham chiếu? |
+| Ngân sách provider | Chưa có mức trần chi phí. | Cần giới hạn theo giai đoạn, mức trần mỗi lượt và danh sách provider/model cho phép nào? |
+| Đăng nội dung | Chưa có chức năng đăng nội dung. | Có xác nhận đăng bài nằm ngoài phạm vi phiên bản đầu không? |
 | Triển khai | Chỉ chạy cục bộ trên loopback. | Cần biện pháp kiểm soát truy cập nào trước khi triển khai dùng chung? |
 
 ## 14. Trình tự triển khai
 
-1. Giữ mã quy trình và checkpoint nội bộ trong kho, kiểm thử bằng provider giả lập, nhưng chưa cung cấp qua API.
+1. Chốt các quyết định sản phẩm và kiến trúc trước khi bắt đầu triển khai quy trình.
 2. Trước khi mở rộng quy trình, xem lại danh sách nền tảng/ngôn ngữ, chính sách bằng chứng, cách hỏi bổ sung/tiếp tục và xử lý thử lại.
 3. Trước khi triển khai dùng chung, bổ sung và rà soát xác thực, phân quyền, giới hạn tần suất và biện pháp kiểm soát triển khai.
 4. Tiếp tục kiểm tra bằng provider giả lập, test tệp/đường dẫn độc hại, rà soát OpenAPI được sinh ra và nhờ người dùng kiểm tra kết quả provider thực tế.

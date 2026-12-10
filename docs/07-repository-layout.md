@@ -6,7 +6,7 @@ Mã ứng dụng WiseAI và bộ công cụ UX/UI dành cho agent cùng nằm �
 
 | Đường dẫn | Chức năng |
 | --- | --- |
-| `src/wiseai/` | Gói Python: ghép ứng dụng FastAPI, router tính năng, client nhà cung cấp, cấu hình, quy trình lượt chạy nội dung và các skill marketing được chọn để dùng khi chạy. |
+| `src/wiseai/` | Gói Python: ghép ứng dụng FastAPI, router tính năng, client nhà cung cấp và cấu hình. |
 | `tests/` | Test pytest cho API và gói Python. Lời gọi nhà cung cấp được giả lập. |
 | `web/` | Trang HTML trống được FastAPI phục vụ tại `/`. |
 | `assets/brand/` | Biểu tượng WiseAI và icon trình duyệt được phục vụ dưới `/brand/`. |

@@ -29,7 +29,7 @@ FastAPI cũng phục vụ trang gốc và tệp thương hiệu. Các route này
 | `GET /` | Trả trang HTML trống làm điểm bắt đầu cho giao diện sau này. |
 | `GET /brand/{path}` | Phục vụ tệp thương hiệu từ `assets/brand/`. |
 
-Tìm kiếm, Nghiên cứu và Tạo ảnh được cung cấp dưới dạng các API riêng. Router quy trình nội dung có trong mã nguồn nhưng ứng dụng đang chạy chưa đăng ký router này; các route đó không thuộc hợp đồng API hoặc schema OpenAPI. Trang `/` không gửi request tới API.
+Tìm kiếm, Nghiên cứu và Tạo ảnh được cung cấp dưới dạng các API riêng. Quy trình nội dung hiện chỉ có tài liệu định hướng, chưa có mã triển khai hoặc route API. Trang `/` không gửi request tới API.
 
 ## Cấu trúc request và response
 

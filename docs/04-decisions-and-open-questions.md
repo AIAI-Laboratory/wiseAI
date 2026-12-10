@@ -22,10 +22,6 @@ Tavily xử lý tìm kiếm web và dùng `SEARCH_API_KEY`. Request văn bản d
 
 Lệnh Make gắn Uvicorn với `127.0.0.1`. API chưa có xác thực hoặc giới hạn tần suất, không được đưa nguyên trạng ra mạng công khai.
 
-### D-006: Lưu dữ liệu lượt chạy nội dung cục bộ
-
-Prototype quy trình nội dung chưa được mount lưu brief, nguồn, manifest, tệp tải lên đã kiểm tra, kế hoạch sáng tạo, nội dung được tạo và thông tin/tệp ảnh dưới `.wiseai/runs/<run-id>/phase-{1,2,3}/`. Dữ liệu prototype hết hạn sau 30 ngày. API đang chạy hiện không tạo các bản ghi này.
-
 ### D-007: Ghi log request đã lược bỏ dữ liệu nhạy cảm
 
 Log HTTP có mã request, phương thức, mẫu route, trạng thái và thời lượng. Log lỗi nhà cung cấp có tên thao tác và loại exception. Prompt, nội dung request và thông báo lỗi từ nhà cung cấp không được ghi log.

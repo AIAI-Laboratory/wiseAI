@@ -1,44 +1,44 @@
-# API reference
+# Tài liệu tham khảo API
 
-## Local access
+## Truy cập cục bộ
 
-Start the API with `make start`. It listens on `127.0.0.1:8000` by default. Open <http://127.0.0.1:8000/docs> for Swagger UI, <http://127.0.0.1:8000/redoc> for ReDoc, or <http://127.0.0.1:8000/openapi.json> for the OpenAPI schema.
+Khởi động API bằng `make start`. Mặc định, API lắng nghe tại `127.0.0.1:8000`. Mở <http://127.0.0.1:8000/docs> để dùng Swagger UI, <http://127.0.0.1:8000/redoc> để dùng ReDoc hoặc <http://127.0.0.1:8000/openapi.json> để xem schema OpenAPI.
 
-Before starting, run `make env` if `.env` is missing, add provider keys to `.env`, then run `make setup` to sync dependencies if needed. `make env` does not overwrite an existing `.env`.
+Trước khi khởi động, chạy `make env` nếu chưa có `.env`, thêm khóa nhà cung cấp vào tệp này, rồi chạy `make setup` nếu cần đồng bộ thư viện. `make env` không ghi đè `.env` hiện hữu.
 
-The API is for local testing. It has no authentication or rate limiting. Keep it on loopback; provider calls may incur charges.
+API dùng để thử nghiệm cục bộ. API chưa có xác thực hoặc giới hạn tần suất. Chỉ chạy trên loopback; lời gọi nhà cung cấp có thể phát sinh phí.
 
-## Routes
+## Các route API
 
-| Method and path | Swagger tag | Purpose |
+| Phương thức và đường dẫn | Nhãn Swagger | Chức năng |
 | --- | --- | --- |
-| `GET /health` | `Trạng thái API` | Check that the API process responds. |
-| `POST /api/v1/qa` | `Hỏi đáp` | Send a question to the text model. |
-| `POST /api/v1/search` | `Tìm kiếm web` | Return web search results. |
-| `POST /api/v1/research` | `Nghiên cứu` | Search the web, then return a synthesized answer and sources. |
-| `POST /api/v1/images` | `Tạo ảnh` | Generate one image. |
+| `GET /health` | `Trạng thái API` | Kiểm tra tiến trình API có phản hồi. |
+| `POST /api/v1/qa` | `Hỏi đáp` | Gửi câu hỏi tới model văn bản. |
+| `POST /api/v1/search` | `Tìm kiếm web` | Trả về kết quả tìm kiếm web. |
+| `POST /api/v1/research` | `Nghiên cứu` | Tìm trên web rồi trả lời tổng hợp kèm nguồn. |
+| `POST /api/v1/images` | `Tạo ảnh` | Tạo một ảnh. |
 
-`/health` checks only the API process. It does not contact provider APIs. Search uses Tavily; Research combines Tavily search with text-model synthesis.
+`/health` chỉ kiểm tra tiến trình API, không gọi API nhà cung cấp. Tìm kiếm dùng Tavily; Nghiên cứu kết hợp tìm kiếm Tavily với phần tổng hợp bằng model văn bản.
 
-## Browser Workbench routes
+## Các route giao diện Workbench
 
-FastAPI also serves these same-origin routes. They are excluded from the OpenAPI schema because they serve the browser UI and its static files.
+FastAPI cũng phục vụ các route cùng nguồn dưới đây. Các route này không có trong schema OpenAPI vì chúng phục vụ giao diện trình duyệt và tệp tĩnh.
 
-| Method and path | Purpose |
+| Phương thức và đường dẫn | Chức năng |
 | --- | --- |
-| `GET /` | Serve the local Workbench; its Posts workspace is not connected because content-workflow endpoints are not exposed. |
-| `GET /assets/{path}` | Serve CSS, JavaScript, and other files from `web/assets/`. |
-| `GET /brand/{path}` | Serve brand files from `assets/brand/`. |
+| `GET /` | Phục vụ giao diện Studio/Workbench cục bộ. Biểu mẫu quy trình chưa kết nối với route backend đã đăng ký. |
+| `GET /assets/{path}` | Phục vụ CSS, JavaScript và các tệp khác từ `web/assets/`. |
+| `GET /brand/{path}` | Phục vụ tệp thương hiệu từ `assets/brand/`. |
 
-Search, Research, and image generation are available as separate API tools. Content-workflow endpoints are not exposed; the legacy Posts workspace currently has no backing API route.
+Tìm kiếm, Nghiên cứu và Tạo ảnh được cung cấp dưới dạng các công cụ API riêng. Router quy trình nội dung có trong mã nguồn nhưng ứng dụng đang chạy chưa đăng ký router này. Request từ quy trình Studio hiện trả `404`; các route đó không thuộc hợp đồng API hoặc schema OpenAPI.
 
-## Request and response contracts
+## Cấu trúc request và response
 
-Request bodies are JSON. Fields not listed for an operation are rejected. String inputs are trimmed before validation.
+Body của request dùng JSON. API từ chối các trường không được khai báo cho thao tác đó. Giá trị chuỗi được cắt khoảng trắng ở đầu/cuối trước khi kiểm tra.
 
 ### `GET /health`
 
-Success response:
+Response thành công:
 
 ```json
 {"status":"ok"}
@@ -46,128 +46,128 @@ Success response:
 
 ### `POST /api/v1/qa`
 
-Request:
+Nội dung gửi lên (request):
 
 ```json
-{"question":"Explain the difference between weather and climate."}
+{"question":"Hãy giải thích sự khác nhau giữa thời tiết và khí hậu."}
 ```
 
-`question` must contain 1-20,000 characters after trimming.
+Sau khi cắt khoảng trắng, `question` phải dài từ 1 đến 20.000 ký tự.
 
-Response:
+Kết quả trả về (response):
 
 ```json
-{"answer":"Weather describes short-term conditions; climate describes long-term patterns."}
+{"answer":"Thời tiết mô tả điều kiện trong thời gian ngắn; khí hậu mô tả các quy luật trong thời gian dài."}
 ```
 
-The endpoint sends the question to the configured text model. It does not search the web or keep conversation history.
+Endpoint gửi câu hỏi tới model văn bản đã cấu hình. Endpoint không tìm kiếm web hoặc lưu lịch sử hội thoại.
 
 ### `POST /api/v1/search`
 
-Request:
+Nội dung gửi lên (request):
 
 ```json
-{"query":"Recent advances in battery recycling","max_results":5}
+{"query":"Những tiến bộ gần đây trong tái chế pin","max_results":5}
 ```
 
-`query` must contain 1-1,000 characters after trimming. `max_results` is optional, defaults to `5`, and must be between `1` and `10`.
+Sau khi cắt khoảng trắng, `query` phải dài từ 1 đến 1.000 ký tự. `max_results` là trường tùy chọn, mặc định bằng `5`, và phải nằm trong khoảng từ `1` đến `10`.
 
-Response:
+Kết quả trả về (response):
 
 ```json
 {
   "results": [
     {
-      "title": "Example source",
+      "title": "Nguồn ví dụ",
       "url": "https://example.com/article",
-      "content": "Search result excerpt."
+      "content": "Trích đoạn từ kết quả tìm kiếm."
     }
   ]
 }
 ```
 
-Search uses Tavily's basic search depth. Results with invalid URLs or URLs containing embedded credentials are dropped. Titles and excerpts are capped at 500 and 4,000 characters, respectively. The endpoint returns excerpts, not fetched full pages.
+Tìm kiếm dùng chế độ basic của Tavily. Kết quả có URL không hợp lệ hoặc URL chứa thông tin xác thực sẽ bị loại. Độ dài tiêu đề và trích đoạn lần lượt bị giới hạn ở 500 và 4.000 ký tự. Endpoint trả trích đoạn, không tải toàn bộ trang.
 
 ### `POST /api/v1/research`
 
-Request:
+Nội dung gửi lên (request):
 
 ```json
-{"query":"What changed in recent battery recycling methods?","max_results":5}
+{"query":"Có gì mới trong các phương pháp tái chế pin gần đây?","max_results":5}
 ```
 
-The `query` and `max_results` limits match `/api/v1/search`.
+Giới hạn của `query` và `max_results` giống với `/api/v1/search`.
 
-Response:
+Kết quả trả về (response):
 
 ```json
 {
-  "answer": "The sources describe several recent changes [1].",
+  "answer": "Các nguồn mô tả một số thay đổi gần đây [1].",
   "sources": [
     {
-      "title": "Example source",
+      "title": "Nguồn ví dụ",
       "url": "https://example.com/article",
-      "content": "Search result excerpt."
+      "content": "Trích đoạn từ kết quả tìm kiếm."
     }
   ]
 }
 ```
 
-Research performs one search and sends the question plus result excerpts to the text model. The model is asked to treat excerpts as untrusted reference data and cite factual claims with source numbers. The API does not verify that citations in the generated answer point to valid sources. If no usable sources are returned, the response has `answer` set to `No relevant sources were found.` and `sources` set to an empty list; the text model is not called in that case.
+Nghiên cứu tìm kiếm một lần rồi gửi câu hỏi cùng trích đoạn kết quả tới model văn bản. Model được yêu cầu xem trích đoạn là dữ liệu tham khảo chưa đáng tin cậy và gắn số nguồn cho các nhận định thực tế. API không kiểm tra trích dẫn trong câu trả lời có trỏ tới nguồn hợp lệ hay không. Nếu không có nguồn dùng được, response có `answer` là `No relevant sources were found.` và `sources` là danh sách rỗng; trong trường hợp này API không gọi model văn bản.
 
 ### `POST /api/v1/images`
 
-Request:
+Nội dung gửi lên (request):
 
 ```json
-{"prompt":"A red fox in a snowy forest"}
+{"prompt":"Cáo đỏ trong khu rừng phủ tuyết"}
 ```
 
-`prompt` must contain 1-4,000 characters after trimming.
+Sau khi cắt khoảng trắng, `prompt` phải dài từ 1 đến 4.000 ký tự.
 
-Response fields:
+Các trường response:
 
 ```json
 {
   "image_url": "https://images.example/generated.png",
   "image_base64": null,
-  "revised_prompt": "A red fox in a snowy forest, ..."
+  "revised_prompt": "Cáo đỏ trong khu rừng phủ tuyết, ..."
 }
 ```
 
-Each response field is nullable. The provider may return a URL, base64 data, or both. The API returns the provider result without downloading or storing the image. Base64 responses can be large.
+Mỗi trường response có thể nhận giá trị null. Nhà cung cấp có thể trả URL, dữ liệu base64 hoặc cả hai. API chuyển tiếp kết quả mà không tải xuống hay lưu ảnh. Response base64 có thể rất lớn.
 
-## Errors and request IDs
+## Lỗi và mã request
 
-Responses include a server-generated `X-Request-ID` header. The same ID appears in the API log; use it to match a client response with its log entry.
+Response có header `X-Request-ID` do máy chủ tạo. Mã này cũng xuất hiện trong log API; dùng nó để tìm dòng log tương ứng với response.
 
-| Status | Meaning |
+| Mã trạng thái | Ý nghĩa |
 | --- | --- |
-| `422` | Request body failed validation, including blank/oversized fields or unknown fields. |
-| `502` | A provider call failed. The response uses a generic message; provider error text is not returned. |
-| `503` | A required provider key is not configured. |
-| `500` | An unexpected application error. The response contains `{"detail":"Internal server error."}`. |
+| `422` | Body request không đạt kiểm tra, gồm trường rỗng/quá dài hoặc trường không được hỗ trợ. |
+| `502` | Lời gọi nhà cung cấp thất bại. Response dùng thông báo chung, không trả nội dung lỗi từ nhà cung cấp. |
+| `503` | Chưa cấu hình khóa của nhà cung cấp cần thiết. |
+| `500` | Lỗi ứng dụng ngoài dự kiến. Response có `{"detail":"Internal server error."}`. |
 
-The log records request ID, HTTP method, route template, status, and duration. Provider failure logs add the operation name and exception type. Logs do not include prompts, request bodies, or provider error messages.
+Log ghi mã request, phương thức HTTP, mẫu route, trạng thái và thời lượng. Log lỗi nhà cung cấp có thêm tên thao tác và loại exception. Log không chứa prompt, body request hoặc thông báo lỗi từ nhà cung cấp.
 
-## Provider configuration
+## Cấu hình nhà cung cấp
 
-Set these variables in `.env`. The defaults below match `.env.example`.
+Đặt các biến sau trong `.env`. Giá trị mặc định dưới đây khớp với `.env.example`.
 
-| Variable | Default | Used by |
+| Biến | Mặc định | Dùng cho |
 | --- | --- | --- |
-| `LLM_URL_BASE` | `https://api.xah.io/v1` | Text model endpoint. |
-| `LLM_API_KEY` | Empty | Required for Q&A and research synthesis; image key fallback. |
-| `LLM_MODEL` | `openai/deepseek-v4.1-flash` | Text model routed through LiteLLM. |
-| `LLM_TIMEOUT_SECONDS` | `45` | Text request timeout. |
-| `IMAGE_URL_BASE` | Value of `LLM_URL_BASE` | Image model endpoint. |
-| `IMAGE_API_KEY` | Falls back to `LLM_API_KEY` | Optional separate image credential. |
-| `IMAGE_MODEL` | `openai/daongocson12022004/gpt-image-2` | Image model routed through LiteLLM. |
-| `IMAGE_SIZE` | `1024x1024` | Requested image size. |
-| `IMAGE_TIMEOUT_SECONDS` | `120` | Image request timeout. |
-| `SEARCH_API_KEY` | Empty | Required for Search and Research. |
-| `SEARCH_TIMEOUT_SECONDS` | `20` | Tavily request timeout. |
+| `LLM_URL_BASE` | `https://api.xah.io/v1` | Endpoint model văn bản. |
+| `LLM_API_KEY` | Để trống | Bắt buộc cho Hỏi đáp và tổng hợp nghiên cứu; khóa dự phòng cho tạo ảnh. |
+| `LLM_MODEL` | `openai/deepseek-v4.1-flash` | Model văn bản được định tuyến qua LiteLLM. |
+| `LLM_TIMEOUT_SECONDS` | `45` | Thời gian chờ request văn bản. |
+| `IMAGE_URL_BASE` | Giá trị của `LLM_URL_BASE` | Endpoint model ảnh. |
+| `IMAGE_API_KEY` | Dùng `LLM_API_KEY` nếu để trống | Khóa riêng tùy chọn cho tạo ảnh. |
+| `IMAGE_MODEL` | `openai/daongocson12022004/gpt-image-2` | Model ảnh được định tuyến qua LiteLLM. |
+| `IMAGE_SIZE` | `1024x1024` | Kích thước ảnh yêu cầu. |
+| `IMAGE_TIMEOUT_SECONDS` | `120` | Thời gian chờ request tạo ảnh. |
+| `SEARCH_API_KEY` | Để trống | Bắt buộc cho Tìm kiếm và Nghiên cứu. |
+| `SEARCH_TIMEOUT_SECONDS` | `20` | Thời gian chờ request Tavily. |
 
-The `openai/` prefix is LiteLLM routing syntax; LiteLLM resolves the model name sent to the configured endpoint. Text and image credentials can be changed independently. Search requires a Tavily key; the XAH key does not replace it. `LLM_URL_BASE` and `IMAGE_URL_BASE` must be absolute HTTPS URLs; HTTP is allowed only for `localhost`, `127.0.0.1`, or `::1`. All configured timeouts must be positive.
+Tiền tố `openai/` là cú pháp định tuyến của LiteLLM; LiteLLM phân giải tên model trước khi gửi tới endpoint đã cấu hình. Có thể cấu hình khóa văn bản và tạo ảnh riêng. Tìm kiếm cần khóa Tavily; khóa XAH không thay thế được khóa này. `LLM_URL_BASE` và `IMAGE_URL_BASE` phải là URL HTTPS tuyệt đối; chỉ cho phép HTTP với `localhost`, `127.0.0.1` hoặc `::1`. Mọi thời gian chờ cấu hình phải lớn hơn 0.
 
-Provider compatibility and billing are not established by mocked tests. Do not put real keys in `.env.example` or commit `.env`.
+Test giả lập không xác nhận được khả năng tương thích hoặc chi phí của nhà cung cấp. Không ghi khóa thật vào `.env.example` hoặc commit `.env`.

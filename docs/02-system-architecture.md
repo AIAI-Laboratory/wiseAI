@@ -1,46 +1,44 @@
-# System architecture
+# Kiến trúc hệ thống
 
-## Runtime
+## Khi chạy
 
 ```mermaid
 flowchart LR
-    Browser[Local browser] -->|GET / and static files| API[FastAPI application]
-    Browser -->|same-origin API calls| API
-    API --> Workbench[web/index.html and assets]
+    Browser[Trình duyệt cục bộ] -->|GET / và tệp tĩnh| API[Ứng dụng FastAPI]
+    Browser -->|Gọi API cùng nguồn| API
+    API --> Workbench[Giao diện Studio/Workbench]
     API --> LLM[LLMClient]
     API --> Search[WebSearchClient]
     API --> Research[ResearchService]
     API --> Images[ImageGenerator]
-    API --> Content[Content workflow]
-    Content --> RunStore[Local run store]
     LLM --> LiteLLM[LiteLLM Python SDK]
     Images --> LiteLLM
-    LiteLLM --> XAH[XAH-compatible endpoint]
-    Search --> Tavily[Tavily API]
+    LiteLLM --> XAH[Endpoint tương thích XAH]
+    Search --> Tavily[API Tavily]
     Research --> Search
     Research --> LLM
 ```
 
-`create_app()` builds provider clients and the run store from `Settings`, injects them into the feature router factories, and registers the health route. It also installs middleware and serves the Workbench and static files from the repository. Content runs and artifacts are persisted under `.wiseai/runs/`; there is no database.
+`create_app()` tạo client nhà cung cấp từ `Settings`, truyền chúng vào các router tính năng đã đăng ký và đăng ký route kiểm tra trạng thái. Hàm này cũng cài middleware và phục vụ Workbench cùng các tệp tĩnh. Hàm không khởi tạo kho lượt chạy nội dung hoặc đăng ký router của quy trình đó. Module lượt chạy nội dung có mã lưu dữ liệu trên hệ thống tệp, nhưng ứng dụng này không cung cấp quyền truy cập vào quy trình đó.
 
-## Modules
+## Các module
 
-- `src/wiseai/api.py` composes the FastAPI app, middleware, health route, feature routers, and static-file mounts.
-- `src/wiseai/settings.py` reads provider URLs, models, API keys, image size, and timeouts from environment variables.
-- `src/wiseai/providers/llm.py` calls `litellm.acompletion` for non-streaming text responses; `providers/search.py` calls Tavily and filters malformed or non-HTTP(S) source URLs; `providers/images.py` calls `litellm.aimage_generation`.
-- `src/wiseai/features/qa/`, `search/`, `research/`, and `images/` contain per-feature schemas and injected APIRouter factories. `features/research/service.py` combines search results with text-model synthesis.
-- `src/wiseai/features/content_runs/` contains the content-run router, API schemas, filesystem store, and bounded plan/copy prompts and parsers. The router gates phase transitions and provider calls.
-- The old top-level `llm.py`, `search.py`, `images.py`, `research.py`, `content_runs.py`, and `content_workflow.py` modules re-export their new locations for existing imports.
-- `web/index.html` and `web/assets/` contain the vanilla HTML, CSS, and JavaScript for the local testing Workbench. The UI calls the same-origin `/api/v1` routes and does not add a separate frontend server.
+- `src/wiseai/api.py` ghép ứng dụng FastAPI, middleware, route kiểm tra trạng thái, các router tính năng và điểm mount tệp tĩnh.
+- `src/wiseai/settings.py` đọc URL nhà cung cấp, model, khóa API, kích thước ảnh và thời gian chờ từ biến môi trường.
+- `src/wiseai/providers/llm.py` gọi `litellm.acompletion` để nhận phản hồi văn bản không streaming; `providers/search.py` gọi Tavily và lọc URL nguồn sai định dạng hoặc không dùng HTTP(S); `providers/images.py` gọi `litellm.aimage_generation`.
+- `src/wiseai/features/qa/`, `search/`, `research/` và `images/` chứa schema riêng cho từng tính năng và hàm tạo APIRouter được truyền dependency. `features/research/service.py` kết hợp kết quả tìm kiếm với phần tổng hợp bằng model văn bản.
+- `src/wiseai/features/content_runs/` chứa router lượt chạy nội dung chưa được mount, schema, kho dữ liệu trên hệ thống tệp và prompt/parser cho phần lập kế hoạch, viết nội dung. Các route này không thuộc API đang chạy hoặc OpenAPI được sinh ra.
+- Các module tương thích cũ ở cấp cao nhất như `llm.py`, `search.py`, `images.py`, `research.py`, `content_runs.py` và `content_workflow.py` export lại mã ở vị trí mới để giữ các import cũ hoạt động.
+- `web/index.html` và `web/assets/` chứa HTML, CSS và JavaScript thuần cho Studio/Workbench cục bộ. Giao diện dùng API cùng nguồn, không chạy máy chủ frontend riêng. Biểu mẫu quy trình nội dung gọi các route chưa được đăng ký.
 
-LiteLLM is used as a Python library. The project does not run LiteLLM Proxy. Text and image requests use their configured model and URL; image credentials fall back to `LLM_API_KEY` when `IMAGE_API_KEY` is empty. Search uses the separate `SEARCH_API_KEY`.
+LiteLLM được dùng dưới dạng thư viện Python; dự án không chạy LiteLLM Proxy. Request văn bản và ảnh dùng model cùng URL đã cấu hình. Nếu `IMAGE_API_KEY` để trống, tác vụ ảnh dùng `LLM_API_KEY`. Tìm kiếm dùng khóa riêng `SEARCH_API_KEY`.
 
-## Local operation
+## Chạy cục bộ
 
-`make start` launches Uvicorn on `127.0.0.1:8000`; `make stop`, `make restart`, `make status`, and `make logs` manage or inspect that process. The Makefile requires `uv`, `curl`, and `flock`. `make setup` runs `uv sync`; `make env` copies `.env.example` only when `.env` is absent.
+`make start` chạy Uvicorn tại `127.0.0.1:8000`; `make stop`, `make restart`, `make status` và `make logs` dùng để quản lý hoặc kiểm tra tiến trình đó. Makefile cần `uv`, `curl` và `flock`. `make setup` chạy `uv sync`; `make env` chỉ sao chép `.env.example` khi chưa có `.env`.
 
-The API serves the Workbench at `/`, its files under `/assets/`, and brand files under `/brand/`. It also serves Swagger UI at `/docs`, ReDoc at `/redoc`, and the OpenAPI schema at `/openapi.json`. The provider settings and exact routes are listed in the [API reference](05-api.md).
+API phục vụ Studio/Workbench tại `/`, các tệp giao diện dưới `/assets/` và tệp thương hiệu dưới `/brand/`. API cũng phục vụ Swagger UI tại `/docs`, ReDoc tại `/redoc` và schema OpenAPI tại `/openapi.json`. Cấu hình nhà cung cấp và danh sách route nằm trong [tài liệu API](05-api.md).
 
-## Main flow status
+## Trạng thái quy trình nội dung
 
-The synchronous local content POC supports Phase 1 intake and search, Phase 2 creative planning, and Phase 3 copy/image generation. It has filesystem persistence but no run queue. The local Workbench is a testing surface, not a product-facing Studio. Consent fields record caller intent only; they are not authentication. The flow does not publish, fetch arbitrary URLs, or send uploaded reference photos to the image provider.
+Kho mã có prototype cho các bước tiếp nhận, nghiên cứu, lập kế hoạch sáng tạo và tạo nội dung/ảnh, cùng giao diện Studio. Ứng dụng chưa đăng ký router của quy trình nên các route đó không dùng được khi chạy. Mã hiện tại không đọc tài liệu trong folder tải lên hoặc gửi ảnh tham chiếu tới model phân tích ảnh. API tạo ảnh độc lập chỉ tạo ảnh từ prompt văn bản. Xem [đặc tả quy trình nội dung](06-content-workflow-spec.md) để biết chi tiết và yêu cầu dự kiến.

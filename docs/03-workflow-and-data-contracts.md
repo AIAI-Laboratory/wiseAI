@@ -1,16 +1,18 @@
-# API flows and data contracts
+# Luồng API và hợp đồng dữ liệu
 
-The API contracts live in the [API reference](05-api.md). This page records the flows of currently exposed API operations.
+Hợp đồng API được ghi trong [tài liệu tham khảo API](05-api.md). Trang này mô tả luồng của các thao tác API hiện được cung cấp.
 
-## Current request flows
+## Các luồng request hiện tại
 
-- **Q&A:** the API sends the question to the configured text model and returns its answer. It does not search the web or retain the conversation.
-- **Search:** the API sends the query to Tavily and returns the filtered results. It does not ask the text model to summarize them.
-- **Research:** the API runs one web search, then sends the question and search excerpts to the text model. It returns the answer and the same source records. If search returns no usable sources, the API returns `No relevant sources were found.` and an empty source list.
-- **Image generation:** the API sends one prompt to the configured image model and returns the image URL and/or base64 data. It does not download or store the image.
+- **Hỏi đáp:** API gửi câu hỏi tới model văn bản đã cấu hình rồi trả lời. API không tìm kiếm web hoặc lưu hội thoại.
+- **Tìm kiếm:** API gửi truy vấn tới Tavily và trả về các kết quả đã lọc. API không yêu cầu model văn bản tóm tắt kết quả.
+- **Nghiên cứu:** API tìm kiếm web một lần, sau đó gửi câu hỏi và trích đoạn tìm kiếm tới model văn bản. API trả lời cùng các nguồn tương ứng. Nếu không có nguồn dùng được, API trả `No relevant sources were found.` và danh sách nguồn rỗng.
+- **Tạo ảnh:** API gửi một prompt tới model ảnh đã cấu hình rồi trả URL ảnh và/hoặc dữ liệu base64. API không tải xuống hoặc lưu ảnh.
 
-These calls are request/response operations. Content-workflow endpoints are not currently exposed by the API.
+Các thao tác này dùng mô hình request/response. Hiện chưa có endpoint quy trình nội dung nào được đăng ký.
 
-## Content workflow separation
+## Quy trình nội dung chưa được tích hợp
 
-The content-workflow implementation remains separate from the API. It is not registered as an endpoint; only Q&A, Search, Research, and Image are exposed as independent provider tools.
+Phần triển khai quy trình nội dung hiện tách rời API đang chạy. Hàm tạo router có khai báo các route prototype, nhưng `create_app()` không thêm router đó. Chỉ các thao tác Hỏi đáp, Tìm kiếm, Nghiên cứu và Tạo ảnh được cung cấp qua API.
+
+Giao diện Studio hiện gửi request tới `POST /api/v1/content-studio`, nhưng ứng dụng đang chạy trả `404` cho đường dẫn này. Các request tải tài nguyên của lượt chạy nội dung cũng gặp tình trạng tương tự. Không xem quy trình Studio là hợp đồng API đang khả dụng.

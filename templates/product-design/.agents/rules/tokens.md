@@ -46,7 +46,8 @@ python3 scripts/validate_theme_refs.py src/theme.css src    every var(--...) res
 python3 scripts/lint_hardcodes.py src                       nothing bypassed the theme
 ```
 
-Or run all of them plus the render gates with `/gate`.
+For the full checklist, see `.agents/workflows/gate.md`. Run only checks whose
+scripts are present in the project.
 
 Report the real output. A contrast ratio you did not measure is not a number, it
 is a guess.

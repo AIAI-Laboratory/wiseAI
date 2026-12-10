@@ -1,0 +1,21 @@
+{
+  "name": "wiseai-ux-ui-gates",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local dependencies and commands for WiseAI UX/UI verification.",
+  "scripts": {
+    "test": "node scripts/accuracy_report.mjs",
+    "verify": "node scripts/accuracy_report.mjs",
+    "eval:self": "node evals/run.mjs --self-test",
+    "stats": "node scripts/stats.mjs --write",
+    "stats:check": "node scripts/stats.mjs --check"
+  },
+  "devDependencies": {
+    "axe-core": "4.10.2",
+    "esbuild": "0.28.2",
+    "playwright": "1.63.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  }
+}

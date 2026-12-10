@@ -146,7 +146,7 @@
      Latin headline would sit at 1.05. 1.4 is measured, not guessed: in Anuphan a
      wrapped headline needs about 1.39 before the tone marks of one line reach the
      below vowels of the line over it (scripts/verify_thai.mjs). */
-  --leading-display: 1.4;
+  --leading-display: 1.45;
   --leading-heading: 1.4;
   --leading-reading: 1.85;
   --leading-ui: 1.5;

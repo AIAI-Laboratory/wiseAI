@@ -24,7 +24,7 @@ over POUR.
 Everything above runs in one command:
 
 ```
-/gate
+`.agents/workflows/gate.md`
 ```
 
 It is all or nothing. Report the real `N/N` line, never a number you did not

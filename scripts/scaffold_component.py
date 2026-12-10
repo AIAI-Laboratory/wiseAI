@@ -8,8 +8,11 @@ Usage:
 
 Prints to stdout, or writes to --out.
 """
+
 import sys
 from pathlib import Path
+
+from _console import configure_utf8_output
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -81,6 +84,5 @@ def main(argv):
 if __name__ == "__main__":
     # Findings quote what they found (an arrow, an emoji, a Thai name), and a
     # Windows console in a legacy code page cannot print it.
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
+    configure_utf8_output()
     sys.exit(main(sys.argv[1:]))

@@ -8,7 +8,10 @@ Usage:
 Prints the ratio and pass/fail for AA/AAA (normal & large text, UI components).
 Exit code 0 if it passes AA normal text, else 1.
 """
+
 import sys
+
+from _console import configure_utf8_output
 
 
 def parse_hex(h):
@@ -17,7 +20,7 @@ def parse_hex(h):
         h = "".join(c * 2 for c in h)
     if len(h) != 6:
         raise ValueError(f"bad hex: {h!r}")
-    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return tuple(int(h[i : i + 2], 16) for i in (0, 2, 4))
 
 
 def _lin(c):
@@ -63,6 +66,5 @@ def main(argv):
 if __name__ == "__main__":
     # Findings quote what they found (an arrow, an emoji, a Thai name), and a
     # Windows console in a legacy code page cannot print it.
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
+    configure_utf8_output()
     sys.exit(main(sys.argv[1:]))

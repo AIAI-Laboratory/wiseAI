@@ -20,18 +20,21 @@ This holds four things:
      CLAUDE.md, and the same discipline applies: depth belongs in the files it
      points at.
 
-It also requires AGENTS.md to say what it CANNOT enforce. Claude Code has hooks
-and this surface does not, and an instruction file that quietly implies parity is
-the kind of claim this repo exists to refuse.
+The repo uses AGENTS.md as its installed agent surface. It has no agent-specific
+hooks, so the instructions must not imply that edits or session endings are
+checked automatically.
 
 Usage:
   python3 scripts/validate_agents_surface.py
   python3 scripts/validate_agents_surface.py --root DIR   # check a copy
 Exit 0 = the two surfaces agree; 1 = they do not.
 """
+
 import re
 import sys
 from pathlib import Path
+
+from _console import configure_utf8_output
 
 MAX_LINES = 240
 
@@ -49,7 +52,10 @@ SHARED_RULES = [
     ("the emoji ban, stated absolutely", r"[Zz]ero emoji|ABSOLUTE: zero emoji"),
     ("the emoji gate, named", r"check_no_emoji\.py"),
     ("the one-command gate, named", r"accuracy_report\.mjs"),
-    ("never state an unmeasured number", r"[Nn]ever state a number you did not measure"),
+    (
+        "never state an unmeasured number",
+        r"[Nn]ever state a number you did not measure",
+    ),
     ("SKIPPED is not a pass", r"SKIPPED"),
     ("render and look", r"[Ss]creenshot"),
     ("token by intent", r"[Tt]oken by intent"),
@@ -91,28 +97,39 @@ def main(argv):
             in_claude = bool(re.search(pattern, ctext))
             in_agents = bool(re.search(pattern, text))
             if in_claude and not in_agents:
-                problems.append(f"CLAUDE.md states {label} and AGENTS.md does not - the surfaces drifted")
+                problems.append(
+                    f"CLAUDE.md states {label}, but AGENTS.md does not; "
+                    "the surfaces drifted"
+                )
     else:
         problems.append("CLAUDE.md not found, so the two surfaces cannot be compared")
 
     # Every command it tells the agent to run must exist.
     for script in sorted(set(CMD.findall(text))):
         if not (root / script).exists():
-            problems.append(f"AGENTS.md tells the agent to run {script}, which does not exist")
+            problems.append(
+                f"AGENTS.md tells the agent to run {script}, which does not exist"
+            )
 
-    # It must be honest about what it cannot enforce.
-    if not re.search(r"hook", text, re.I):
+    # This checkout does not install agent-specific hooks.
+    no_hooks = r"no hooks|does not install hooks|does not have hooks"
+    if not re.search(no_hooks, text, re.I):
         problems.append(
-            "AGENTS.md does not mention hooks. It has none, Claude Code does, and a "
-            "surface that stays silent about that implies a parity it does not have")
+            "AGENTS.md does not say that this repo installs no agent-specific hooks"
+        )
 
     if len(lines) > MAX_LINES:
         problems.append(
-            f"AGENTS.md is {len(lines)} lines, over the {MAX_LINES}-line budget. It is read "
-            f"on every turn; depth belongs in the files it points at")
+            f"AGENTS.md is {len(lines)} lines, over the {MAX_LINES}-line budget. "
+            "It is read "
+            f"on every turn; depth belongs in the files it points at"
+        )
 
-    print(f"AGENTS.md: {len(lines)}/{MAX_LINES} lines, {len(SHARED_RULES)} shared rules checked, "
-          f"{len(set(CMD.findall(text)))} script(s) named.")
+    print(
+        f"AGENTS.md: {len(lines)}/{MAX_LINES} lines, "
+        f"{len(SHARED_RULES)} shared rules checked, "
+        f"{len(set(CMD.findall(text)))} script(s) named."
+    )
 
     if problems:
         print(f"\nFAIL: {len(problems)} problem(s) on the agent-neutral surface:")
@@ -120,14 +137,13 @@ def main(argv):
             print(f"  x {p}")
         return 1
 
-    print("OK: AGENTS.md carries every rule CLAUDE.md does, names only scripts that exist,")
-    print("    and says plainly what it cannot enforce.")
+    print("OK: AGENTS.md carries the shared rules, names existing scripts,")
+    print("    and does not claim automatic hook enforcement.")
     return 0
 
 
 if __name__ == "__main__":
     # Findings quote what they found (an arrow, an emoji, a Thai name), and a
     # Windows console in a legacy code page cannot print it.
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
+    configure_utf8_output()
     sys.exit(main(sys.argv[1:]))

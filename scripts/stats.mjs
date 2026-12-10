@@ -21,7 +21,7 @@
  * someone has to remember to add.
  *
  * What each count means, so two different numbers are never read as one:
- *   skills                folders under .claude/skills/ holding a SKILL.md.
+ *   skills                folders under .agents/skills/ holding a SKILL.md.
  *                         A SKILL.md under tests/fixtures/ is a deliberately
  *                         broken test input, not a skill, and is not counted.
  *   gates.total           checks in scripts/accuracy_report.mjs (the N in N/N)
@@ -29,7 +29,7 @@
  *   gates.files           the rest: they read files and need no browser
  *   evals.gates           objective gates evals/run.mjs points at a cold-start run
  *   evals.briefs          cold-start briefs in evals/briefs/
- *   evals.files           every file under evals/, outputs included
+ *   evals.files           source files under evals/, excluding generated output
  *   designSystems.indexed systems in design-systems/library.json (what ships)
  *   designSystems.measured
  *                         of those, specs measured from the live site (they
@@ -75,10 +75,11 @@ function browserGates() {
 }
 
 export function collect() {
-  const skillDirs = readdirSync(join(ROOT, '.claude/skills'), { withFileTypes: true })
-    .filter(d => d.isDirectory() && existsSync(join(ROOT, '.claude/skills', d.name, 'SKILL.md')))
+  const skillRoot = join(ROOT, '.agents/skills');
+  const skillDirs = readdirSync(skillRoot, { withFileTypes: true })
+    .filter(d => d.isDirectory() && existsSync(join(skillRoot, d.name, 'SKILL.md')))
     .map(d => d.name);
-  const bytes = skillDirs.map(s => statSync(join(ROOT, '.claude/skills', s, 'SKILL.md')).size);
+  const bytes = skillDirs.map(s => statSync(join(skillRoot, s, 'SKILL.md')).size);
 
   const checks = arrayEntries(read('scripts', 'accuracy_report.mjs'), /^const checks = \[/);
   if (!checks || checks.length === 0) throw new Error('could not read the checks array in scripts/accuracy_report.mjs');
@@ -105,7 +106,8 @@ export function collect() {
     evals: {
       gates: evalGates.length,
       briefs: readdirSync(join(ROOT, 'evals', 'briefs')).filter(f => f.endsWith('.md')).length,
-      files: walk(join(ROOT, 'evals')).length,
+      files: walk(join(ROOT, 'evals')).filter(f =>
+        !f.startsWith(join(ROOT, 'evals', 'out') + '/')).length,
     },
     designSystems: { indexed: Object.keys(index.systems).length, measured },
     skillMd: {
@@ -125,11 +127,11 @@ function surfaces() {
     ? readdirSync(join(ROOT, d)).filter(f => f.endsWith('.md')).map(f => `${d}/${f}`) : [];
   return [
     'README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CONTEXT.md',
-    'package.json', '.claude-plugin/plugin.json', '.claude-plugin/marketplace.json',
+    'package.json',
     'bin/cli.js', 'examples/index.html', 'evals/README.md',
     ...md('docs').filter(f => f !== 'docs/restructure-plan.md'),
-    ...md('taste'), ...md('.claude/rules'),
-    ...readdirSync(join(ROOT, '.claude/skills')).map(s => `.claude/skills/${s}/SKILL.md`),
+    ...md('taste'),
+    ...readdirSync(join(ROOT, '.agents/skills')).map(s => `.agents/skills/${s}/SKILL.md`),
   ].filter(f => existsSync(join(ROOT, f)));
 }
 

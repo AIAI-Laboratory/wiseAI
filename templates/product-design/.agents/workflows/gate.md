@@ -2,16 +2,16 @@
 description: Run every objective gate this project can prove and report the real N/N. Use before claiming any screen or component is done.
 ---
 
-Run the checks below in order, against this project. Report the real output of
-each one, then a single `N/N` line. It is all or nothing: if a check fails, fix
-it and re-run rather than reporting a partial pass.
+Run the checks below only when their scripts are present in this project. Report
+the real output of every check that ran, then state which listed checks were
+unavailable. A missing script or `SKIPPED` result is not a pass.
 
 `<harness>` means the component's `*.states.html` file, or the directory
 `src/components/` to sweep all of them.
 
-One-time setup: the render gates drive headless Chrome, so a fresh project needs
-`npm i -D playwright@1.63.0` once. Without it those scripts print `SKIPPED` and exit 0,
-which looks like a pass and is not one.
+The render gates need Playwright and headless Chrome. Install them only when this
+project's dependency policy allows it. If a gate reports `SKIPPED`, report it as
+unavailable rather than passing.
 
 ## Theme (the source of truth)
 
@@ -59,6 +59,5 @@ render in both themes, keyboard operability, target size, reduced motion,
 responsive behaviour, no hardcoded values, no emoji. It does not prove taste.
 Never report a number a gate did not just produce.
 
-Note: `node scripts/accuracy_report.mjs` is the design kit's own aggregate gate
-and expects the kit's example harnesses. In this project, the list above is the
-gate.
+`node scripts/accuracy_report.mjs` checks the design kit's own examples, not this
+product. Do not use its result as this project's pass count.

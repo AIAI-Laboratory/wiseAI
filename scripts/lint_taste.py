@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Heuristic anti-slop taste linter for generated HTML/JSX.
 
-Automates the high-signal half of the pre-flight aesthetic check in taste/design-taste.md.
+Automates the high-signal half of the aesthetic check in taste/design-taste.md.
 Taste is subjective: treat findings as advisory nudges, not hard truth. Point it at the
 markup you generated.
 
@@ -17,15 +17,18 @@ Checks:
   - very long headings (likely wrap past 3 lines)
 Exit 0 unless --strict and findings exist.
 """
+
 import re
 import sys
 from pathlib import Path
+
+from _console import configure_utf8_output
 
 CODE_EXT = {".html", ".tsx", ".jsx", ".vue", ".svelte", ".css", ".scss", ".js", ".ts"}
 PURE = re.compile(r"#(?:000(?:000)?|fff(?:fff)?)\b", re.I)
 HEX = re.compile(r"#[0-9a-fA-F]{6}\b")
 JUSTIFY = re.compile(r"text-align\s*:\s*justify|\btext-justify\b")
-EMOJI = re.compile("[" "\U0001F300-\U0001FAFF" "\U00002600-\U000027BF" "\U0001F000-\U0001F0FF" "]")
+EMOJI = re.compile("[\U0001f300-\U0001faff\U00002600-\U000027bf\U0001f000-\U0001f0ff]")
 HEADING = re.compile(r"<h[12][^>]*>(.*?)</h[12]>", re.I | re.S)
 
 
@@ -56,11 +59,22 @@ def lint(f):
     # whole-file checks
     hues = {h.lower() for h in HEX.findall(text)}
     if len(hues) > 6:
-        out.append((0, f"{len(hues)} distinct hex colors: palette sprawl (cap accents; use tokens)"))
+        out.append(
+            (
+                0,
+                f"{len(hues)} distinct hex colors: palette sprawl; use tokens",
+            )
+        )
     for h in HEADING.findall(text):
         words = len(re.sub(r"<[^>]+>", "", h).split())
         if words > 12:
-            out.append((0, f"long heading ({words} words): likely wraps >3 lines; tighten or scale up"))
+            out.append(
+                (
+                    0,
+                    f"long heading ({words} words): likely wraps over three lines"
+                    " and may need tightening or scaling up",
+                )
+            )
     return out
 
 
@@ -84,6 +98,5 @@ def main(argv):
 if __name__ == "__main__":
     # Findings quote what they found (an arrow, an emoji, a Thai name), and a
     # Windows console in a legacy code page cannot print it.
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
+    configure_utf8_output()
     sys.exit(main(sys.argv[1:]))

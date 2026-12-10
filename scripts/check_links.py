@@ -15,13 +15,27 @@ Usage:
   python3 scripts/check_links.py [file-or-dir ...]     (default: the doc surface)
 Exit 0 = every relative link resolves, 1 = at least one does not.
 """
+
 import re
 import sys
 from pathlib import Path
 
+from _console import configure_utf8_output
+
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT = ["README.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "CHANGELOG.md",
-           "CLAUDE.md", "docs", ".claude/rules", ".claude/skills", ".claude/commands"]
+DEFAULT = [
+    "README.md",
+    "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md",
+    "CHANGELOG.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "docs",
+    ".agents/rules",
+    ".agents/skills",
+    ".agents/workflows",
+    "templates/product-design",
+]
 LINK = re.compile(r"\]\(\s*([^)\s]+?)\s*\)")
 SKIP_PREFIX = ("http://", "https://", "mailto:", "#", "tel:")
 
@@ -56,7 +70,8 @@ def main(argv):
                 line = text[: m.start()].count("\n") + 1
                 broken.append(f"{f.relative_to(ROOT)}:{line}: {target}")
 
-    print(f"Checked {checked} relative link(s) across {len(list(files(targets)))} file(s).")
+    file_count = len(list(files(targets)))
+    print(f"Checked {checked} relative link(s) across {file_count} file(s).")
     if broken:
         print(f"\nFAIL: {len(broken)} link(s) point at nothing:")
         for b in broken:
@@ -69,6 +84,5 @@ def main(argv):
 if __name__ == "__main__":
     # Findings quote what they found (an arrow, an emoji, a Thai name), and a
     # Windows console in a legacy code page cannot print it.
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
+    configure_utf8_output()
     sys.exit(main(sys.argv[1:]))

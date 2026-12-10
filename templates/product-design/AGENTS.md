@@ -1,8 +1,9 @@
 # <PRODUCT NAME>: design brief
 
 Replace the placeholders. Keep this file short: it loads on every single turn, so
-anything that is not needed every turn belongs in `.claude/rules/` or a skill,
-where it loads only when the work actually calls for it.
+anything that is not needed every turn belongs in `.agents/rules/` or a skill,
+where it can be read when the work calls for it. If `AGENTS.local.md` exists,
+read it for personal preferences; it must not override these shared rules.
 
 ---
 
@@ -43,18 +44,11 @@ phone in a warehouse, on a laptop with 40 tabs open, colour-blind, in a hurry.>
 
 ## How we verify
 
-Run the gate before calling anything done, and report the real `N/N` line:
-
-```
-/gate
-```
-
-It runs the theme checks against `design-tokens.json` and the render checks
-against every harness in `src/components/`. The full command list lives in
-`.claude/commands/gate.md`.
-
-The render gates need headless Chrome: run `npm i -D playwright@1.63.0` once in this
-project. Without it they print `SKIPPED` and exit 0, which reads like a pass.
+Run the checks defined by this project and any available UX/UI gates before
+calling work done. The UX/UI checklist is in `.agents/workflows/gate.md`. This
+template does not include the gate scripts; run only commands whose scripts are
+present in the project. A missing or `SKIPPED` check is not a pass. Report what
+ran, what failed, and what was unavailable.
 
 Gates prove objective correctness: token consistency, contrast in light and dark,
 keyboard operability, target size, reduced motion, responsive behaviour, no
@@ -74,28 +68,27 @@ every control, and look before you claim it is right.
 
 | The request | Start with |
 |---|---|
-| Design or build a page, screen, landing page or app | `/design-screen` |
-| A dashboard, console, or any screen of dense data | `/data-dashboard` |
-| One component's spec, states and anatomy | `/design-component` |
-| Apply a look, vibe or named design system | `/apply-aesthetic` |
-| Improve an existing screen | `/redesign` |
-| Match a screenshot or mockup | `/image-to-code` |
-| Is this actually any good? | `/critique` |
+| Design or build a page, screen, landing page or app | `.agents/rules/taste.md`, then `.agents/rules/components.md` |
+| A dashboard, console, or any screen of dense data | `.agents/rules/components.md` and `.agents/rules/accessibility.md` |
+| One component's spec, states and anatomy | `.agents/rules/components.md` |
+| Apply a look or named design system | `.agents/rules/taste.md` and `.agents/rules/tokens.md` |
+| Improve an existing screen | `.agents/rules/taste.md` and `.agents/rules/components.md` |
+| Match a screenshot or mockup | `.agents/rules/taste.md`, then document the reference and deviations |
+| Review quality or accessibility | `.agents/rules/accessibility.md` and `.agents/workflows/gate.md` |
 
-**For any page, screen or app: write the taste block from
-`.claude/rules/taste.md` before you write markup.** Not after, and not only in
-your head. Generating first is where generated-looking work comes from, and no
-gate in this project can catch it.
+If a matching skill exists under `.agents/skills/`, read its `SKILL.md` too.
+Before writing markup for a page or app, write the taste block from
+`.agents/rules/taste.md`. No gate measures taste.
 
 ## Conventions
 
-Detailed conventions live in `.claude/rules/` and load only when relevant:
+Detailed conventions live in `.agents/rules/`; read the relevant file for the task:
 
-- `.claude/rules/taste.md`: decide the brief before generating; the banned
+- `.agents/rules/taste.md`: decide the brief before generating; the banned
   defaults; the copy tells. Read it for any page, screen or component
-- `.claude/rules/components.md`: how a component is structured and named
-- `.claude/rules/tokens.md`: how to add or change a token
-- `.claude/rules/accessibility.md`: the checks that must pass before merge
+- `.agents/rules/components.md`: how a component is structured and named
+- `.agents/rules/tokens.md`: how to add or change a token
+- `.agents/rules/accessibility.md`: the checks that must pass before merge
 
 ## Reference material
 

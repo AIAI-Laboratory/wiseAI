@@ -1,6 +1,6 @@
 ---
 name: design-doctrine
-description: The house rules for ANY design or UI work - the verification protocol (run the gate, never claim a number), the absolute no-emoji rule, token by intent, one shared theme, the eight states, one thing leads, and output completeness. Load this FIRST whenever building, reviewing, or theming a screen, component, or token set. Installed as a plugin, this skill carries what RULE.md carries in the repo.
+description: 'The house rules for design and UI work: run the gates, never claim an unmeasured number, use tokens by intent, keep one shared theme, cover the eight states, and deliver complete output. Load this before building, reviewing, or theming a screen, component, or token set.'
 ---
 
 > **Pi compatibility:** This skill is discovered from `.agents/skills/`. Resolve bundled references relative to this file. This checkout contains the skill-only XIAS distribution, not its full verification kit; only run a referenced gate when its script exists, and report unavailable checks as not run.
@@ -9,24 +9,18 @@ description: The house rules for ANY design or UI work - the verification protoc
 
 ## Requirements
 
-This skill needs the full UX/UI Agent Skills kit: the gates, the references and
-the design-system library. Install it with `npx ux-ui-agent-skills@3.1.1 init`
-or from the full upstream UX/UI Agent Skills kit. `npx skills@1.7.6 add` copies the skill folder and
-nothing else. Installed that way, this skill runs in **guidance-only mode**: no gate
-runs, so it gives no verdict.
+This repository uses the agent-neutral `AGENTS.md` and `.agents/skills/` surface.
+It does not install a Claude Code plugin or `.claude/` configuration.
 
 > **Step 0: is the kit here?** Check once:
-> `test -d tokens && test -f scripts/accuracy_report.mjs && echo KIT_OK || echo KIT_MISSING`
-> On `KIT_MISSING`, open your reply with: "Guidance-only mode: the UX/UI Agent
-> Skills kit is not installed here, so no gate ran and nothing below is
-> measured." Then work from this file and general practice, under three rules.
+> `test -d tokens && test -f scripts/accuracy_report.mjs && test -f package.json`
+> If the check fails, work from this file and general practice, without claiming
+> a measured result.
 > Do not guess or cite the contents of a kit file you could not open. State no
 > measured number (no contrast ratio, no N/N, no "passes WCAG"): write "not
-> verified" where one would go. End with a line `Skipped (kit not installed):`
-> that names every gate script this file tells you to run, then the install
-> command above.
+> verified" where one would go. Name any gate you could not run.
 
-Pi discovers this file from `.agents/skills/`. Read `../../../RULE.md` for
+Agents discover this file from `.agents/skills/`. Read `../../../RULE.md` for
 project-specific instructions before starting design work.
 
 ## Verification protocol - run gates, never claim
@@ -154,19 +148,18 @@ User needs, then accessibility, then consistency, then aesthetics, then develope
 experience. Never sacrifice a higher tier for a lower one. Beautiful but
 inaccessible is broken; consistent but confusing is the wrong pattern.
 
-## Where the depth lives
+## Available agent skills
 
-| Read it when | File |
+Load a skill from `.agents/skills/` when one matches the task:
+
+| Task | Skill |
 |---|---|
-| Tokens, palettes, theming, dark mode, any colour decision | `../../../`../../../RULE.md` |
-| Type scale, line length, the 4px spacing rhythm | `../../../`../../../RULE.md` |
-| Building any screen or component, composition, empty states | `../../../`../../../RULE.md` |
-| Auditing, or finishing any interactive element | `../../../`../../../RULE.md` |
-| Generating code for React, Next.js, SwiftUI, or any adapter | `../../../`../../../RULE.md` |
-| Design review, prototyping, research, handoff | `../../../`../../../RULE.md` |
-| Aesthetic direction, motion, voice and tone, governance, QA | `../../../`../../../RULE.md` |
+| Generate framework code | `design-code` |
+| Review a design | `design-review` |
+| Audit accessibility | `a11y-audit` |
+| Apply a visual direction | `apply-aesthetic` |
+| Redesign an existing interface | `redesign` |
+| Prepare WiseAI social content | `wiseai-social-creative` |
 
-Then pick the runnable skill for the job: `design-tokens`, `design-component`,
-`design-code`, `design-review`, `a11y-audit`, `apply-aesthetic`, `brandkit`,
-`image-to-code`, `redesign`, and the rest. Interrogate the brief first with
-`/grill-me`; prove the result with `/gate`; judge it with `/critique`.
+Use the reference folders at the repository root for topics without a matching
+skill. `AGENTS.md` is the canonical project instruction surface.

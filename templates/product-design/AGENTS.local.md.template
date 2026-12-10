@@ -1,10 +1,9 @@
-# CLAUDE.local.md: your personal preferences
+# AGENTS.local.md: your personal preferences
 
-<!-- Shipped as CLAUDE.local.md.template so it survives the kit's own
-     gitignore. /scaffold-project drops it into your project as
-     CLAUDE.local.md, already ignored there. -->
+<!-- Shipped as AGENTS.local.md.template so it survives this template's
+     gitignore. Copy it to AGENTS.local.md for machine-local preferences. -->
 
-Gitignored. Never committed, never shared. `CLAUDE.md` is the team brief; this
+Gitignored. Never committed, never shared. `AGENTS.md` is the team brief; this
 file is just you. It refines HOW you want help, and never overrides the project's
 non-negotiables.
 

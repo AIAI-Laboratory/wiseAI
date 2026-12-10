@@ -16,13 +16,17 @@ Bộ kiểm thử tự động không cần thông tin xác thực của nhà cu
 
 ## Trước khi mở pull request
 
-Chạy các bước kiểm tra của dự án. Ruff kiểm tra mã chạy và test của WiseAI; kho mã còn có các script riêng của bộ công cụ UX/UI.
+Chạy toàn bộ test, Ruff và Pyright trên kho mã:
 
 ```sh
 uv run pytest
-uv run ruff check src/wiseai tests
+uv run ruff check .
+uv run ruff format --check .
+uv run pyright .
 uv build
 ```
+
+Ruff và Pyright quét toàn bộ kho mã, bao gồm `scripts/` và bộ công cụ UX/UI tham khảo. Không bỏ qua thư mục hoặc che diagnostics bằng suppression; sửa lỗi tại nguồn và chạy lại toàn bộ các bước kiểm tra.
 
 Mô tả vấn đề và thay đổi trong pull request. Bổ sung test khi thay đổi hành vi; cập nhật tài liệu liên quan khi API công khai hoặc lệnh thay đổi. Không gộp các chỉnh sửa dọn dẹp không liên quan.
 

@@ -14,10 +14,13 @@ FAILS. The default tokens/ run only warns, because a reference there may point a
 a token that is about to be added.
 Exit code 0 = all good, 1 = problems found.
 """
+
 import json
 import re
 import sys
 from pathlib import Path
+
+from _console import configure_utf8_output
 
 ROOT = Path(__file__).resolve().parent.parent
 TOKENS = ROOT / "tokens"
@@ -87,7 +90,7 @@ def main(argv=()):
         parsed[f] = data
         flat = flatten(data)
         for path, val in flat.items():
-            all_tokens[path] = val           # e.g. "duration.fast"
+            all_tokens[path] = val  # e.g. "duration.fast"
             all_tokens[f"{f.stem}.{path}"] = val  # e.g. "motion.duration.fast"
 
     # Pass 2: resolve aliases
@@ -110,7 +113,10 @@ def main(argv=()):
                     continue
                 unresolved.append(f"{f.name}: {path} → {{{ref}}} (unresolved)")
 
-    print(f"Parsed {len(parsed)}/{len(files)} token files, {len(all_tokens)//2} tokens defined.")
+    print(
+        f"Parsed {len(parsed)}/{len(files)} token files; "
+        f"defined {len(all_tokens) // 2} tokens."
+    )
     for e in errors:
         print("  x " + e)
     for u in unresolved:
@@ -121,9 +127,15 @@ def main(argv=()):
         return 1
     if unresolved:
         if explicit:
-            print(f"\nFAIL: {len(unresolved)} unresolved alias(es) in a self-contained token set.")
+            print(
+                f"\nFAIL: {len(unresolved)} unresolved alias(es) "
+                "in a self-contained token set."
+            )
             return 1
-        print(f"\nWARN: {len(unresolved)} unresolved alias(es); they may reference tokens to be added.")
+        print(
+            f"\nWARN: {len(unresolved)} unresolved alias(es); "
+            "they may reference tokens to be added."
+        )
         # warnings don't fail the build
     print("\nOK: all token files valid JSON.")
     return 0
@@ -132,6 +144,5 @@ def main(argv=()):
 if __name__ == "__main__":
     # Findings quote what they found (an arrow, an emoji, a Thai name), and a
     # Windows console in a legacy code page cannot print it.
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
+    configure_utf8_output()
     sys.exit(main(sys.argv[1:]))

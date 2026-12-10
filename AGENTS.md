@@ -11,6 +11,19 @@ Trước khi thay đổi:
 5. Dùng `uv` để quản lý môi trường và thư viện Python. Giữ `pyproject.toml` và `uv.lock` đồng bộ.
 6. Chạy các bước kiểm tra hiện có trong dự án. Chỉ báo những bước đã chạy và kết quả thực tế.
 
+## Quy tắc UX/UI
+
+- ABSOLUTE: zero emoji trong UI, mã, tài liệu và báo cáo. Chạy `python3 scripts/check_no_emoji.py`.
+- Never state a number you did not measure. Chạy `node scripts/accuracy_report.mjs` trước khi báo hoàn tất và nêu đúng kết quả thực tế.
+- Kết quả `SKIPPED` không phải là đạt. Chụp và kiểm tra giao diện, sau đó tương tác với từng điều khiển.
+- Render and look: chụp screenshot và kiểm tra tương tác thực tế.
+- Token by intent: token phải đúng ý nghĩa hành động. One theme, one source of truth.
+- Kiểm tra đủ eight states. Mobile is the base. Never ship a native select hoặc colored border on one side only.
+- One thing leads. partial output is a broken output; không giao diện hoặc trạng thái dở dang.
+- Tải skill phù hợp từ `.agents/skills/` khi có trong repo; tài liệu gốc nằm trong `components/`, `accessibility/`, `tokens/` và `workflows/`.
+- Domain: ghi rõ lĩnh vực và bối cảnh trước khi chọn hướng thiết kế.
+- No hooks are configured in this repo. Chạy các gate được nêu trong yêu cầu thay vì giả định có kiểm tra tự động.
+
 ## Quy trình xác minh bằng trình duyệt
 
 Khi dùng trình duyệt để xác minh, hãy đóng phiên trình duyệt do agent mở sau khi kiểm tra xong, dù kiểm tra đạt hay không. Không để tab mở khi hoàn tất, trừ khi người dùng yêu cầu giữ lại để xem.

@@ -23,7 +23,7 @@
   --lin-ink:#f7f8f8;
   --lin-ink-2:#d0d6e0;
   --lin-ink-3:#8a8f98;
-  --lin-accent:#7170ff;
+  --lin-accent:#828fff;
   /* Linear ships #5e6ad2 behind near-white text, which measures 4.42:1 - AA by
      a rounding error. One step deeper clears it at 5.20:1 and keeps the hue. */
   --lin-accent-bg:#535ec7;

@@ -15,12 +15,27 @@ Flags a line with a raw hex color, px length, or ms/s duration UNLESS it:
   - carries an inline allow comment containing 'ds-allow-hardcode'.
 Exit 0 = clean, 1 = violations found.
 """
+
 import re
 import sys
 from pathlib import Path
 
-CODE_EXT = {".css", ".scss", ".tsx", ".jsx", ".ts", ".js", ".vue", ".svelte",
-            ".swift", ".kt", ".dart", ".html"}
+from _console import configure_utf8_output
+
+CODE_EXT = {
+    ".css",
+    ".scss",
+    ".tsx",
+    ".jsx",
+    ".ts",
+    ".js",
+    ".vue",
+    ".svelte",
+    ".swift",
+    ".kt",
+    ".dart",
+    ".html",
+}
 
 HEX = re.compile(r"(?<![\w&])#[0-9a-fA-F]{3,8}\b")
 # Outside CSS, a # is far more often prose than a colour: "issue #412" is not a
@@ -31,9 +46,17 @@ PX = re.compile(r"(?<![\w.])\d+(?:\.\d+)?px\b")
 MS = re.compile(r"(?<![\w.])\d+(?:\.\d+)?m?s\b")
 # raw Tailwind palette utilities (bg-gray-500, text-blue-600, border-red-400 …) that
 # bypass semantic tokens: the #1 real-world drift (527 of these in one audited project).
-_TW_PREFIX = r"(?:bg|text|border|ring|ring-offset|fill|stroke|from|via|to|divide|outline|decoration|accent|caret|placeholder|shadow)"
-_TW_COLOR = r"(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)"
-TW = re.compile(rf"(?<![\w-]){_TW_PREFIX}-{_TW_COLOR}-(?:50|100|200|300|400|500|600|700|800|900|950)\b")
+_TW_PREFIX = (
+    r"(?:bg|text|border|ring|ring-offset|fill|stroke|from|via|to|divide|outline|"
+    r"decoration|accent|caret|placeholder|shadow)"
+)
+_TW_COLOR = (
+    r"(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|"
+    r"teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)"
+)
+TW = re.compile(
+    rf"(?<![\w-]){_TW_PREFIX}-{_TW_COLOR}-(?:50|100|200|300|400|500|600|700|800|900|950)\b"
+)
 # hardcoded font-family not coming from a token/var
 FONT = re.compile(r"font-family\s*:\s*(?!.*var\()")
 # A custom-property definition line, where a raw value is the point.
@@ -43,7 +66,7 @@ TOKEN_DEF = re.compile(r"--[\w\-]+\s*:")
 # narrowing them has no measured benefit.
 THEME_FN = re.compile(r"theme\(|tokens?[./]|\{[\w.\-]+\}")
 ALLOW = "ds-allow-hardcode"
-# px values that are conventionally fine (hairlines, zero, 1px borders); still reported as info? keep strict but allow 0/1px
+# Hairlines, zero and 1px borders are allowed.
 PX_OK = {"0px", "1px"}
 
 
@@ -57,7 +80,11 @@ def iter_files(paths, exts):
                 # unreadable candidate fails the run, it has to be excluded here
                 # instead. A file that vanishes between this walk and the read
                 # still surfaces as a read error, which is correct.
-                if f.suffix in exts and "node_modules" not in f.parts and not f.is_dir():
+                if (
+                    f.suffix in exts
+                    and "node_modules" not in f.parts
+                    and not f.is_dir()
+                ):
                     yield f
         elif pp.is_file() and pp.suffix in exts:
             yield pp
@@ -137,7 +164,7 @@ def lint_line(line, tailwind=True, css_scope=True):
     if stripped.startswith(("//", "*", "/*", "#", "<!--")):
         return []
     hits = []
-    # @media / @container conditions can't use var() (a CSS limitation), so breakpoint px there
+    # CSS media/container conditions cannot use var(), so breakpoint px there
     # is not drift; skip px/ms on those lines (still check hex/tailwind/font).
     media_cond = "@media" in line or "@container" in line
     for m in (HEX if css_scope else HEX_VALUE).finditer(code):
@@ -235,16 +262,22 @@ def main(argv):
                 print(f"{f}:{n}: hardcoded {kind} '{val}': use a token")
                 violations += 1
 
-    print(f"\nScanned {len(files) - len(unreadable)} of {len(files)} candidate file(s).")
+    print(
+        f"\nScanned {len(files) - len(unreadable)} of {len(files)} candidate file(s)."
+    )
     for f, err in unreadable:
         print(f"ERROR: could not read {f}: {err}", file=sys.stderr)
     if unreadable:
-        print(f"FAIL: {len(unreadable)} file(s) could not be read, so this run "
-              f"cannot report clean. {violations} hardcoded value(s) in the rest.")
+        print(
+            f"FAIL: {len(unreadable)} file(s) could not be read, so this run "
+            f"cannot report clean. {violations} hardcoded value(s) in the rest."
+        )
         return 1
     if violations:
-        print(f"FAIL: {violations} hardcoded value(s). Map each to a token, "
-              f"or add a '{ALLOW}' comment for a justified exception.")
+        print(
+            f"FAIL: {violations} hardcoded value(s). Map each to a token, "
+            f"or add a '{ALLOW}' comment for a justified exception."
+        )
         return 1
     print("OK: no hardcoded values found.")
     return 0
@@ -253,6 +286,5 @@ def main(argv):
 if __name__ == "__main__":
     # Findings quote what they found (an arrow, an emoji, a Thai name), and a
     # Windows console in a legacy code page cannot print it.
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
+    configure_utf8_output()
     sys.exit(main(sys.argv[1:]))

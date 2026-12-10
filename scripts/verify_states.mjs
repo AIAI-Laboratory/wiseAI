@@ -47,6 +47,7 @@ const read = el => {
   // skip non-text form controls (checkbox/radio/switch render natively via accent-color,
   // not CSS text color) and invisible elements: measuring their color/bg is meaningless.
   const isToggle = el.tagName === 'INPUT' && ['checkbox', 'radio'].includes(el.type);
+  const isRange = el.tagName === 'INPUT' && el.type === 'range';
   // WCAG 1.4.3 / 1.4.11 exempt disabled (inactive) controls from contrast.
   const isDisabled = el.disabled || el.getAttribute('aria-disabled') === 'true';
   const skip = isToggle || el.getAttribute('role') === 'switch' || +cs.opacity === 0 || isDisabled;
@@ -54,7 +55,8 @@ const read = el => {
   // graphical / icon-only control: no DIRECT text node (only an <svg> or nothing) →
   // WCAG 1.4.11 non-text contrast applies (3:1), not the 4.5 text rule.
   const graphical = ![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
-  return { skip, graphical, color: window.__dsRGBA(cs.color), bg: window.__dsRGBA(own), label: (el.textContent || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 18), px: parseFloat(cs.fontSize), bold: (parseInt(cs.fontWeight, 10) || 400) >= 700 };
+  const indicator = isRange && cs.accentColor !== 'auto' ? cs.accentColor : cs.color;
+  return { skip, graphical: graphical || isRange, color: window.__dsRGBA(indicator), bg: window.__dsRGBA(own), label: (el.textContent || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 18), px: parseFloat(cs.fontSize), bold: (parseInt(cs.fontWeight, 10) || 400) >= 700 };
 };
 
 const handles = await page.$$('button, a[href], input, select, textarea, [role="button"], [role="switch"]');

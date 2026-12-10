@@ -18,7 +18,7 @@ General prose rules shared by every surface where Claude produces text: docs, UI
 - `let's dive in`, `here's what you need to know`, `i hope this helps`, `let me know if you have any other questions`, `great question`, `you're absolutely right`, `honestly?`, `here's the thing`: conversational wrapper, cut rather than rephrase
 
 **Symbols**
-- `—`, `–` used as parenthetical punctuation: replace with commas, parentheses, or a period; the tell is the rate across a piece, not one instance
+- em dash and en dash used as parenthetical punctuation: replace with commas, parentheses, or a period; the tell is the rate across a piece, not one instance
 - `“ ” ‘ ’`: replace with straight `" '` unless the target format itself uses typographic quotes
 - decorative emoji in headings or list items (🚀, ✨, ✅, and similar): remove unless the emoji is the actual content
 

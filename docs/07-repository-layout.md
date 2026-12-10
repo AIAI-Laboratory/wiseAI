@@ -36,7 +36,7 @@ Các thư mục ở cấp gốc chứa `ux-ui-agent-skills@3.1.1`, bản sao ch�
 | `templates/` | Tệp khởi đầu cho thiết kế sản phẩm. |
 | `tokens/` | Token thiết kế dạng JSON. |
 | `workflows/` | Hướng dẫn rà soát thiết kế, triển khai và quản trị. |
-| `CLAUDE.md` | Hướng dẫn agent UX/UI sử dụng bộ công cụ. |
+| `AGENTS.md` | Hướng dẫn agent chính của dự án; `CLAUDE.md` là bề mặt bổ sung tương thích. |
 
 Giữ các thư mục này làm tệp mã nguồn và tài liệu tham khảo. Đây không phải cache hay kết quả sinh tự động; một số script và skill có tham chiếu đến chúng. Không thêm quy tắc ignore rộng cho các thư mục này.
 

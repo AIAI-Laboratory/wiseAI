@@ -14,41 +14,67 @@ and with no arguments in every text file the repository tracks, README and the
 scripts included. What is exempt is listed in DASH_EXEMPT, each with its reason.
 
 Usage:
-  python3 scripts/check_no_emoji.py                      # emoji: examples/ + taste/ + agent files
-                                                         # dashes: every tracked text file
+  python3 scripts/check_no_emoji.py  # emoji: examples/ + taste/ + agent files
+                                     # dashes: every tracked text file
   python3 scripts/check_no_emoji.py path/to/src ...      # both, in these paths
 Exit 0 = clean, 1 = an emoji, pictograph or dash was found.
 """
+
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+from _console import configure_utf8_output
+
 ROOT = Path(__file__).resolve().parent.parent
 # Scan product UI (examples), the taste doctrine, AND the agent's instruction surface:
 # the files the model loads and imitates. README is marketing/branding and is excluded.
 DEFAULT = [
-    ROOT / "examples", ROOT / "taste",
-    ROOT / "CLAUDE.md", ROOT / "CONTEXT.md",
-    ROOT / ".claude" / "skills", ROOT / ".claude" / "rules", ROOT / ".claude" / "commands",
-    ROOT / ".claude" / "agents", ROOT / "evals", ROOT / "templates",
-    ROOT / "components", ROOT / "workflows", ROOT / "content",
-    ROOT / "accessibility", ROOT / "frameworks",
+    ROOT / "examples",
+    ROOT / "taste",
+    ROOT / "CLAUDE.md",
+    ROOT / "CONTEXT.md",
+    ROOT / ".claude" / "skills",
+    ROOT / ".claude" / "rules",
+    ROOT / ".claude" / "commands",
+    ROOT / ".claude" / "agents",
+    ROOT / "evals",
+    ROOT / "templates",
+    ROOT / "components",
+    ROOT / "workflows",
+    ROOT / "content",
+    ROOT / "accessibility",
+    ROOT / "frameworks",
     ROOT / "design-systems",
 ]
-EXTS = {".md", ".mdx", ".html", ".htm", ".tsx", ".jsx", ".ts", ".js",
-        ".vue", ".svelte", ".css", ".scss", ".astro", ".json"}
+EXTS = {
+    ".md",
+    ".mdx",
+    ".html",
+    ".htm",
+    ".tsx",
+    ".jsx",
+    ".ts",
+    ".js",
+    ".vue",
+    ".svelte",
+    ".css",
+    ".scss",
+    ".astro",
+    ".json",
+}
 
 # Emoji + dingbat pictographs (check marks, stars, etc.). Deliberately EXCLUDES
 # arrows (U+2190-21FF) and box-drawing, which are legitimate typographic notation.
 # Ranges are referenced by codepoint only (this file stays emoji-free itself).
 EMOJI = re.compile(
-    "[\U0001F000-\U0001FAFF"   # symbols & pictographs, emoticons, transport, supplemental
-    "\U00002600-\U000026FF"    # misc symbols
-    "\U00002700-\U000027BF"    # dingbats (check marks, stars, scissors, ...)
-    "\U00002B00-\U00002BFF"    # misc symbols & arrow pictographs (star, ...)
-    "\U0001FA70-\U0001FAFF"
-    "\U0000FE0F\U000020E3]"    # variation selector + combining keycap
+    "[\U0001f000-\U0001faff"  # symbols, pictographs, emoticons and transport
+    "\U00002600-\U000026ff"  # misc symbols
+    "\U00002700-\U000027bf"  # dingbats (check marks, stars, scissors, ...)
+    "\U00002b00-\U00002bff"  # misc symbols & arrow pictographs (star, ...)
+    "\U0001fa70-\U0001faff"
+    "\U0000fe0f\U000020e3]"  # variation selector + combining keycap
 )
 
 
@@ -67,25 +93,47 @@ DASH = re.compile("[\u2014\u2013]")  # em dash / en dash: an AI-pattern tell
 
 # Not the kit's own writing, so not the kit's to rewrite.
 DASH_EXEMPT = (
-    "design-systems/library/",    # measured third-party specs, imported as published
+    "design-systems/library/",  # measured third-party specs, imported as published
     "design-systems/library.json",  # generated from those specs
-    "design-systems/catalog.md",    # generated from those specs
-    "evals/out/",                 # a blind run's output, kept unedited as the record
-    "tests/fixtures/bad/slop-screen.html",  # the slop under test: the dash is the defect
+    "design-systems/catalog.md",  # generated from those specs
+    "evals/out/",  # a blind run's output, kept unedited as the record
+    # The dash in this fixture is the defect under test.
+    "tests/fixtures/bad/slop-screen.html",
 )
-BINARY = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".woff2",
-          ".ttf", ".otf", ".pdf", ".gz", ".tgz", ".zip"}
+BINARY = {
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".ico",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".otf",
+    ".pdf",
+    ".gz",
+    ".tgz",
+    ".zip",
+}
 
 
 def tracked_text_files():
     """Every text file git tracks, or every file under the root without git."""
     try:
-        out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT, capture_output=True,
-                             check=True).stdout.decode("utf-8")
+        out = subprocess.run(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            cwd=ROOT,
+            capture_output=True,
+            check=True,
+        ).stdout.decode("utf-8")
         rels = [r for r in out.split("\0") if r]
     except (OSError, subprocess.CalledProcessError):
-        rels = [f.relative_to(ROOT).as_posix() for f in ROOT.rglob("*")
-                if f.is_file() and not {"node_modules", ".git"} & set(f.parts)]
+        rels = [
+            f.relative_to(ROOT).as_posix()
+            for f in ROOT.rglob("*")
+            if f.is_file() and not {"node_modules", ".git"} & set(f.parts)
+        ]
     for rel in rels:
         if rel.startswith(DASH_EXEMPT) or Path(rel).suffix.lower() in BINARY:
             continue
@@ -112,19 +160,27 @@ def main(argv):
     hits = []
     files = list(iter_files(paths))
     if explicit and not files:
-        print(f"ERROR: no scannable file(s) under {', '.join(str(p) for p in explicit)}")
+        print(
+            f"ERROR: no scannable file(s) under {', '.join(str(p) for p in explicit)}"
+        )
         return 1
     dash_files = files if explicit else list(tracked_text_files())
     for f in files:
         for n, line in lines(f):
             for m in EMOJI.finditer(line):
-                hits.append(f"{f}:{n}: emoji/pictograph {m.group(0)!r} - use lucide / plain text")
+                hits.append(
+                    f"{f}:{n}: emoji/pictograph {m.group(0)!r} - "
+                    "use lucide / plain text"
+                )
     for f in dash_files:
         if exempt(f):
             continue
         for n, line in lines(f):
             for m in DASH.finditer(line):
-                hits.append(f"{f}:{n}: em/en-dash {m.group(0)!r} - AI-pattern tell; use a period, comma, colon or parentheses")
+                hits.append(
+                    f"{f}:{n}: em/en-dash {m.group(0)!r} - AI-pattern tell; "
+                    "use a period, comma, colon or parentheses"
+                )
     if explicit:
         print(f"Scanned {len(files)} file(s).")
     else:
@@ -148,6 +204,5 @@ def lines(f):
 if __name__ == "__main__":
     # Findings quote what they found (an arrow, an emoji, a Thai name), and a
     # Windows console in a legacy code page cannot print it.
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
+    configure_utf8_output()
     sys.exit(main(sys.argv[1:]))

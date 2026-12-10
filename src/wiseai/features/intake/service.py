@@ -67,9 +67,7 @@ class IntakeService:
 
     async def normalize(self, sources: list[SourceMaterial]) -> NormalizedInput:
         """Return validated structured input with references to supplied sources."""
-        source_payload = [
-            source.model_dump(mode="json") for source in sources
-        ]
+        source_payload = [source.model_dump(mode="json") for source in sources]
         prompt = (
             "Normalize the following source materials into this JSON shape: "
             '{"product_name": string|null, "product_description": string|null, '

@@ -28,7 +28,7 @@ Log HTTP có mã request, phương thức, mẫu route, trạng thái và thời
 
 ### D-008: Tạm hoãn giao diện Studio/Workbench
 
-FastAPI phục vụ trang HTML trống tại `/`; các tệp CSS mockup cũ chưa được trang sử dụng. Không có JavaScript giao diện gọi API. Các API backend không có xác thực và chỉ nên chạy trên loopback. Mọi lời gọi nhà cung cấp có thể phát sinh phí.
+FastAPI phục vụ bộ khung giao diện sáng tại `/` và tài nguyên giao diện dưới `/static/`. Thanh bên có thể thu gọn; giao diện chưa gọi API tính năng. Các API backend không có xác thực và chỉ nên chạy trên loopback. Mọi lời gọi nhà cung cấp có thể phát sinh phí.
 
 ## Câu hỏi còn mở
 

@@ -135,6 +135,8 @@ def test_root_page_and_brand_assets_do_not_shadow_api_or_docs(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     (tmp_path / "index.html").write_text("<main>Root page fixture</main>")
+    (tmp_path / "app.css").write_text("body { color: inherit; }")
+    (tmp_path / "app.js").write_text("window.fixtureLoaded = true;")
     brand = tmp_path / "brand"
     brand.mkdir()
     (brand / "wiseai-mark.svg").write_text("<svg></svg>")
@@ -143,6 +145,8 @@ def test_root_page_and_brand_assets_do_not_shadow_api_or_docs(
     client, _, _, _ = make_client(settings, monkeypatch)
 
     assert "Root page fixture" in client.get("/").text
+    assert client.get("/static/app.css").text == "body { color: inherit; }"
+    assert client.get("/static/app.js").text == "window.fixtureLoaded = true;"
     assert client.get("/brand/wiseai-mark.svg").text == "<svg></svg>"
     assert client.get("/health").json() == {"status": "ok"}
     assert client.post("/api/v1/qa", json={"question": "hello"}).status_code == 200
@@ -223,9 +227,7 @@ def test_missing_credentials_return_service_unavailable(
     assert client.post("/api/v1/research", json={"query": "topic"}).status_code == 503
     assert client.post("/api/v1/images", json={"prompt": "a fox"}).status_code == 503
     assert (
-        client.post(
-            "/api/v1/intake/text", json={"text": "product notes"}
-        ).status_code
+        client.post("/api/v1/intake/text", json={"text": "product notes"}).status_code
         == 503
     )
     assert (
@@ -362,8 +364,7 @@ def test_intake_text_and_files_return_extractions(
         "image",
     ]
     assert all(
-        source["status"] == "completed"
-        for source in files_response.json()["sources"]
+        source["status"] == "completed" for source in files_response.json()["sources"]
     )
 
 
@@ -393,8 +394,7 @@ def test_intake_files_enforce_file_count_limit(
 ) -> None:
     client, _, _, _ = make_client(settings, monkeypatch)
     files = [
-        ("files", (f"note-{index}.txt", b"note", "text/plain"))
-        for index in range(11)
+        ("files", (f"note-{index}.txt", b"note", "text/plain")) for index in range(11)
     ]
 
     response = client.post("/api/v1/intake/files", files=files)
@@ -430,9 +430,7 @@ def test_intake_files_calls_llm_concurrently(
     )
 
     assert response.status_code == 200
-    assert all(
-        source["status"] == "completed" for source in response.json()["sources"]
-    )
+    assert all(source["status"] == "completed" for source in response.json()["sources"])
     assert llm.max_active_calls == 3
 
 
@@ -519,6 +517,4 @@ def test_intake_normalization_rejects_unknown_source_ids(
     )
 
     assert response.status_code == 502
-    assert response.json() == {
-        "detail": "The configured provider request failed."
-    }
+    assert response.json() == {"detail": "The configured provider request failed."}

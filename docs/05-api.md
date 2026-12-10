@@ -4,6 +4,8 @@
 
 Khởi động API bằng `make start`. Mặc định, API lắng nghe tại `127.0.0.1:8000`. Mở <http://127.0.0.1:8000/docs> để dùng Swagger UI, <http://127.0.0.1:8000/redoc> để dùng ReDoc hoặc <http://127.0.0.1:8000/openapi.json> để xem schema OpenAPI.
 
+Trang chủ `/` hiển thị bộ khung giao diện WiseAI. Giao diện và CSS token được phục vụ cùng máy chủ dưới `/static/`; thanh bên có thể thu gọn trên màn hình lớn hoặc mở/đóng trên điện thoại. Các thao tác giao diện chưa gọi API tính năng.
+
 Trước khi khởi động, chạy `make env` nếu chưa có `.env`, thêm khóa nhà cung cấp vào tệp này, rồi chạy `make setup` nếu cần đồng bộ thư viện. `make env` không ghi đè `.env` hiện hữu.
 
 API dùng để thử nghiệm cục bộ. API chưa có xác thực hoặc giới hạn tần suất. Chỉ chạy trên loopback; lời gọi nhà cung cấp có thể phát sinh phí.
@@ -29,7 +31,7 @@ FastAPI cũng phục vụ trang gốc và tệp thương hiệu. Các route này
 
 | Phương thức và đường dẫn | Chức năng |
 | --- | --- |
-| `GET /` | Trả trang HTML trống làm điểm bắt đầu cho giao diện sau này. |
+| `GET /` | Trả bộ khung giao diện WiseAI. |
 | `GET /brand/{path}` | Phục vụ tệp thương hiệu từ `assets/brand/`. |
 
 Các route tiếp nhận đầu vào là những bước độc lập, không tạo hoặc lưu một content run. Pipeline tương lai có thể gọi chúng theo thứ tự và truyền các nguồn đã trích xuất sang bước chuẩn hóa. Quy trình nội dung đầy đủ chưa được triển khai. Trang `/` không gửi request tới API.

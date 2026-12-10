@@ -213,9 +213,7 @@ def create_router(settings, intake: IntakeService) -> APIRouter:
                 source_type = "image"
             else:
                 source_type = "unknown"
-            pending_sources.append(
-                (source_id, source_name, source_type, file_bytes)
-            )
+            pending_sources.append((source_id, source_name, source_type, file_bytes))
 
         sources = await asyncio.gather(
             *(
@@ -243,9 +241,7 @@ def create_router(settings, intake: IntakeService) -> APIRouter:
         ),
         responses=provider_error_responses(),
     )
-    async def normalize_sources(
-        payload: NormalizationRequest, http_request: Request
-    ):
+    async def normalize_sources(payload: NormalizationRequest, http_request: Request):
         require_provider_key(settings.llm_api_key, "Text model", "LLM_API_KEY")
         normalized_input = await provider_call(
             lambda: intake.normalize(payload.sources),

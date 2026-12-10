@@ -165,6 +165,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         StaticFiles(directory=BRAND_DIR, check_dir=False),
         name="brand-assets",
     )
+    app.mount(
+        "/static",
+        StaticFiles(directory=WEB_DIR, check_dir=False, html=False),
+        name="web-assets",
+    )
 
     return app
 

@@ -5,9 +5,42 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg">
   <link rel="icon" type="image/x-icon" href="/brand/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/app.css">
   <title>WiseAI</title>
 </head>
 <body>
-  <main id="app"></main>
+  <div class="window">
+    <aside class="sidebar" id="sidebar" aria-label="Thanh bên">
+      <div class="sidebar-top">
+        <a class="brand" href="/" aria-label="WiseAI, trang chủ">
+          <img class="brand-mark" src="/brand/wiseai-mark.svg" alt="">
+          <span class="brand-name">WiseAI</span>
+        </a>
+        <button class="icon-button sidebar-toggle" id="sidebar-toggle" type="button"
+                aria-label="Thu gọn thanh bên" title="Thu gọn thanh bên"
+                aria-controls="sidebar" aria-expanded="true">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>
+        </button>
+      </div>
+      <div class="sidebar-section">
+        <p class="section-label">Không gian</p>
+        <a class="nav-item is-current" href="/" aria-label="Tổng quan" title="Tổng quan" aria-current="page">
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 5.75h12M4 10h12M4 14.25h7"/></svg>
+          <span>Tổng quan</span>
+        </a>
+      </div>
+    </aside>
+
+    <button class="mobile-sidebar-toggle" id="mobile-sidebar-toggle" type="button"
+            aria-label="Mở thanh bên" aria-controls="sidebar" aria-expanded="false">
+      <img src="/brand/wiseai-mark.svg" alt="">
+    </button>
+
+    <main class="main-area">
+      <section class="workspace" aria-label="Không gian làm việc"></section>
+    </main>
+  </div>
+  <script src="/static/app.js" defer></script>
 </body>
 </html>

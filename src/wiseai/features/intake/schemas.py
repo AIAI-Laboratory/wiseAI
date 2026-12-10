@@ -80,9 +80,7 @@ class NormalizationRequest(RequestModel):
     sources: list[SourceMaterial] = Field(
         min_length=1,
         max_length=20,
-        description=(
-            "Các nguồn đã trích xuất. Tổng content không vượt 200.000 ký tự."
-        ),
+        description=("Các nguồn đã trích xuất. Tổng content không vượt 200.000 ký tự."),
     )
 
     @model_validator(mode="after")

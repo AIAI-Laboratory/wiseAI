@@ -1,26 +1,25 @@
-# Goals and scope
+# Mục tiêu và phạm vi
 
-## Current API capabilities
+## Các chức năng API hiện có
 
-The current application exposes these provider-backed operations:
+Ứng dụng hiện đăng ký các thao tác gọi nhà cung cấp sau:
 
-- Text Q&A through the configured text model.
-- Web search through Tavily.
-- Research synthesis by passing search excerpts to the text model.
-- Image generation through the configured image model.
-- Synchronous content workflow for plan, copy, and selected image generation.
+- Hỏi đáp bằng văn bản qua model đã cấu hình.
+- Tìm kiếm web qua Tavily.
+- Tổng hợp nghiên cứu bằng cách gửi trích đoạn tìm kiếm tới model văn bản.
+- Tạo ảnh qua model đã cấu hình.
 
-The content workflow creates local runs and retains validated uploads, creative plans, generated copy, and generated images for 30 days. Other API operations remain request/response calls. See the [API reference](05-api.md) for request limits, response shapes, and errors.
+Router quy trình nội dung và giao diện Studio có trong kho mã, nhưng `create_app()` chưa đăng ký router. API đang chạy chưa hỗ trợ request của quy trình nội dung. Xem [tài liệu API](05-api.md) để biết giới hạn request, cấu trúc response và lỗi của các route đã đăng ký.
 
-## Product direction
+## Định hướng sản phẩm
 
-The synchronous POC connects a brief and search excerpts to a reviewable plan and gated copy/image generation. `/api/v1/research` remains a separate search-plus-synthesis endpoint. The content workflow stores facts as an empty list because search excerpts are not verified; caller-supplied platform and language strings are not allowlisted. The POC has no plan-edit endpoint, retry/resume operation, authenticated approvals, or publication.
+Quy trình dự kiến bắt đầu từ brief và bộ tài nguyên do người dùng chuẩn bị, sau đó lần lượt duyệt tài nguyên, nghiên cứu, lập kế hoạch sáng tạo và tạo nội dung theo yêu cầu, với các điểm xác nhận của người dùng. Đây không phải dịch vụ biến một liên kết thành chiến dịch hoàn chỉnh. Việc nhận folder và trích xuất tài liệu hoặc ảnh của người dùng vẫn đang được nghiên cứu, chưa phải chức năng hiện có. Trích đoạn tìm kiếm không phải dữ kiện đã xác minh. Prototype quy trình nội dung chưa có bước duyệt gắn với danh tính, chức năng thử lại/tiếp tục hoặc đăng bài.
 
-## Outside the current implementation
+## Chưa nằm trong phần đã triển khai
 
-- A product-facing web UI or Studio. A local API testing Workbench is served at `/`; it is an operator tool, not part of the product experience.
-- Authenticated approvals, run ownership, retry/resume, and database-backed history.
-- Authentication, authorization, or rate limiting.
-- Public deployment configuration.
+- Quy trình Studio hoạt động xuyên suốt. Giao diện Studio được phục vụ tại `/`, nhưng API của quy trình chưa được đăng ký.
+- Duyệt có xác thực, quyền sở hữu lượt chạy, thử lại/tiếp tục và lịch sử dựa trên cơ sở dữ liệu.
+- Xác thực, phân quyền hoặc giới hạn tần suất.
+- Cấu hình triển khai công khai.
 
-The Make targets bind the API to `127.0.0.1`. Do not expose this test API publicly without deciding and implementing the required access controls.
+Các lệnh Make gắn API với `127.0.0.1`. Không đưa API thử nghiệm này ra mạng công khai khi chưa xác định và triển khai các biện pháp kiểm soát truy cập cần thiết.

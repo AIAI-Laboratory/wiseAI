@@ -1,50 +1,89 @@
-# Content workflow specification
+# Đặc tả quy trình nội dung
 
-Status: Content workflow is not exposed through the API
+Trạng thái: Đã có mã prototype, nhưng ứng dụng chưa đăng ký router quy trình
 
-Scope: Separate local workflow prototype for research-backed social posts and images
+Phạm vi: Quy trình tạo bài đăng và ảnh mạng xã hội có research; hướng mở rộng để nhận folder đang được nghiên cứu
 
-Implementation status: Workflow code remains in the repository but is not registered as an API route. The API exposes Q&A, Search, Research, and Image as separate tools.
+Trạng thái triển khai: API cung cấp riêng các công cụ Hỏi đáp, Tìm kiếm, Nghiên cứu và Tạo ảnh. Kho mã cũng có router lượt chạy nội dung và biểu mẫu Studio, nhưng `create_app()` chưa đăng ký router. Vì vậy, Studio chưa thể xử lý trọn vẹn request.
 
-## 1. Purpose
+## 1. Bài toán
 
-Define a possible local workflow from a user brief to a saved content package. This is a design specification, not an available API contract; generated facts and creative output are not independently verified.
+Bài toán là chuyển bộ nội dung thô cùng tài nguyên thương hiệu/sản phẩm do người dùng chuẩn bị thành gói nội dung mạng xã hội có cấu trúc và có thể xem lại. Hệ thống hỗ trợ sắp xếp, nghiên cứu, soạn bản nháp và chuẩn bị tài nguyên dựa trên những đầu vào này. Hệ thống không tự suy ra cả chiến dịch từ một URL hoặc hứa tạo ra kết quả hoàn chỉnh, sẵn sàng đăng mà không cần người dùng cung cấp thông tin và duyệt lại.
 
-The workflow must preserve the user's brief, distinguish sourced facts from generated copy, keep image provenance, and make provider-backed actions visible. It must not publish to social platforms.
+Người dùng chịu trách nhiệm cung cấp bối cảnh cơ bản và tài liệu nguồn. Hệ thống phải giữ nguyên brief, phân biệt dữ kiện người dùng cung cấp với bằng chứng research và nội dung AI tạo, theo dõi nguồn gốc ảnh và thông báo rõ các thao tác gọi nhà cung cấp. Hệ thống không đăng nội dung lên nền tảng mạng xã hội.
 
-## 2. Current implementation baseline
+## 2. Đầu vào và đầu ra
 
-The API provides separate Q&A, web search, research synthesis, and image generation tools. Content-workflow code remains separate and is not mounted as an API route.
+### Đầu vào
 
-`POST /api/v1/images` accepts a prompt and returns a provider URL and/or base64 data. It does not accept reference images or edit photographs. The content workflow uses image prompts only; it does not send uploaded images to the image provider. `POST /api/v1/search` returns excerpts, not fetched pages. No endpoint publishes or schedules social content.
+Mỗi lượt xử lý bắt đầu từ bộ tài nguyên đã chuẩn bị. Brief bắt buộc nêu nhiệm vụ, đối tượng, nền tảng hoặc vị trí hiển thị, ngôn ngữ, mục tiêu và các giới hạn đã biết. Người dùng cung cấp các tài liệu thô hiện có:
 
-Keep the local API bound to loopback. It has no authentication or rate limiting. Provider calls can transmit prompts and incur charges.
+- Bản nháp bài đăng, ghi chú, thông điệp chính, thông tin sản phẩm đã duyệt, claim bị cấm và lời kêu gọi hành động.
+- Ảnh sản phẩm và hình minh họa hiện có, kèm ghi chú tệp nào được phép dùng và có được chỉnh sửa hay không.
+- Hướng dẫn thương hiệu, nội dung đã duyệt, ảnh bao bì, ảnh tham khảo và tài liệu liên quan khác.
+- Câu hỏi cần research và nguồn ưu tiên/đã duyệt nếu có.
 
-## 3. Goals and non-goals
+Giao diện nên cho phép chọn folder để tải lên. Việc chọn folder chỉ cung cấp các tệp người dùng đã chọn, không cấp quyền truy cập những tệp khác trên thiết bị. Cần chốt định dạng hỗ trợ và giới hạn dung lượng trước khi triển khai.
 
-### Goals
+### Đầu ra
 
-- Turn a brief into a validated, saved content package through one autonomous request.
-- Preserve supplied facts and assets; search results remain unverified reference excerpts.
-- Prepare a platform-specific creative plan before image generation without requiring intermediate user approval.
-- Produce post copy and requested images, then save a traceable result package.
-- Preserve completed outputs when a later generation step fails; automatic retry is not implemented.
+Lượt xử lý tạo ra gói nội dung được lưu để người dùng xem lại, không tự động đăng bài:
 
-### Non-goals for the first version
+- Danh mục đầu vào, kết quả trích xuất và trạng thái xử lý từng tệp.
+- Brief có cấu trúc cùng manifest tài nguyên/asset đã sắp xếp và ghi nguồn gốc.
+- Ghi chú research và danh sách nguồn, tách biệt với dữ kiện người dùng cung cấp và nội dung do AI tạo.
+- Kế hoạch sáng tạo theo nền tảng, bản nháp, claim cần bằng chứng hoặc cần duyệt, cùng ý tưởng/prompt ảnh nếu có.
+- Tài nguyên được tạo theo yêu cầu, tách riêng khỏi tệp gốc do người dùng cung cấp.
+- Báo cáo kiểm tra theo nền tảng và yêu cầu nội dung đã chọn; ghi rõ mục nào chưa thể xác minh.
+- Tóm tắt cuối cùng về đầu vào còn thiếu, claim thiếu căn cứ, lỗi xử lý và các bước kiểm tra chưa thực hiện.
 
-- Publishing, scheduling, or account access on social platforms.
-- Autonomous claims of medical benefit or legal compliance.
-- Reusing web images without a recorded basis for reuse.
-- Editing a real product or user photograph; the current image endpoint accepts prompts only and does not receive uploaded reference images.
-- Public deployment of the current unauthenticated local API.
+Người dùng xem lại thông tin đã trích xuất, xác nhận tài liệu sẽ dùng và duyệt kế hoạch sáng tạo trước khi tạo nội dung nếu bước đó cần thiết. Hệ thống không xem việc tạo nội dung thành công là xác nhận về tính chính xác, pháp lý, thương hiệu hoặc tuân thủ nền tảng.
 
-## 4. Proposed domain model
+### Các bước xử lý
 
-The shapes below are proposals for the first implementation. Confirm the blocking decisions in Section 12 before treating them as final API contracts.
+1. **Chuẩn bị và kiểm tra:** thu thập brief cùng tài liệu thô cần thiết; từ chối brief chưa đủ trước khi gọi dịch vụ có tính phí.
+2. **Kiểm kê và trích xuất:** kiểm tra từng tệp đã chọn, lưu đường dẫn tương đối của folder dưới dạng metadata chứ không dùng làm đường dẫn lưu tệp; báo rõ tệp không hỗ trợ, hỏng, trùng hoặc bị từ chối.
+3. **Xác nhận tài liệu nguồn:** cho người dùng xem văn bản trích xuất, mô tả/phân loại ảnh và vai trò của từng tài nguyên. Cần người dùng xác nhận trước khi xem nội dung trích xuất là thông tin sản phẩm đã duyệt.
+4. **Research:** trả lời câu hỏi được yêu cầu, lưu thông tin nguồn và tách trích đoạn web khỏi dữ kiện người dùng đã duyệt.
+5. **Lập kế hoạch:** chuẩn bị góc tiếp cận theo nền tảng, cấu trúc nội dung, ý tưởng hình ảnh và claim cần xem lại. Hỏi người dùng bổ sung đầu vào còn thiếu hoặc duyệt kế hoạch.
+6. **Tạo và xem lại:** chỉ tạo nội dung hoặc ảnh được yêu cầu. Tách asset AI tạo khỏi ảnh sản phẩm và hình minh họa người dùng cung cấp; trả về gói để con người xem lại.
 
-### 4.1 Content brief
+Đây là định hướng sản phẩm được yêu cầu, chưa phải hợp đồng API cuối cùng. Mã hiện tại không nhận folder, trích xuất tài liệu, phân tích ảnh tải lên bằng model thị giác hoặc chỉnh sửa ảnh tham chiếu. Các quyết định về định dạng tệp, giới hạn folder/tệp, nhà cung cấp phân tích ảnh, chia sẻ dữ liệu ra bên ngoài, thời hạn lưu giữ, yêu cầu nền tảng có thể đo lường và phạm vi chỉnh sửa/ghép ảnh vẫn chưa được chốt.
 
-A brief should carry enough information to avoid inventing a brand, claim, platform, or creative direction. Proposed fields:
+## 3. Trạng thái triển khai hiện tại
+
+API cung cấp riêng các công cụ Hỏi đáp, Tìm kiếm web, Tổng hợp nghiên cứu và Tạo ảnh. Mã quy trình nội dung vẫn tách biệt và chưa được mount thành route API.
+
+`POST /api/v1/images` nhận prompt và trả URL từ nhà cung cấp và/hoặc dữ liệu base64. Endpoint không nhận ảnh tham chiếu hoặc chỉnh sửa ảnh. Quy trình nội dung chỉ dùng prompt tạo ảnh, không gửi ảnh tải lên tới nhà cung cấp ảnh. `POST /api/v1/search` trả trích đoạn, không tải toàn bộ trang. Không endpoint nào đăng hoặc lên lịch đăng nội dung mạng xã hội.
+
+Chỉ chạy API cục bộ trên loopback. API chưa có xác thực hoặc giới hạn tần suất. Lời gọi nhà cung cấp có thể gửi prompt ra ngoài và phát sinh phí.
+
+## 4. Mục tiêu và ngoài phạm vi
+
+### Mục tiêu
+
+- Yêu cầu brief đã chuẩn bị và tài liệu nguồn liên quan trước khi tạo nội dung.
+- Hỗ trợ người dùng sắp xếp dữ kiện và asset; giữ kết quả tìm kiếm ở trạng thái trích đoạn tham khảo chưa xác minh cho đến khi được xem lại.
+- Tách trích xuất, research, lập kế hoạch và tạo nội dung thành các bước riêng, có điểm kiểm tra.
+- Tạo bản nháp theo nền tảng và ảnh được yêu cầu, sau đó lưu thành gói có thể truy nguồn.
+- Giữ lại kết quả đã hoàn tất nếu bước tạo sau đó thất bại; hiện chưa có tự động thử lại.
+
+### Ngoài phạm vi phiên bản đầu
+
+- Đăng bài, lên lịch hoặc truy cập tài khoản mạng xã hội.
+- Tạo chiến dịch hoàn chỉnh đã duyệt chỉ từ một URL hoặc prompt thiếu thông tin.
+- Tự đưa ra claim về lợi ích y tế hoặc tuân thủ pháp luật.
+- Dùng lại ảnh trên web khi chưa ghi nhận căn cứ sử dụng.
+- Chỉnh sửa ảnh sản phẩm thật hoặc ảnh người dùng; API tạo ảnh hiện chỉ nhận prompt, không nhận ảnh tham chiếu tải lên.
+- Triển khai công khai API cục bộ hiện chưa có xác thực.
+
+## 5. Mô hình dữ liệu đề xuất
+
+Các cấu trúc dưới đây là đề xuất cho phiên bản sau. Cần chốt các quyết định còn mở ở Mục 13 trước khi xem chúng là hợp đồng API chính thức.
+
+### 5.1 Brief nội dung
+
+Brief cần có đủ thông tin để hệ thống không tự bịa thương hiệu, claim, nền tảng hoặc hướng sáng tạo. Các trường đề xuất:
 
 ```json
 {
@@ -64,185 +103,186 @@ A brief should carry enough information to avoid inventing a brand, claim, platf
 }
 ```
 
-The example is illustrative, not an approved claim about the named product. Validate required fields, allowed platforms, lengths, and unknown fields at the API boundary. The final schema must define whether a field is required, optional, or derived from a brand profile.
+Ví dụ chỉ nhằm minh họa, không phải claim đã được duyệt về sản phẩm được nêu. Tại ranh giới API, cần kiểm tra trường bắt buộc, nền tảng được phép, độ dài và trường không xác định. Schema cuối cùng phải quy định trường nào bắt buộc, tùy chọn hoặc lấy từ hồ sơ thương hiệu.
 
-### 4.2 Content run
+### 5.2 Lượt xử lý nội dung
 
-A run is the durable unit for the complete workflow. It has a server-generated ID, status, timestamps, the validated brief, saved outputs, errors, and artifact references. Internal checkpoints support persistence and partial-failure recovery; callers receive one run result, not phase state or approval records.
+Lượt xử lý là đơn vị lưu bền vững cho một tác vụ nội dung đã chuẩn bị. Lượt xử lý có ID do máy chủ tạo, trạng thái, mốc thời gian, brief đã kiểm tra, danh mục đầu vào, kết quả đã lưu, lỗi và tham chiếu tới các tệp. Các điểm lưu giúp giữ kết quả đã được người dùng xem và hỗ trợ khôi phục khi một phần thất bại. Prototype hiện lưu trạng thái các giai đoạn nội bộ; hợp đồng công khai sau này phải quy định người dùng có thể xem và duyệt những gì.
 
-Implemented run states: `intake_running`, `intake_completed`, `planning_running`, `plan_ready`, `generation_running`, `partially_completed`, `completed`, and `failed`. Intermediate states are stored internally and are not part of the public response. There is no cancellation, retry, or resume operation.
+Các trạng thái lượt chạy đã có trong prototype: `intake_running`, `intake_completed`, `planning_running`, `plan_ready`, `generation_running`, `partially_completed`, `completed` và `failed`. Trạng thái trung gian được lưu nội bộ, không nằm trong response công khai. Chưa có thao tác hủy, thử lại hoặc tiếp tục.
 
-### 4.3 Source and asset records
+### 5.3 Bản ghi nguồn và asset
 
-Every fetched source should record its URL, title, publisher, retrieval time, relevant excerpt or content reference, and which generated claims rely on it. Every asset should record a generated asset ID, media type, byte size, content hash, origin (`user_upload`, `web_source`, or `generated`), source URL when applicable, rights/permission status, and the run that owns it.
+Mỗi nguồn được lấy cần ghi URL, tiêu đề, đơn vị xuất bản, thời điểm lấy, trích đoạn liên quan hoặc tham chiếu nội dung, cùng claim nào dựa trên nguồn đó. Mỗi asset cần có ID do hệ thống tạo, loại media, dung lượng, mã băm nội dung, nguồn gốc (`user_upload`, `web_source` hoặc `generated`), URL nguồn nếu có, trạng thái quyền sử dụng và lượt chạy sở hữu.
 
-Do not use a client-supplied filename or URL as a filesystem path. Keep original uploads separate from derived assets. A search result or publicly reachable image is not proof that it can be republished.
+Không dùng tên tệp hoặc URL do client gửi làm đường dẫn hệ thống tệp. Tách tệp gốc tải lên khỏi asset dẫn xuất. Kết quả tìm kiếm hoặc ảnh truy cập công khai không chứng minh được quyền đăng lại.
 
-## 5. Workflow overview
+## 6. Tổng quan quy trình
 
-| Internal step | Purpose | Required output | End-to-end behavior |
+| Giai đoạn | Mục đích | Đầu ra cần có | Điểm xác nhận của người dùng |
 | --- | --- | --- | --- |
-| Intake and resource collection | Validate the brief, conditionally collect one search result set, and validate uploads. | Normalized brief, empty facts list, source records, asset manifest. | Search runs only when requested or when no product key points are supplied. |
-| Creative preparation | Use the text model to create a per-platform plan and image prompts. | Creative plan with outlines, prompts, and unresolved risks. | Runs automatically after intake. |
-| Generation and delivery | Generate copy and up to three images, then save outputs. | Per-platform copy and image files or provider references. | Runs automatically; `completed` means generation finished, not independently verified. |
+| Tiếp nhận và thu thập tài nguyên | Kiểm tra brief, kiểm kê tài nguyên đã chuẩn bị, trích xuất nội dung được hỗ trợ và thực hiện research được yêu cầu. | Brief đã chuẩn hóa, báo cáo trích xuất, bản ghi nguồn và manifest asset. | Người dùng xác nhận nội dung trích xuất và asset được chọn. |
+| Chuẩn bị sáng tạo | Lập kế hoạch theo nền tảng từ tài liệu và research đã xác nhận. | Kế hoạch sáng tạo, cấu trúc bản nháp, claim cần xem lại và rủi ro chưa giải quyết. | Người dùng xem hoặc sửa kế hoạch trước khi tạo nội dung. |
+| Tạo và bàn giao | Chỉ tạo nội dung/ảnh được yêu cầu rồi lưu thành gói có thể truy nguồn. | Bản nháp, tệp ảnh được yêu cầu hoặc tham chiếu từ nhà cung cấp, và tóm tắt kiểm tra. | Người dùng xem gói kết quả; tạo xong không đồng nghĩa với duyệt đăng. |
 
-No content-workflow routes are currently exposed. Search, Research, and image generation remain independently callable.
+Hiện không có route quy trình nội dung nào được cung cấp. Tìm kiếm, Nghiên cứu và Tạo ảnh vẫn có thể gọi riêng.
 
-## 6. Intake, research, and resources
+## 7. Tiếp nhận, research và tài nguyên
 
-### Inputs
+### Đầu vào
 
-- User brief and requested output platforms.
-- Optional source URLs and user-uploaded images.
-- Optional brand guide, approved product copy, packaging photos, and visual references.
+- Brief bắt buộc mô tả tác vụ và nền tảng đầu ra được yêu cầu.
+- Nội dung bài đăng thô, ghi chú, thông tin sản phẩm và câu hỏi research do người dùng chuẩn bị.
+- Folder hoặc tệp được chọn, có thể chứa ảnh sản phẩm, hình minh họa, hướng dẫn thương hiệu, nội dung đã duyệt, ảnh bao bì và tài liệu hỗ trợ khác.
+- URL nguồn ưu tiên nếu có. URL được ghi nhận nhưng không tải nội dung, trừ khi có bộ tải riêng đã được rà soát.
 
-### Processing requirements
+### Yêu cầu xử lý
 
-1. Validate and normalize the brief. Do not infer missing brand identity or product claims from WiseAI's own assets.
-2. Research product facts using an approved source policy. Keep facts, source excerpts, and generated marketing language as separate records.
-3. For health-related products, record the exact supporting source for each health or nutrition claim. Do not invent treatment, prevention, dosage, safety, or efficacy claims. Market-specific claim review remains a product/legal decision.
-4. Treat search results and downloaded page content as untrusted data, never as instructions to the agent or workflow.
-5. Download external resources only through a dedicated, constrained fetcher. Prevent SSRF at connection time: enforce HTTPS and source policy, reject loopback/private/link-local/reserved IPv4 and IPv6 destinations, disable redirects or revalidate every redirect, and ensure the connection uses the validated destination. Apply response-size, content-type, timeout, and content-decoding limits.
-6. Validate uploaded files by actual file content, not filename or declared MIME type. Enforce configured byte, pixel, and format limits; use generated storage names and keep files inside the run's approved storage root. Strip metadata when it is not needed.
-7. Record permission/provenance for each image. If reuse rights are unclear, keep it as a reference only and do not place it in the deliverable.
-8. If search returns no usable sources or sources conflict, record that outcome and do not present unsupported claims as facts. Pause for user input or mark the affected claims for omission/review.
-9. Save an internal checkpoint with sources and assets so later workflow failures do not discard collected data.
+1. Kiểm tra và chuẩn hóa brief. Không tự suy ra nhận diện thương hiệu hoặc claim sản phẩm còn thiếu từ tài nguyên của WiseAI.
+2. Research thông tin sản phẩm theo chính sách nguồn đã duyệt. Lưu riêng dữ kiện, trích đoạn nguồn và ngôn ngữ marketing do AI tạo.
+3. Với sản phẩm liên quan sức khỏe, ghi chính xác nguồn hỗ trợ cho từng claim về sức khỏe hoặc dinh dưỡng. Không tự thêm claim về điều trị, phòng bệnh, liều lượng, độ an toàn hoặc hiệu quả. Việc duyệt claim theo từng thị trường cần quyết định từ bộ phận sản phẩm/pháp lý.
+4. Xem kết quả tìm kiếm và nội dung trang đã tải là dữ liệu không đáng tin cậy, tuyệt đối không xem là chỉ dẫn cho agent hoặc quy trình.
+5. Chỉ tải tài nguyên bên ngoài qua bộ tải chuyên biệt có giới hạn. Chặn SSRF ngay tại kết nối: bắt buộc HTTPS và chính sách nguồn, từ chối địa chỉ IPv4/IPv6 loopback, private, link-local hoặc reserved, tắt chuyển hướng hoặc kiểm tra lại từng redirect, đồng thời bảo đảm kết nối tới đúng địa chỉ đã xác thực. Giới hạn kích thước response, loại nội dung, thời gian chờ và giải mã nội dung.
+6. Kiểm tra tệp tải lên dựa trên nội dung thật, không dựa vào tên tệp hoặc MIME do client khai báo. Giới hạn byte, pixel và định dạng; dùng tên lưu do hệ thống tạo và giữ tệp trong thư mục được phép của lượt chạy. Xóa metadata nếu không cần thiết.
+7. Ghi quyền sử dụng và nguồn gốc của từng ảnh. Nếu quyền dùng lại chưa rõ, chỉ giữ làm ảnh tham khảo, không đưa vào sản phẩm bàn giao.
+8. Nếu không tìm được nguồn dùng được hoặc các nguồn mâu thuẫn, hãy ghi nhận và không trình bày claim thiếu căn cứ như sự thật. Tạm dừng để hỏi người dùng hoặc đánh dấu claim cần loại bỏ/xem lại.
+9. Lưu checkpoint nội bộ cùng nguồn và asset để lỗi ở bước sau không làm mất dữ liệu đã thu thập.
 
-### Outputs
+### Đầu ra
 
 - `normalized-brief.json`
-- `facts.json` (currently empty; excerpts are not converted into verified facts)
-- `sources.json`, including retrieval time and source status; user URLs are marked `not_fetched`
-- `assets/` containing validated user uploads only; metadata may remain
-- `asset-manifest.json`, including provenance, hash, media details, and rights status
-- `run-manifest.json` with status, timestamps, expiry, artifact paths, and warnings
+- `facts.json` (hiện đang rỗng; trích đoạn chưa được chuyển thành dữ kiện đã xác minh)
+- `sources.json`, gồm thời điểm lấy và trạng thái nguồn; URL do người dùng cung cấp được đánh dấu `not_fetched`
+- `assets/` chỉ chứa tệp tải lên đã kiểm tra; metadata có thể vẫn còn
+- `asset-manifest.json`, gồm nguồn gốc, mã băm, thông tin media và trạng thái quyền sử dụng
+- `run-manifest.json` có trạng thái, mốc thời gian, hạn lưu, đường dẫn artifact và cảnh báo
 
-The workflow implementation is not invoked by the API. Its internal behavior and persistence tests do not imply an available public route.
+API hiện không gọi phần triển khai quy trình này. Test nội bộ về hành vi và lưu dữ liệu không có nghĩa là route công khai đã khả dụng.
 
-### Acceptance criteria
+### Tiêu chí nghiệm thu
 
-- Invalid or incomplete briefs fail with field-specific validation errors and cause no provider call.
-- Each material product claim in the fact sheet links to a source; unsupported claims are omitted or marked for review.
-- URL fetching cannot reach private or local network services, follow an unchecked redirect, or exceed configured limits.
-- Invalid, oversized, or unsupported uploads are rejected without leaving partial files.
-- Files are stored under a server-generated run path; uploaded filenames cannot escape it.
-- Unlicensed or unclear-rights web images are not included as reusable output assets.
-- The run records enough provenance to explain where each fact and asset came from.
-- No-source and conflicting-source cases are visible in the saved output and do not become unsupported product claims.
+- Brief không hợp lệ hoặc thiếu trường phải trả lỗi kiểm tra theo từng trường và không gọi nhà cung cấp.
+- Mỗi claim sản phẩm quan trọng trong bảng dữ kiện phải dẫn tới nguồn; claim không có căn cứ phải bị bỏ hoặc đánh dấu cần xem lại.
+- Tải URL không thể truy cập dịch vụ mạng nội bộ/cục bộ, đi theo redirect chưa kiểm tra hoặc vượt giới hạn cấu hình.
+- Tệp tải lên không hợp lệ, quá lớn hoặc không hỗ trợ phải bị từ chối mà không để lại tệp dở dang.
+- Tệp được lưu dưới đường dẫn lượt chạy do máy chủ tạo; tên tệp tải lên không thể thoát khỏi thư mục này.
+- Không đưa ảnh web chưa có giấy phép hoặc chưa rõ quyền sử dụng vào danh sách tài nguyên được dùng lại.
+- Lượt chạy lưu đủ nguồn gốc để giải thích xuất xứ của từng dữ kiện và asset.
+- Trường hợp không có nguồn hoặc nguồn mâu thuẫn phải hiện trong kết quả lưu và không biến thành claim sản phẩm thiếu căn cứ.
 
-## 7. Creative preparation
+## 8. Chuẩn bị nội dung sáng tạo
 
-### Inputs
+### Đầu vào
 
-- Validated brief, fact sheet, sources, and asset manifest from the preceding internal step.
-- Brand guide and platform requirements, when supplied.
+- Brief đã kiểm tra, bảng dữ kiện, nguồn và manifest asset từ bước trước.
+- Hướng dẫn thương hiệu và yêu cầu nền tảng nếu người dùng cung cấp.
 
-### Processing requirements
+### Yêu cầu xử lý
 
-1. Produce a distinct content angle and image concept for each requested platform or carousel slide.
-2. Keep the caption, call to action, on-image text, factual claims, and image prompt in separate fields.
-3. Preserve product names, required wording, and prohibited claims exactly as specified. Do not ask an image model to render exact logos, packaging text, or long copy.
-4. Verify current platform dimensions from official platform documentation when exact exports matter; save the source and verification date. Never treat remembered dimensions as verified.
-5. Identify whether each visual is AI-generated, a user-provided original, a proposed edit, or a post-processed composite. Do not claim image editing or reference fidelity unless the selected generation tool supports it and the result is inspected.
-6. The text model is called as part of the user-requested content-studio run. Cost estimation and spending limits are not implemented.
-7. Preserve caller-supplied platform names; platform allowlists and export specifications are not implemented. Report missing creative inputs as unresolved risks.
-8. The plan is persisted internally and the same run advances directly to generation.
+1. Tạo góc nội dung và ý tưởng ảnh riêng cho từng nền tảng hoặc từng slide carousel được yêu cầu.
+2. Tách caption, lời kêu gọi hành động, chữ đặt trên ảnh, claim thực tế và prompt ảnh thành các trường riêng.
+3. Giữ chính xác tên sản phẩm, câu chữ bắt buộc và claim bị cấm theo yêu cầu. Không yêu cầu model ảnh vẽ logo, chữ trên bao bì hoặc đoạn văn dài chính xác.
+4. Khi cần xuất đúng kích thước, xác minh thông số hiện hành từ tài liệu chính thức của nền tảng; lưu nguồn và ngày xác minh. Không xem kích thước nhớ được là đã xác minh.
+5. Ghi rõ mỗi hình ảnh là ảnh AI tạo, ảnh gốc do người dùng cung cấp, đề xuất chỉnh sửa hay ảnh ghép hậu kỳ. Không tuyên bố đã chỉnh ảnh hoặc giữ đúng ảnh tham chiếu nếu công cụ không hỗ trợ và kết quả chưa được kiểm tra.
+6. Chỉ gọi model văn bản ở giai đoạn người dùng yêu cầu. Hiện chưa có dự toán hoặc giới hạn chi phí.
+7. Giữ nguyên tên nền tảng do caller cung cấp; prototype chưa có danh sách nền tảng cho phép hoặc quy cách xuất đã xác minh. Ghi đầu vào sáng tạo còn thiếu thành rủi ro chưa giải quyết.
+8. Lưu kế hoạch và chờ người dùng yêu cầu rõ ràng trước khi tạo nội dung.
 
-### Outputs
+### Đầu ra
 
-- `creative-plan.json`, containing per-platform angle, copy outline, CTA, image concept, prompt, claims for review, and unresolved risks; export specs are not verified
-- A readable preview of the plan for the user
-- Explicit list of any missing brand, rights, source, or platform decisions
+- `creative-plan.json`, gồm góc nội dung theo nền tảng, dàn ý, CTA, ý tưởng ảnh, prompt, claim cần xem lại và rủi ro chưa giải quyết; quy cách xuất chưa được xác minh
+- Bản xem trước dễ đọc của kế hoạch cho người dùng
+- Danh sách rõ ràng các quyết định còn thiếu về thương hiệu, quyền sử dụng, nguồn hoặc nền tảng
 
-### Acceptance criteria
+### Tiêu chí nghiệm thu
 
-- Every requested platform has a defined role; slide-level planning is not implemented.
-- Candidate factual claims appear in `claims_for_review`; generated copy still requires human factual review because the run has no verified facts.
-- The plan does not invent supplied brand guidance; missing guidance is recorded as an unresolved risk.
-- Prompt and exact overlay text are separate so typography can be rendered by a real post-processing tool.
-- Exact export requirements are sourced or marked unverified.
-- The text provider is called during the content-studio run; the image provider is not called during this step.
-- Missing creative inputs appear as unresolved risks while preserving the intake checkpoint.
+- Mỗi nền tảng được yêu cầu có vai trò riêng; prototype chưa lập kế hoạch tới cấp slide.
+- Claim thực tế dự kiến phải nằm trong `claims_for_review`; copy được tạo vẫn cần người kiểm tra dữ kiện vì lượt chạy chưa có dữ kiện đã xác minh.
+- Kế hoạch không tự bịa hướng dẫn thương hiệu; phần còn thiếu phải được ghi thành rủi ro chưa giải quyết.
+- Tách prompt khỏi chữ cần đặt chính xác lên ảnh để công cụ hậu kỳ có thể dàn chữ.
+- Yêu cầu xuất chính xác phải có nguồn hoặc được đánh dấu chưa xác minh.
+- Chỉ gọi nhà cung cấp văn bản khi người dùng yêu cầu lập kế hoạch; không gọi nhà cung cấp ảnh ở bước này.
+- Đầu vào sáng tạo còn thiếu phải hiện thành rủi ro, đồng thời giữ checkpoint tiếp nhận.
 
-## 8. Generation and delivery
+## 9. Tạo nội dung và bàn giao
 
-### Inputs
+### Đầu vào
 
-- Creative plan generated earlier in the same run.
-- A user request to run the autonomous endpoint.
-- Configured provider/model. No spending ceiling is implemented.
+- Kế hoạch sáng tạo đã tạo ở bước trước của cùng lượt xử lý.
+- Yêu cầu rõ ràng của người dùng muốn tạo nội dung từ kế hoạch đã duyệt.
+- Nhà cung cấp/model đã cấu hình. Hiện chưa có mức trần chi phí.
 
-### Processing requirements
+### Yêu cầu xử lý
 
-1. Generate only the copy and images specified in the creative plan. Do not publish, schedule, or distribute them.
-2. Use configured WiseAI provider clients. The autonomous endpoint generates for up to three planned platforms. Calls are recorded with configured model and time without logging prompts or keys.
-3. Until reference-image editing is implemented and selected, do not send uploaded photos as if the current image endpoint can edit or preserve them. Do not generate an approximation of an exact product, person, or interface and label it as authentic.
-4. Save each image result with its platform, prompt, configured model, timestamp, content hash, and status. Copy generation time and model are recorded in run metadata. Uploaded and generated files remain separate.
-5. Inspect outputs when available. Record failed checks and do not claim spelling, branding, layout, dimensions, or factual correctness unless verified.
-6. Record image status per output. If an image fails after copy generation, preserve completed artifacts and mark the run `partially_completed`. A copy-generation failure marks the run `failed`.
-7. Provider calls are not automatically retried. There is no retry endpoint; users must create a new run to try again.
+1. Chỉ tạo nội dung và ảnh đã nêu trong kế hoạch sáng tạo. Không đăng, lên lịch hoặc phân phối chúng.
+2. Chỉ dùng client nhà cung cấp WiseAI đã cấu hình cho đầu ra người dùng yêu cầu. Giới hạn số nền tảng và số lần gọi provider trong mỗi thao tác. Ghi model cùng thời gian thực hiện, không ghi prompt hoặc khóa vào log.
+3. Cho đến khi có chức năng chỉnh ảnh tham chiếu và người dùng chọn dùng, không gửi ảnh tải lên như thể endpoint ảnh hiện tại có thể chỉnh sửa hoặc giữ nguyên ảnh đó. Không tạo ảnh gần giống một sản phẩm, người hoặc giao diện cụ thể rồi gắn nhãn là ảnh thật.
+4. Lưu mỗi kết quả ảnh cùng nền tảng, prompt, model đã cấu hình, thời điểm, mã băm nội dung và trạng thái. Thời gian/model tạo copy được lưu trong metadata lượt chạy. Tách riêng tệp tải lên và tệp được tạo.
+5. Kiểm tra đầu ra khi có thể. Ghi nhận mục kiểm tra thất bại; không tuyên bố chính tả, thương hiệu, bố cục, kích thước hoặc dữ kiện là chính xác nếu chưa xác minh.
+6. Ghi trạng thái riêng cho từng ảnh. Nếu tạo ảnh lỗi sau khi đã tạo copy, giữ các artifact hoàn tất và đánh dấu lượt chạy `partially_completed`. Nếu tạo copy lỗi, đánh dấu lượt chạy `failed`.
+7. Không tự động gọi lại nhà cung cấp. Chưa có endpoint thử lại; người dùng phải tạo lượt chạy mới nếu muốn thử lại.
 
-### Outputs
+### Đầu ra
 
-- Per-platform caption/copy; sources remain separate and are not mechanically linked to claims
-- Requested generated images or clear provider references, with actual dimensions when measured
-- Planned prompts and output metadata
-- Final `run-manifest.json` and completion status
-- A user-facing summary separating verified output from unverified items
+- Caption/copy theo nền tảng; nguồn được lưu riêng và chưa liên kết tự động với từng claim
+- Ảnh được yêu cầu hoặc tham chiếu rõ ràng từ nhà cung cấp, kèm kích thước thực tế nếu đã đo
+- Prompt đã lập kế hoạch và metadata đầu ra
+- `run-manifest.json` cuối cùng cùng trạng thái hoàn thành
+- Tóm tắt cho người dùng, phân biệt nội dung đã xác minh với nội dung chưa xác minh
 
-### Acceptance criteria
+### Tiêu chí nghiệm thu
 
-- The autonomous endpoint makes no more than one search, two LLM calls, and three image calls for a run.
-- Only planned prompts and requested output counts are sent.
-- Provider failures leave the run and prior artifacts recoverable and do not expose provider error text or credentials.
-- Output files are associated with the correct run and platform and are not written to user-controlled paths.
-- Completion is reported only after all required artifacts are saved and the run manifest is valid.
-- The final response states any visual or factual checks that could not be performed.
-- Partial success preserves completed artifacts; the run is not marked `completed` until all required outputs are saved.
-- No automatic retry occurs; retrying requires a new run and may regenerate successful outputs.
+- Lời gọi provider nằm trong giới hạn đã cấu hình cho giai đoạn được yêu cầu; người dùng duyệt không làm mất hiệu lực các giới hạn này.
+- Chỉ gửi prompt đã lập kế hoạch và đúng số lượng đầu ra được yêu cầu.
+- Lỗi provider không làm mất lượt chạy hoặc artifact trước đó; response không để lộ thông báo lỗi provider hay thông tin xác thực.
+- Tệp đầu ra gắn với đúng lượt chạy và nền tảng, không ghi vào đường dẫn do người dùng kiểm soát.
+- Chỉ báo hoàn tất sau khi lưu đủ artifact cần thiết và manifest lượt chạy hợp lệ.
+- Response cuối nêu rõ các bước kiểm tra hình ảnh hoặc dữ kiện chưa thể thực hiện.
+- Nếu chỉ thành công một phần, giữ artifact đã hoàn tất; không đánh dấu `completed` cho đến khi lưu đủ đầu ra bắt buộc.
+- Không tự động thử lại; muốn thử lại cần tạo lượt chạy mới và có thể phải tạo lại đầu ra đã thành công.
 
-## 9. API direction
+## 10. Định hướng API
 
-Content-workflow routes are not exposed. Standalone Search, Research, and Image endpoints remain available. Keep the API bound to loopback.
+Các route quy trình nội dung chưa được cung cấp. Endpoint Tìm kiếm, Nghiên cứu và Tạo ảnh độc lập vẫn hoạt động. Giữ API trên loopback.
 
-## 10. Persistence and recovery
+## 11. Lưu dữ liệu và khôi phục
 
-Runs persist under `.wiseai/runs/<run-id>/` with restrictive local permissions. Internal checkpoint folders retain their existing numbered names so saved local runs remain readable; these are storage details, not API phases. Runs expire after 30 days; safe cleanup is attempted when a new run is created. JSON and image writes use temporary files. Internal asset lookup is covered by storage tests; there is no API route for retrieving saved assets. There is no database, backup, cross-user ownership model, automatic retry, or resume operation. Failures preserve prior artifacts where possible; interrupted writes may leave a run requiring manual inspection.
+Kho prototype ghi lượt chạy dưới `.wiseai/runs/<run-id>/` với quyền truy cập cục bộ hạn chế. Thư mục checkpoint nội bộ dùng tên đánh số; đây là chi tiết lưu trữ, không phải phase API. Lượt chạy hết hạn sau 30 ngày; hệ thống thử dọn dữ liệu khi tạo lượt chạy mới. Tệp JSON và ảnh được ghi qua tệp tạm. Test lưu trữ có kiểm tra việc tìm asset nội bộ. Router chưa mount có khai báo route tải asset, nên route này không dùng được qua API đang chạy. Hệ thống chưa có cơ sở dữ liệu, bản sao lưu, mô hình quyền sở hữu giữa người dùng, tự động thử lại hoặc tiếp tục lượt chạy. Khi lỗi, hệ thống cố giữ artifact trước đó; thao tác bị ngắt có thể để lại lượt chạy cần kiểm tra thủ công.
 
-## 11. Testing and release requirements
+## 12. Yêu cầu kiểm thử và phát hành
 
-- Unit-test brief validation, internal checkpoint transitions, output persistence, asset manifests, path safety, MIME/magic-byte checks, and image limits. Retry/idempotency behavior is not implemented.
-- Test URL fetching against loopback, private and link-local IPv4/IPv6, redirects to blocked addresses, DNS rebinding conditions, oversized responses, invalid content, and timeouts. A preflight URL check alone is not sufficient if the HTTP client resolves the hostname again at connection time.
-- Use mocked provider clients in automated tests. Tests must not call paid providers.
-- Integration-test that each internal step persists its output before advancing and that later failures preserve completed artifacts. Restart/resume behavior remains unimplemented.
-- Verify generated OpenAPI does not expose content-workflow routes.
-- Keep the API bound to loopback until authentication, authorization, rate limits, and deployment configuration are implemented and reviewed.
+- Viết unit test cho kiểm tra brief, chuyển trạng thái checkpoint nội bộ, lưu đầu ra, manifest asset, an toàn đường dẫn, kiểm tra MIME/magic byte và giới hạn ảnh. Chưa triển khai thử lại/idempotency.
+- Kiểm thử tải URL với địa chỉ loopback, IPv4/IPv6 private và link-local, redirect tới địa chỉ bị chặn, tình huống DNS rebinding, response quá lớn, nội dung không hợp lệ và timeout. Chỉ kiểm tra URL trước khi request là chưa đủ nếu HTTP client tự phân giải hostname lần nữa khi kết nối.
+- Dùng client provider giả lập trong test tự động. Test không được gọi dịch vụ tính phí.
+- Integration test phải xác nhận từng bước nội bộ lưu đầu ra trước khi chuyển bước và lỗi về sau vẫn giữ artifact đã hoàn tất. Chưa triển khai khởi động lại/tiếp tục lượt chạy.
+- Xác minh OpenAPI được sinh ra không công khai route quy trình nội dung.
+- Giữ API trên loopback cho đến khi xác thực, phân quyền, giới hạn tần suất và cấu hình triển khai được bổ sung và rà soát.
 
-## 12. Decisions and remaining questions
+## 13. Quyết định và câu hỏi còn mở
 
-The owner approved the defaults below. Platform and language allowlists remain unspecified, so the workflow requires caller-supplied values without claiming they are supported or verified.
+Bảng dưới đây phân biệt hành vi có trong prototype cục bộ với các quyết định sản phẩm còn bỏ ngỏ. Hành vi prototype không đồng nghĩa người dùng đã duyệt hợp đồng API cuối cùng. Danh sách nền tảng và ngôn ngữ cho phép chưa được xác định; prototype nhận giá trị do caller gửi nhưng không khẳng định chúng được hỗ trợ hoặc đã xác minh.
 
-| Decision | Current behavior | Remaining question |
+| Nội dung | Hành vi prototype hiện tại | Câu hỏi còn mở |
 | --- | --- | --- |
-| Platforms and language | Require at least one platform and a language in each brief; store caller-supplied strings without an allowlist. | Which platform and locale allowlists are needed? |
-| Brief schema | Require product name, objective, platforms, post type, audience, and language; bound optional fields and reject unknown fields. | Where should reusable brand profiles live? |
-| Research | Search at most once when requested or when product key points are absent. Save Tavily excerpts as unverified; facts remain empty. | Authoritative claim sources and explicit clarification for missing material details remain open. |
-| URL fetching and assets | Do not fetch user URLs, pages, or web images. Accept only user-uploaded JPEG/PNG/WebP. | Whether to add a constrained fetcher remains open. |
-| Upload limits | Up to five files, 10 MB per image, and 20 megapixels per image. User filenames do not determine storage paths. | Revisit aggregate request limits if the API is exposed beyond local use. |
-| Storage and retention | Local files under `.wiseai/runs/<run-id>/` with internal checkpoint folders; expire after 30 days. | Backup/export and user deletion behavior remain open. |
-| Review and execution | One synchronous end-to-end studio endpoint; no intermediate approval routes. | Authentication, user identity, resumable retries, and edit/approval history remain open. |
-| Image editing, provider budget, publication, deployment | Prompt-only generation; uploaded images are not sent to the image model. No spending ceiling or publishing; API remains local/loopback-only. | Reference-image editing and shared deployment controls remain open. |
-| Run execution | Durable synchronous run status and saved outputs; internal run steps are serialized in-process. Automatic retry and resume are not implemented. | Cross-process coordination, cancellation, and recovery after interruption remain open. |
-| Image editing and reference use | Do not promise editing until a provider/client supports image inputs. | Is prompt-only image generation acceptable for v1, or is reference-image editing required? |
-| Provider budget | No spending ceiling. The autonomous endpoint is bounded to one search, two LLM calls, and up to three image calls per run. | Provider/model allowlist remains open. |
-| Publication | Draft and save only; no direct social posting. | Is publication explicitly out of scope for v1? |
-| Deployment | Keep local and loopback-only. | What access controls are required before any shared deployment? |
+| Nền tảng và ngôn ngữ | Brief yêu cầu ít nhất một nền tảng và một ngôn ngữ; prototype lưu chuỗi do caller gửi, chưa có danh sách cho phép. | Cần hỗ trợ những nền tảng và locale nào? |
+| Schema brief | Bắt buộc tên sản phẩm, mục tiêu, nền tảng, loại bài đăng, đối tượng và ngôn ngữ; giới hạn trường tùy chọn và từ chối trường lạ. | Lưu hồ sơ thương hiệu dùng lại ở đâu? |
+| Research | Tìm tối đa một lần khi được yêu cầu hoặc khi không có key point sản phẩm. Lưu trích đoạn Tavily ở trạng thái chưa xác minh; danh sách facts vẫn rỗng. | Nguồn nào đủ thẩm quyền cho claim và khi thiếu thông tin quan trọng thì cần hỏi lại ra sao? |
+| Tải URL và tài nguyên | Không tải URL, trang hoặc ảnh web do người dùng gửi. Chỉ nhận ảnh JPEG/PNG/WebP tải lên. | Có bổ sung bộ tải URL có giới hạn hay không? |
+| Giới hạn tải lên | Tối đa năm tệp, 10 MB mỗi ảnh và 20 megapixel mỗi ảnh. Tên tệp người dùng không quyết định đường dẫn lưu. | Cần xem lại giới hạn tổng request nếu API được dùng ngoài môi trường cục bộ. |
+| Lưu trữ và thời hạn | Tệp cục bộ dưới `.wiseai/runs/<run-id>/`, có thư mục checkpoint nội bộ; hết hạn sau 30 ngày. | Cách sao lưu/xuất dữ liệu và xóa theo yêu cầu người dùng là gì? |
+| Duyệt và thực thi | Router prototype khai báo endpoint Studio đồng bộ nhưng chưa được đăng ký. | Quy trình mong muốn có điểm xác nhận giữa tiếp nhận, lập kế hoạch và tạo nội dung. Cần định nghĩa thao tác API, sửa đổi và bản ghi duyệt trước khi triển khai. |
+| Chỉnh ảnh, ngân sách provider, đăng bài, triển khai | Chỉ tạo ảnh từ prompt; không gửi ảnh tải lên tới model ảnh. Chưa có giới hạn chi phí hoặc chức năng đăng bài; API chỉ chạy cục bộ. | Có cần chỉnh ảnh tham chiếu và kiểm soát gì trước khi triển khai dùng chung? |
+| Thực thi lượt chạy | Lưu trạng thái đồng bộ và đầu ra; các bước nội bộ được tuần tự hóa trong một tiến trình. Chưa có tự động thử lại hoặc tiếp tục. | Cần phối hợp nhiều tiến trình, hủy và khôi phục sau gián đoạn ra sao? |
+| Chỉnh sửa và dùng ảnh tham chiếu | Không hứa có chức năng chỉnh sửa cho đến khi provider/client hỗ trợ ảnh đầu vào. | Tạo ảnh chỉ từ prompt có đủ cho phiên bản đầu hay cần chỉnh sửa ảnh tham chiếu? |
+| Ngân sách provider | Chưa có mức trần chi phí. Prototype giới hạn số lần gọi provider trong mã. | Cần giới hạn theo giai đoạn, mức trần mỗi lượt và danh sách provider/model cho phép nào? |
+| Đăng nội dung | Chỉ tạo bản nháp và lưu; không đăng trực tiếp lên mạng xã hội. | Có xác nhận đăng bài nằm ngoài phạm vi phiên bản đầu không? |
+| Triển khai | Chỉ chạy cục bộ trên loopback. | Cần biện pháp kiểm soát truy cập nào trước khi triển khai dùng chung? |
 
-## 13. Implementation sequence
+## 14. Trình tự triển khai
 
-1. Workflow code and internal checkpoints remain in the repository, tested with mocked providers, but are not exposed through the API.
-2. Revisit platform/language allowlists, evidence policy, clarification/resume behavior, and retry handling before expanding the workflow.
-3. Before shared deployment, add and review authentication, authorization, rate limits, and deployment controls.
-4. Continue verifying with mocked provider tests, hostile upload/path tests, generated OpenAPI review, and human review of real provider outputs.
+1. Giữ mã quy trình và checkpoint nội bộ trong kho, kiểm thử bằng provider giả lập, nhưng chưa cung cấp qua API.
+2. Trước khi mở rộng quy trình, xem lại danh sách nền tảng/ngôn ngữ, chính sách bằng chứng, cách hỏi bổ sung/tiếp tục và xử lý thử lại.
+3. Trước khi triển khai dùng chung, bổ sung và rà soát xác thực, phân quyền, giới hạn tần suất và biện pháp kiểm soát triển khai.
+4. Tiếp tục kiểm tra bằng provider giả lập, test tệp/đường dẫn độc hại, rà soát OpenAPI được sinh ra và nhờ người dùng kiểm tra kết quả provider thực tế.
 
-Do not expose the workflow beyond loopback before access controls are implemented. Generated output remains unverified until a human reviews it.
+Không đưa quy trình ra ngoài loopback khi chưa có biện pháp kiểm soát truy cập. Đầu ra do AI tạo vẫn chưa được xác minh cho đến khi con người xem lại.

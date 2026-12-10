@@ -1,21 +1,21 @@
-# WiseAI overview
+# Tổng quan WiseAI
 
-## Current implementation
+## Phần đã triển khai
 
-WiseAI provides a Python SDK and a local FastAPI application for text Q&A, web search, research synthesis, image generation, and a synchronous three-phase content workflow. The workflow stores run manifests and artifacts on the local filesystem. The app composes provider clients from `src/wiseai/` and exposes them through `/api/v1` routes. The API contract is documented in the [API reference](05-api.md).
+WiseAI cung cấp thư viện Python và ứng dụng FastAPI chạy cục bộ. API hiện đăng ký các chức năng hỏi đáp bằng văn bản, tìm kiếm web, tổng hợp nghiên cứu và tạo ảnh. FastAPI phục vụ giao diện Workbench trên trình duyệt tại `/`.
 
-FastAPI also serves a browser Workbench at `/` for local testing. It uses the same-origin API and browser storage for recent run IDs. This is not a product-facing Studio. The API has no database, authenticated approval, automatic retry, or public deployment configuration.
+Mã quy trình nội dung và giao diện Studio có trong kho mã, nhưng `create_app()` chưa đăng ký router của quy trình này. Vì vậy, các request từ Studio chưa có API hoạt động phía sau. Xem [tài liệu API](05-api.md) để biết các route đang dùng được.
 
-## Product direction
+## Định hướng sản phẩm
 
-The current local POC connects a brief and search excerpts to a reviewable creative plan, then generates copy and selected images after explicit caller intent. Search excerpts are not verified facts, and generated content requires human review. Approvals are booleans, not authenticated identity. The workflow does not publish or schedule content; see [content workflow specification](06-content-workflow-spec.md).
+Định hướng sản phẩm là quy trình theo từng bước, chuyển brief và bộ tài nguyên do người dùng chuẩn bị thành gói nội dung có nghiên cứu và có thể xem lại. Hệ thống không nhằm tạo chiến dịch hoàn chỉnh chỉ từ một URL. Các tính năng nhận folder, trích xuất tài liệu, phân tích ảnh và chỉnh sửa ảnh tham chiếu chưa được triển khai. Trích đoạn tìm kiếm chưa được xác minh; con người cần xem lại nội dung do AI tạo. Xem [đặc tả quy trình nội dung](06-content-workflow-spec.md) để biết input, output, các bước duyệt và giới hạn hiện tại.
 
-## Documentation map
+## Danh mục tài liệu
 
-1. [Goals and scope](01-goals-and-scope.md)
-2. [System architecture](02-system-architecture.md)
-3. [API flows and data contracts](03-workflow-and-data-contracts.md)
-4. [Decisions and open questions](04-decisions-and-open-questions.md)
-5. [API reference](05-api.md)
-6. [Content workflow specification](06-content-workflow-spec.md)
-7. [Repository layout](07-repository-layout.md)
+1. [Mục tiêu và phạm vi](01-goals-and-scope.md)
+2. [Kiến trúc hệ thống](02-system-architecture.md)
+3. [Luồng API và hợp đồng dữ liệu](03-workflow-and-data-contracts.md)
+4. [Quyết định và câu hỏi còn mở](04-decisions-and-open-questions.md)
+5. [Tài liệu tham khảo API](05-api.md)
+6. [Đặc tả quy trình nội dung](06-content-workflow-spec.md)
+7. [Cấu trúc kho mã](07-repository-layout.md)

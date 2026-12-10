@@ -1,27 +1,27 @@
-# WiseAI project rules
+# Quy tắc dự án WiseAI
 
-## Project state
+## Trạng thái dự án
 
-WiseAI is a new project. Do not carry over assumptions about its stack, architecture, APIs, or features from an earlier repository state. Confirm each implementation detail in the current working tree or with the user.
+WiseAI là dự án mới. Không áp dụng giả định về công nghệ, kiến trúc, API hoặc tính năng từ trạng thái kho mã trước đây. Xác nhận từng chi tiết triển khai trong working tree hiện tại hoặc với người dùng.
 
-The repository uses `uv` for Python project and dependency management. `pyproject.toml` defines project metadata and `uv.lock` records resolved dependencies. Do not edit the lockfile by hand; use `uv add`, `uv remove`, or `uv lock`.
+Kho mã dùng `uv` để quản lý dự án và thư viện Python. `pyproject.toml` khai báo metadata dự án; `uv.lock` ghi lại các phiên bản thư viện đã phân giải. Không sửa lockfile bằng tay; dùng `uv add`, `uv remove` hoặc `uv lock`.
 
-## Documentation
+## Tài liệu
 
-- Read relevant files under `docs/` before implementing product behavior.
-- Treat design documents as intended behavior, not evidence of an existing implementation.
-- Write project-facing documentation in clear, standard English unless the user requests another language.
-- Keep setup, architecture, API, and test instructions limited to details verified in the current project.
+- Đọc các tệp liên quan trong `docs/` trước khi triển khai hành vi sản phẩm.
+- Xem tài liệu thiết kế là hành vi dự kiến, không phải bằng chứng cho thấy tính năng đã được triển khai.
+- Viết tài liệu hướng đến người dùng bằng tiếng Việt rõ ràng, trừ khi người dùng yêu cầu ngôn ngữ khác.
+- Chỉ ghi hướng dẫn cài đặt, kiến trúc, API và kiểm thử đã được xác minh trong dự án hiện tại.
 
-## Changes and safety
+## Thay đổi và an toàn
 
-- Make the smallest change that meets the request.
-- Preserve unrelated user changes. Do not reset, restore, or delete files outside the requested scope.
-- Keep credentials, personal data, local databases, and generated artifacts out of version control.
-- Validate untrusted input and preserve error handling that prevents data loss or unsafe behavior.
+- Chỉ thực hiện thay đổi nhỏ nhất đáp ứng yêu cầu.
+- Giữ nguyên thay đổi không liên quan của người dùng. Không reset, khôi phục hoặc xóa tệp ngoài phạm vi yêu cầu.
+- Không đưa thông tin xác thực, dữ liệu cá nhân, cơ sở dữ liệu cục bộ hoặc tệp sinh tự động vào hệ thống quản lý phiên bản.
+- Kiểm tra dữ liệu đầu vào không đáng tin cậy và giữ cơ chế xử lý lỗi để ngăn mất dữ liệu hoặc hành vi không an toàn.
 
-## Verification
+## Xác minh
 
-- Inspect the project configuration before selecting test, lint, or build commands.
-- Run relevant checks available in the repository and report their actual outcomes.
-- If no applicable check exists, state that plainly rather than inventing one.
+- Kiểm tra cấu hình dự án trước khi chọn lệnh test, lint hoặc build.
+- Chạy các bước kiểm tra phù hợp có trong kho mã và báo đúng kết quả thực tế.
+- Nếu không có bước kiểm tra phù hợp, nói rõ thay vì tự đặt ra.

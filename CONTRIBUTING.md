@@ -1,10 +1,10 @@
-# Contributing to WiseAI
+# Đóng góp cho WiseAI
 
-For bugs and feature requests, [open an issue](https://github.com/AIAI-Laboratory/wiseAI/issues). [PolyForm Strict 1.0.0](LICENSE) permits noncommercial purposes but does not grant rights to distribute or modify the software. Do not submit code for inclusion unless the copyright holder has separately authorized it in writing.
+Để báo lỗi hoặc đề xuất tính năng, hãy [tạo issue](https://github.com/AIAI-Laboratory/wiseAI/issues). Giấy phép [PolyForm Strict 1.0.0](LICENSE) cho phép các mục đích phi thương mại nhưng không cấp quyền phân phối hoặc sửa đổi phần mềm. Không gửi mã để đưa vào dự án nếu chưa được chủ sở hữu bản quyền cho phép riêng bằng văn bản.
 
-## Set up
+## Cài đặt
 
-WiseAI requires Python 3.12 or later, [uv](https://docs.astral.sh/uv/), `make`, `curl`, and `flock` (util-linux on Linux). Clone the repository and install its dependencies:
+WiseAI cần Python 3.12 trở lên, [uv](https://docs.astral.sh/uv/), `make`, `curl` và `flock` (thuộc util-linux trên Linux). Clone kho mã rồi cài các thư viện phụ thuộc:
 
 ```sh
 git clone https://github.com/AIAI-Laboratory/wiseAI.git
@@ -12,11 +12,11 @@ cd wiseAI
 make setup
 ```
 
-Provider credentials are not needed for the automated test suite. Do not commit `.env` files or real API keys.
+Bộ kiểm thử tự động không cần thông tin xác thực của nhà cung cấp. Không commit tệp `.env` hoặc khóa API thật.
 
-## Before opening a pull request
+## Trước khi mở pull request
 
-Run the checks used by the project. Ruff targets WiseAI runtime code and tests; the repository also contains separate UX/UI kit scripts.
+Chạy các bước kiểm tra của dự án. Ruff kiểm tra mã chạy và test của WiseAI; kho mã còn có các script riêng của bộ công cụ UX/UI.
 
 ```sh
 uv run pytest
@@ -24,10 +24,10 @@ uv run ruff check src/wiseai tests
 uv build
 ```
 
-Describe the problem and the change in the pull request. Include tests for behavior changes, and update the relevant documentation when a public API or command changes. Keep unrelated cleanup out of the change.
+Mô tả vấn đề và thay đổi trong pull request. Bổ sung test khi thay đổi hành vi; cập nhật tài liệu liên quan khi API công khai hoặc lệnh thay đổi. Không gộp các chỉnh sửa dọn dẹp không liên quan.
 
-## Scope and safety
+## Phạm vi và an toàn
 
-The API is a local test service without authentication or rate limiting. Keep it bound to `127.0.0.1`; do not add instructions that expose it publicly without the required access controls.
+API là dịch vụ thử nghiệm cục bộ, không có xác thực hoặc giới hạn tần suất. Giữ API tại `127.0.0.1`; không thêm hướng dẫn đưa API ra mạng công khai khi chưa có biện pháp kiểm soát truy cập cần thiết.
 
-Search excerpts and generated content need human review. Do not describe them as verified facts or publishable output without review.
+Con người cần xem lại trích đoạn tìm kiếm và nội dung được tạo. Không mô tả chúng là sự thật đã xác minh hoặc nội dung sẵn sàng đăng nếu chưa qua bước kiểm tra.

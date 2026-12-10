@@ -1,22 +1,22 @@
-# AI agent instructions
+# Hướng dẫn dành cho tác nhân AI
 
-WiseAI is a new project. Do not assume that earlier repository contents, implementation details, or conventions still apply.
+WiseAI là dự án mới. Không giả định nội dung kho mã, chi tiết triển khai hoặc quy ước trước đây vẫn còn áp dụng.
 
-Before making changes:
+Trước khi thay đổi:
 
-1. Read `RULE.md` and the relevant documents under `docs/`.
-2. Inspect the current working tree and project configuration. Treat documents as product intent, not proof that a feature exists.
-3. Ask for clarification when a request depends on an undecided product or architecture choice.
-4. Keep changes within the requested scope and preserve unrelated user changes.
-5. Use `uv` for Python environment and dependency management. Keep `pyproject.toml` and `uv.lock` in sync.
-6. Run checks that exist in the current project. Report only checks you actually ran and their observed results.
+1. Đọc `RULE.md` và các tài liệu liên quan trong `docs/`.
+2. Kiểm tra working tree và cấu hình dự án hiện tại. Tài liệu thể hiện định hướng sản phẩm, không chứng minh tính năng đã tồn tại.
+3. Hỏi lại khi yêu cầu phụ thuộc vào quyết định sản phẩm hoặc kiến trúc chưa được chốt.
+4. Giữ thay đổi trong phạm vi yêu cầu và bảo toàn các thay đổi khác của người dùng.
+5. Dùng `uv` để quản lý môi trường và thư viện Python. Giữ `pyproject.toml` và `uv.lock` đồng bộ.
+6. Chạy các bước kiểm tra hiện có trong dự án. Chỉ báo những bước đã chạy và kết quả thực tế.
 
-## Browser verification lifecycle
+## Quy trình xác minh bằng trình duyệt
 
-When using a browser for verification, close the agent-opened browser session after the checks finish, whether they pass or fail. Do not leave browser tabs open when completing a task unless the user explicitly asks to keep them open for inspection.
+Khi dùng trình duyệt để xác minh, hãy đóng phiên trình duyệt do agent mở sau khi kiểm tra xong, dù kiểm tra đạt hay không. Không để tab mở khi hoàn tất, trừ khi người dùng yêu cầu giữ lại để xem.
 
-## Social content and image work
+## Nội dung mạng xã hội và hình ảnh
 
-For social posts, campaign visuals, image prompts, or carousel concepts, read `.agents/skills/wiseai-social-creative/SKILL.md` and any supplied brand guide before planning. Treat that skill as the authoritative project-specific guidance for this work.
+Khi làm bài đăng mạng xã hội, hình ảnh chiến dịch, prompt tạo ảnh hoặc ý tưởng carousel, hãy đọc `.agents/skills/wiseai-social-creative/SKILL.md` cùng mọi hướng dẫn thương hiệu được cung cấp trước khi lập kế hoạch. Skill này là hướng dẫn chuyên biệt có thẩm quyền của dự án cho loại công việc đó.
 
-Do not commit, push, reset, or discard changes unless explicitly asked. Keep credentials, private data, local databases, and generated artifacts out of version control.
+Không commit, push, reset hoặc loại bỏ thay đổi nếu chưa được yêu cầu rõ ràng. Không đưa thông tin xác thực, dữ liệu riêng tư, cơ sở dữ liệu cục bộ hoặc tệp sinh tự động vào hệ thống quản lý phiên bản.

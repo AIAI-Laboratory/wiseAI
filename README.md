@@ -5,84 +5,79 @@
 [![GitHub issues](https://img.shields.io/github/issues/AIAI-Laboratory/wiseAI?style=flat)](https://github.com/AIAI-Laboratory/wiseAI/issues)
 [![License: PolyForm Strict 1.0.0](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-lightgrey)](LICENSE)
 
-WiseAI provides local Python clients and a FastAPI API for text Q&A, web search, research synthesis, image generation, and a synchronous three-phase content workflow. The same local server serves a browser Workbench for testing those routes; it is not a product-facing Studio. The current HTTP contract is in [docs/05-api.md](docs/05-api.md); POC behavior and limitations are documented in [docs/06-content-workflow-spec.md](docs/06-content-workflow-spec.md).
+WiseAI cung cấp thư viện Python và API FastAPI chạy cục bộ để hỏi đáp bằng văn bản, tìm kiếm web, tổng hợp nghiên cứu và tạo ảnh. FastAPI phục vụ giao diện Studio/Workbench tại `/`. Mã quy trình nội dung và giao diện đã có trong kho mã, nhưng router của quy trình chưa được đăng ký nên Studio chưa thể xử lý trọn vẹn. Xem [docs/05-api.md](docs/05-api.md) để biết hợp đồng API hiện hoạt động và [docs/06-content-workflow-spec.md](docs/06-content-workflow-spec.md) để xem prototype cùng định hướng đề xuất.
 
-## Requirements
+## Yêu cầu
 
-- Python 3.12 or later
+- Python 3.12 trở lên
 - [uv](https://docs.astral.sh/uv/)
 - `make`
 - `curl`
 - `flock` (util-linux on Linux)
 
-## Set up the Python environment
+## Cài đặt môi trường Python
 
-Install uv using the [official installation instructions](https://docs.astral.sh/uv/getting-started/installation/), then run:
+Cài đặt uv theo [hướng dẫn chính thức](https://docs.astral.sh/uv/getting-started/installation/), sau đó chạy:
 
 ```sh
 make setup
 ```
 
-Add runtime dependencies with `uv add <package>` and development dependencies with `uv add --dev <package>`. Commit both `pyproject.toml` and `uv.lock` so environments resolve from the same dependency lock.
+Thêm thư viện khi chạy bằng `uv add <package>` và thư viện phát triển bằng `uv add --dev <package>`. Lưu cả `pyproject.toml` và `uv.lock` để các môi trường dùng cùng phiên bản phụ thuộc.
 
-## License
+## Giấy phép
 
-WiseAI is licensed under [PolyForm Strict 1.0.0](LICENSE), a source-available license that is not OSI-approved open source. It permits noncommercial purposes, including personal use and specified noncommercial organizations, but does not grant rights to distribute, modify, or create derivative works. Copyright (c) 2026 Ha Trong Nguyen.
+WiseAI sử dụng [giấy phép PolyForm Strict 1.0.0](LICENSE). Đây là giấy phép cho phép xem mã nguồn nhưng không phải giấy phép mã nguồn mở được OSI công nhận. Giấy phép cho phép một số mục đích phi thương mại, gồm sử dụng cá nhân và các tổ chức phi thương mại được quy định, nhưng không cấp quyền phân phối, sửa đổi hoặc tạo tác phẩm phái sinh. Bản dịch này chỉ nhằm hỗ trợ người đọc; văn bản giấy phép gốc mới có giá trị pháp lý. Bản quyền (c) 2026 Ha Trong Nguyen.
 
-## Brand assets
+## Tài nguyên thương hiệu
 
-[`assets/brand/`](assets/brand/) contains the reusable WiseAI brand files:
+Thư mục [`assets/brand/`](assets/brand/) chứa các tệp thương hiệu WiseAI có thể dùng lại:
 
-- `wiseai-mark.svg`: standalone N mark.
-- `favicon.svg` and `favicon.ico`: browser icons.
+- `wiseai-mark.svg`: biểu tượng chữ N độc lập.
+- `favicon.svg` và `favicon.ico`: biểu tượng trình duyệt.
 
-## Contributing
+## Đóng góp
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks, and pull request guidance. Report bugs or request changes through [GitHub Issues](https://github.com/AIAI-Laboratory/wiseAI/issues).
+Xem [CONTRIBUTING.md](CONTRIBUTING.md) để biết cách cài đặt, chạy kiểm tra và đề xuất thay đổi. Báo lỗi hoặc gửi yêu cầu tính năng qua [GitHub Issues](https://github.com/AIAI-Laboratory/wiseAI/issues).
 
-## Project guidance
+## Tài liệu dự án
 
-- [`AGENTS.md`](AGENTS.md): instructions for AI coding agents.
-- [`RULE.md`](RULE.md): project rules.
-- [`docs/00-overview.md`](docs/00-overview.md): product overview and links to the design documents.
-- [`docs/07-repository-layout.md`](docs/07-repository-layout.md): source, documentation, UX/UI kit, and local artifact directories.
+- [`AGENTS.md`](AGENTS.md): hướng dẫn dành cho tác nhân AI khi làm việc với mã nguồn.
+- [`RULE.md`](RULE.md): quy tắc của dự án.
+- [`docs/00-overview.md`](docs/00-overview.md): tổng quan sản phẩm và liên kết đến tài liệu thiết kế.
+- [`docs/07-repository-layout.md`](docs/07-repository-layout.md): cấu trúc mã nguồn, tài liệu, bộ công cụ UX/UI và dữ liệu cục bộ.
 
-## LLM, search, and image SDK
+## SDK cho mô hình ngôn ngữ, tìm kiếm và tạo ảnh
 
-The project provides a local FastAPI app with interactive Swagger docs, plus asynchronous Python clients. Text Q&A and research synthesis use the LiteLLM Python SDK directly (not LiteLLM Proxy). Web search uses Tavily, and image generation has its own model and endpoint settings. See the [API reference](docs/05-api.md) for request and response contracts, validation, errors, logging, and provider settings.
+Dự án cung cấp ứng dụng FastAPI chạy cục bộ với tài liệu Swagger tương tác và các client Python bất đồng bộ. Hỏi đáp văn bản và tổng hợp nghiên cứu gọi trực tiếp LiteLLM Python SDK, không dùng LiteLLM Proxy. Tìm kiếm web dùng Tavily; tạo ảnh có cấu hình model và endpoint riêng. Xem [tài liệu API](docs/05-api.md) để biết cấu trúc request/response, kiểm tra dữ liệu, lỗi, ghi log và cấu hình nhà cung cấp.
 
-### Configure providers
+### Cấu hình nhà cung cấp
 
-Run `make env` to create `.env` from `.env.example` if it is missing; an existing `.env` is left unchanged. Then set `LLM_API_KEY` and `SEARCH_API_KEY`. Text and image defaults use the XAH OpenAI-compatible endpoint at `https://api.xah.io/v1`, with models `deepseek-v4.1-flash` and `daongocson12022004/gpt-image-2`. The `openai/` prefix in `LLM_MODEL` and `IMAGE_MODEL` is LiteLLM routing syntax; LiteLLM resolves it to the model ID sent to XAH. Both calls use `LLM_API_KEY`; set `IMAGE_API_KEY` only if you need a separate image credential. `SEARCH_API_KEY` is a Tavily key.
+Chạy `make env` để tạo `.env` từ `.env.example` nếu tệp này chưa có; lệnh không ghi đè `.env` hiện hữu. Sau đó cấu hình `LLM_API_KEY` và `SEARCH_API_KEY`. Mặc định, tác vụ văn bản và tạo ảnh dùng endpoint tương thích OpenAI của XAH tại `https://api.xah.io/v1`, với các model `deepseek-v4.1-flash` và `daongocson12022004/gpt-image-2`. Tiền tố `openai/` trong `LLM_MODEL` và `IMAGE_MODEL` là cú pháp định tuyến của LiteLLM; LiteLLM chuyển tên này thành mã model gửi tới XAH. Cả hai tác vụ dùng `LLM_API_KEY`; chỉ đặt `IMAGE_API_KEY` nếu cần khóa riêng cho tạo ảnh. `SEARCH_API_KEY` là khóa Tavily.
 
-`Settings.from_env()` reads process environment variables. For a local `.env`, run commands with `uv run --env-file .env ...`. Do not commit `.env` or put real credentials in `.env.example`.
+`Settings.from_env()` đọc biến môi trường của tiến trình. Để dùng tệp `.env` cục bộ, chạy lệnh theo dạng `uv run --env-file .env ...`. Không đưa `.env` hoặc thông tin xác thực thật vào Git hay `.env.example`.
 
-### Run the API and open Swagger
+### Chạy API và mở Swagger
 
 ```sh
 make env
-# Add provider keys to .env, then start the local server.
+# Thêm khóa nhà cung cấp vào .env rồi khởi động máy chủ cục bộ.
 make start
 ```
 
-Open <http://127.0.0.1:8000/> for the browser Workbench or <http://127.0.0.1:8000/docs> to try requests through Swagger UI. The Workbench calls same-origin API routes and asks for confirmation before provider calls; confirmation does not estimate or cap cost. Its run-history view stores run IDs in browser storage because the API has no run-list endpoint. Use `make status` to check the server, `make logs` to follow its log, `make restart` to restart it, and `make stop` to stop it. `Ctrl+C` exits the log viewer without stopping the API. Logs are stored under the ignored `.wiseai/` directory. The API also serves `/openapi.json` and `/redoc`. Request logs include route, status, duration, and request ID; provider failures include the operation and error type. Prompts, request bodies, and provider error messages are not logged. Match the response's `X-Request-ID` header to its log entry.
+Mở <http://127.0.0.1:8000/> để dùng Studio/Workbench hoặc <http://127.0.0.1:8000/docs> để gửi request trong Swagger UI. Workbench gọi API cùng nguồn và yêu cầu xác nhận trước khi gọi nhà cung cấp; bước xác nhận không dự toán hay giới hạn chi phí. Biểu mẫu Studio hiện gọi một route quy trình nội dung chưa được ứng dụng đăng ký. Dùng `make status` để kiểm tra máy chủ, `make logs` để xem log, `make restart` để khởi động lại và `make stop` để dừng. Nhấn `Ctrl+C` để thoát trình xem log mà không dừng API. Log được lưu trong thư mục `.wiseai/` đã loại khỏi Git. API cũng phục vụ `/openapi.json` và `/redoc`. Log request có route, trạng thái, thời lượng và mã request; lỗi nhà cung cấp có tên thao tác và loại lỗi. Prompt, nội dung request và thông báo lỗi từ nhà cung cấp không được ghi log. Dùng `X-Request-ID` trong response để tìm dòng log tương ứng.
 
-| Endpoint | Purpose |
+| Endpoint | Chức năng |
 | --- | --- |
-| `GET /health` | Process health check |
-| `POST /api/v1/qa` | Text-model question answering |
-| `POST /api/v1/search` | Web search |
-| `POST /api/v1/research` | Search and cited synthesis |
-| `POST /api/v1/images` | Image generation |
-| `POST /api/v1/content-runs` | Create and research a content run |
-| `GET /api/v1/content-runs/{run_id}` | Retrieve run status and outputs |
-| `POST /api/v1/content-runs/{run_id}/phase-2` | Create a reviewable creative plan |
-| `POST /api/v1/content-runs/{run_id}/phase-3` | Generate approved copy and selected images |
-| `GET /api/v1/content-runs/{run_id}/assets/{asset_id}` | Download a tracked run image |
+| `GET /health` | Kiểm tra tiến trình API |
+| `POST /api/v1/qa` | Hỏi đáp bằng mô hình văn bản |
+| `POST /api/v1/search` | Tìm kiếm web |
+| `POST /api/v1/research` | Tìm kiếm và tổng hợp theo nguồn; trích dẫn chưa được xác minh |
+| `POST /api/v1/images` | Tạo ảnh |
 
-This test API has no authentication, rate limiting, or cross-origin access. Keep it bound to `127.0.0.1`; do not expose it publicly. Provider calls can incur charges.
+API thử nghiệm này không có xác thực hoặc giới hạn tần suất và không bật truy cập khác nguồn. Giữ API tại `127.0.0.1`, không đưa ra mạng công khai. Các lần gọi nhà cung cấp có thể phát sinh phí.
 
-### Use the Python clients
+### Dùng các Python client
 
 ```python
 import asyncio
@@ -94,25 +89,25 @@ async def main() -> None:
     settings = Settings.from_env()
     llm = LLMClient(settings)
 
-    answer = await llm.ask("Explain the difference between weather and climate.")
+    answer = await llm.ask("Hãy giải thích sự khác nhau giữa thời tiết và khí hậu.")
     print(answer)
 
     research = ResearchService(WebSearchClient(settings), llm)
-    report = await research.research("Recent advances in battery recycling")
+    report = await research.research("Những tiến bộ gần đây trong tái chế pin")
     print(report.answer)
     for source in report.sources:
         print(source.title, source.url)
 
-    image = await ImageGenerator(settings).generate("A red fox in a snowy forest")
-    print(image.url or "Image returned as base64 data")
+    image = await ImageGenerator(settings).generate("Cáo đỏ trong khu rừng phủ tuyết")
+    print(image.url or "Ảnh được trả về dưới dạng dữ liệu base64")
 
 
 asyncio.run(main())
 ```
 
-Search excerpts are treated as untrusted reference data during synthesis. The image client returns the provider's URL or base64 payload; it does not download or store generated files. Calling these methods sends prompts or search queries to the configured providers and may incur charges.
+Khi tổng hợp câu trả lời, trích đoạn tìm kiếm được xem là dữ liệu tham khảo chưa đáng tin cậy. Image client trả URL hoặc dữ liệu base64 từ nhà cung cấp, không tải xuống hay lưu tệp ảnh. Các phương thức này gửi prompt hoặc truy vấn tới nhà cung cấp đã cấu hình và có thể phát sinh phí.
 
-### Checks
+### Kiểm tra
 
 ```sh
 uv run pytest
@@ -120,4 +115,4 @@ uv run ruff check src/wiseai tests
 uv build
 ```
 
-Tests mock provider calls; they do not verify credentials, model availability, provider compatibility, or live billing behavior.
+Các bài kiểm thử giả lập lời gọi nhà cung cấp; chúng không xác minh thông tin xác thực, tình trạng model, khả năng tương thích của nhà cung cấp hoặc chi phí thực tế.

@@ -1,47 +1,47 @@
-# Repository layout
+# Cấu trúc kho mã
 
-WiseAI application code and the UX/UI agent kit share the repository root. The Python service and browser Workbench use the application paths below. The kit provides design references, examples, and checks; it is not a separate web application.
+Mã ứng dụng WiseAI và bộ công cụ UX/UI dành cho agent cùng nằm ở thư mục gốc. Dịch vụ Python và Workbench trên trình duyệt dùng các đường dẫn ứng dụng dưới đây. Bộ công cụ chứa tài liệu thiết kế, ví dụ và bước kiểm tra; đây không phải ứng dụng web riêng.
 
-## Application and project files
+## Tệp ứng dụng và dự án
 
-| Path | Purpose |
+| Đường dẫn | Chức năng |
 | --- | --- |
-| `src/wiseai/` | Python package: FastAPI composition, feature routers, provider clients, settings, content-run workflow, and curated runtime marketing skills. |
-| `tests/` | Pytest tests for the API and Python package. Provider calls are mocked. |
-| `web/` | Vanilla HTML, CSS, and JavaScript for the local testing Workbench served by FastAPI. |
-| `assets/brand/` | WiseAI marks and browser icons served under `/brand/`. |
-| `docs/` | Product scope, architecture, API, workflow, and repository documentation. |
-| `scripts/api.sh` | Start, stop, inspect, and log the local API process. |
-| `scripts/env.sh` | Create `.env` from `.env.example` without replacing an existing file. |
-| `pyproject.toml`, `uv.lock` | Python project metadata, dependencies, and locked versions. |
-| `Makefile` | Short commands for environment setup and local API lifecycle. |
+| `src/wiseai/` | Gói Python: ghép ứng dụng FastAPI, router tính năng, client nhà cung cấp, cấu hình, quy trình lượt chạy nội dung và các skill marketing được chọn để dùng khi chạy. |
+| `tests/` | Test pytest cho API và gói Python. Lời gọi nhà cung cấp được giả lập. |
+| `web/` | HTML, CSS và JavaScript thuần cho Workbench thử nghiệm cục bộ do FastAPI phục vụ. |
+| `assets/brand/` | Biểu tượng WiseAI và icon trình duyệt được phục vụ dưới `/brand/`. |
+| `docs/` | Tài liệu về phạm vi sản phẩm, kiến trúc, API, quy trình và kho mã. |
+| `scripts/api.sh` | Khởi động, dừng, kiểm tra và xem log tiến trình API cục bộ. |
+| `scripts/env.sh` | Tạo `.env` từ `.env.example` nếu chưa có, không ghi đè tệp hiện hữu. |
+| `pyproject.toml`, `uv.lock` | Metadata dự án Python, thư viện phụ thuộc và phiên bản đã khóa. |
+| `Makefile` | Các lệnh ngắn để thiết lập môi trường và quản lý API cục bộ. |
 
-Feature routers, schemas, and feature-owned services live under `src/wiseai/features/`; external model/search adapters live under `src/wiseai/providers/`. `api.py` composes the app, middleware, health route, and static-file mounts. Top-level compatibility modules re-export the relocated code. The API serves the Workbench at `/`, its frontend files under `/assets/`, and Swagger, ReDoc, and OpenAPI at `/docs`, `/redoc`, and `/openapi.json`. The Workbench and API routes use the same local FastAPI server. See the [API reference](05-api.md) and [system architecture](02-system-architecture.md).
+Router, schema và dịch vụ riêng của từng tính năng nằm dưới `src/wiseai/features/`; adapter cho model/tìm kiếm bên ngoài nằm dưới `src/wiseai/providers/`. `api.py` ghép ứng dụng, middleware, route kiểm tra trạng thái và điểm mount tệp tĩnh. Các module tương thích ở cấp cao nhất export lại mã đã chuyển vị trí. API phục vụ Workbench tại `/`, tệp giao diện tại `/assets/`, cùng Swagger, ReDoc và OpenAPI lần lượt tại `/docs`, `/redoc` và `/openapi.json`. Workbench và API dùng chung một máy chủ FastAPI cục bộ. Xem [tài liệu API](05-api.md) và [kiến trúc hệ thống](02-system-architecture.md).
 
-## UX/UI agent kit
+## Bộ công cụ UX/UI cho agent
 
-These root-level directories contain `ux-ui-agent-skills@3.1.1`, an unmodified copy of the MIT-licensed reference kit. They support design work and validation, but are not required to run the WiseAI API. Its license is in [`UX_UI_AGENT_SKILLS_LICENSE.txt`](../UX_UI_AGENT_SKILLS_LICENSE.txt); the WiseAI license remains in the root `LICENSE`.
+Các thư mục ở cấp gốc chứa `ux-ui-agent-skills@3.1.1`, bản sao chưa chỉnh sửa của bộ tài liệu tham khảo theo giấy phép MIT. Chúng hỗ trợ thiết kế và kiểm tra, nhưng không cần thiết để chạy API WiseAI. Giấy phép của bộ công cụ nằm trong [`UX_UI_AGENT_SKILLS_LICENSE.txt`](../UX_UI_AGENT_SKILLS_LICENSE.txt); giấy phép WiseAI nằm trong `LICENSE` ở thư mục gốc.
 
-| Path | Purpose |
+| Đường dẫn | Chức năng |
 | --- | --- |
-| `.agents/skills/` | Agent skills for design, accessibility, reviews, and writing. |
-| `accessibility/` | WCAG and ARIA checklists and patterns. |
-| `components/` | UI component guidance and patterns. |
-| `content/` | UX writing and voice guidance. |
-| `design-systems/` | Design-system references and interoperability material. |
-| `examples/` | Example screens, templates, and visual fixtures. |
-| `frameworks/` | Framework and styling adapter guidance. |
-| `scripts/` | Design-token, accessibility, rendering, and UI validation utilities, alongside `api.sh` and `env.sh`. |
-| `taste/` | Visual direction and motion guidance. |
-| `templates/` | Product design starter files. |
-| `tokens/` | JSON design tokens. |
-| `workflows/` | Design review, implementation, and governance guidance. |
-| `CLAUDE.md` | UX/UI agent instructions for using the kit. |
+| `.agents/skills/` | Skill cho agent về thiết kế, khả năng tiếp cận, rà soát và viết nội dung. |
+| `accessibility/` | Danh sách kiểm tra và mẫu WCAG/ARIA. |
+| `components/` | Hướng dẫn và mẫu thành phần giao diện. |
+| `content/` | Hướng dẫn viết UX và giọng điệu. |
+| `design-systems/` | Tài liệu tham khảo hệ thống thiết kế và khả năng tương tác. |
+| `examples/` | Màn hình, mẫu và tài nguyên hình ảnh ví dụ. |
+| `frameworks/` | Hướng dẫn framework và adapter tạo kiểu. |
+| `scripts/` | Công cụ kiểm tra token thiết kế, khả năng tiếp cận, kết xuất và giao diện; đồng thời có `api.sh` và `env.sh`. |
+| `taste/` | Hướng dẫn định hướng hình ảnh và chuyển động. |
+| `templates/` | Tệp khởi đầu cho thiết kế sản phẩm. |
+| `tokens/` | Token thiết kế dạng JSON. |
+| `workflows/` | Hướng dẫn rà soát thiết kế, triển khai và quản trị. |
+| `CLAUDE.md` | Hướng dẫn agent UX/UI sử dụng bộ công cụ. |
 
-Keep these as source and reference files. They are not caches or generated output, and scripts or skills refer to them. Do not add broad ignore rules for these directories.
+Giữ các thư mục này làm tệp mã nguồn và tài liệu tham khảo. Đây không phải cache hay kết quả sinh tự động; một số script và skill có tham chiếu đến chúng. Không thêm quy tắc ignore rộng cho các thư mục này.
 
-## Local and generated files
+## Tệp cục bộ và tệp sinh tự động
 
-`.gitignore` excludes environment files, Python and frontend caches, build output, local WiseAI run data, and local agent state. It also excludes the root `.playwright-mcp/` directory used for browser-tool snapshots. These paths are local artifacts, not application source.
+`.gitignore` loại trừ tệp môi trường, cache Python và frontend, đầu ra build, dữ liệu lượt chạy WiseAI cục bộ và trạng thái agent cục bộ. Tệp này cũng loại trừ thư mục gốc `.playwright-mcp/` dùng lưu ảnh chụp từ công cụ trình duyệt. Đây là dữ liệu cục bộ, không phải mã ứng dụng.
 
-Do not remove local run data, build output, or agent state as part of ordinary source cleanup. Confirm its owner and contents first. Keep `.env` and provider credentials out of version control.
+Không xóa dữ liệu lượt chạy cục bộ, đầu ra build hoặc trạng thái agent trong lúc dọn mã thông thường. Trước tiên cần xác nhận chủ sở hữu và nội dung. Không đưa `.env` hoặc thông tin xác thực nhà cung cấp vào hệ thống quản lý phiên bản.

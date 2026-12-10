@@ -2,9 +2,9 @@
 
 ## Phần đã triển khai
 
-WiseAI cung cấp thư viện Python và ứng dụng FastAPI chạy cục bộ. API hiện đăng ký các chức năng hỏi đáp bằng văn bản, tìm kiếm web, tổng hợp nghiên cứu và tạo ảnh. Đường dẫn `/` hiện trả về trang HTML trống làm điểm bắt đầu cho giao diện sau này.
+WiseAI cung cấp thư viện Python và ứng dụng FastAPI chạy cục bộ. API hiện đăng ký các chức năng hỏi đáp bằng văn bản, tìm kiếm web, tổng hợp nghiên cứu, tạo ảnh và tiếp nhận đầu vào text/file để trích xuất, chuẩn hóa. Đường dẫn `/` hiện trả về trang HTML trống làm điểm bắt đầu cho giao diện sau này.
 
-Quy trình nội dung hiện chỉ có tài liệu định hướng, chưa có mã triển khai hoặc API. Các API độc lập vẫn hoạt động và có thể gọi qua Swagger hoặc client. Xem [tài liệu API](05-api.md) để biết các route đang dùng được.
+Quy trình nội dung đầy đủ hiện chỉ có tài liệu định hướng, chưa có mã triển khai. Các API độc lập, gồm các bước tiếp nhận đầu vào, có thể gọi qua Swagger hoặc client. Xem [tài liệu API](05-api.md) để biết các route hiện có.
 
 ## Định hướng sản phẩm
 

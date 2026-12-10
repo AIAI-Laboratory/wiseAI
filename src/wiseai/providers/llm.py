@@ -11,16 +11,38 @@ class LLMClient:
         self._settings = settings
 
     async def ask(self, question: str, *, system_prompt: str | None = None) -> str:
-        question = question.strip()
-        if not question:
-            raise ValueError("question must not be empty")
+        return await self._complete(question, system_prompt=system_prompt)
+
+    async def ask_with_image(
+        self,
+        question: str,
+        image_data_url: str,
+        *,
+        system_prompt: str | None = None,
+    ) -> str:
+        """Send an image data URL to the configured model as multimodal input."""
+        return await self._complete(
+            [
+                {"type": "text", "text": question.strip()},
+                {"type": "image_url", "image_url": {"url": image_data_url}},
+            ],
+            system_prompt=system_prompt,
+        )
+
+    async def _complete(
+        self, content: str | list[dict[str, object]], *, system_prompt: str | None
+    ) -> str:
         if not self._settings.llm_api_key:
             raise ValueError("LLM_API_KEY is required")
+        if isinstance(content, str):
+            content = content.strip()
+            if not content:
+                raise ValueError("question must not be empty")
 
         messages = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": question})
+        messages.append({"role": "user", "content": content})
 
         response = await litellm.acompletion(
             model=self._settings.llm_model,

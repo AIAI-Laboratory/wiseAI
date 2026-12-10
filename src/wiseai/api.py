@@ -9,6 +9,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from wiseai.features.images.router import create_router as create_images_router
+from wiseai.features.intake.router import create_router as create_intake_router
+from wiseai.features.intake.service import IntakeService
 from wiseai.features.qa.router import create_router as create_qa_router
 from wiseai.features.research.router import create_router as create_research_router
 from wiseai.features.research.service import ResearchService
@@ -38,6 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     search = WebSearchClient(settings)
     research = ResearchService(search, llm)
     images = ImageGenerator(settings)
+    intake = IntakeService(llm)
 
     app = FastAPI(
         title="API WiseAI",
@@ -64,12 +67,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "name": "Nghiên cứu",
                 "description": "Tìm nguồn trên web rồi tổng hợp câu trả lời.",
             },
+            {
+                "name": "Tiếp nhận đầu vào",
+                "description": "Trích xuất và chuẩn hóa nội dung text cùng file ảnh.",
+            },
         ],
     )
     app.include_router(create_qa_router(settings, llm))
     app.include_router(create_search_router(settings, search))
     app.include_router(create_research_router(settings, research))
     app.include_router(create_images_router(settings, images))
+    app.include_router(create_intake_router(settings, intake))
 
     @app.middleware("http")
     async def log_requests_and_set_security_headers(request: Request, call_next):

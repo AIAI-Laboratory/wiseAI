@@ -1,10 +1,10 @@
 # Đặc tả quy trình nội dung
 
-Trạng thái: Đặc tả đề xuất; chưa có mã triển khai
+Trạng thái: Đặc tả quy trình nội dung đầy đủ; các API tiếp nhận và chuẩn hóa nguồn đã được triển khai riêng.
 
-Phạm vi: Quy trình tạo bài đăng và ảnh mạng xã hội có research; hướng mở rộng để nhận folder đang được nghiên cứu
+Phạm vi: Quy trình tạo bài đăng và ảnh mạng xã hội có research; giao diện chọn folder và điều phối content run chưa được triển khai.
 
-Trạng thái triển khai: API cung cấp riêng các công cụ Hỏi đáp, Tìm kiếm, Nghiên cứu và Tạo ảnh. Quy trình nội dung chưa có mã triển khai hoặc API. Trang `/` hiện là HTML trống.
+Trạng thái triển khai: API cung cấp Hỏi đáp, Tìm kiếm, Nghiên cứu, Tạo ảnh, tiếp nhận text/file và chuẩn hóa đầu vào. Chưa có giao diện, lưu trữ content run hoặc API điều phối toàn quy trình. Trang `/` hiện là HTML trống.
 
 ## 1. Bài toán
 
@@ -23,7 +23,7 @@ Mỗi lượt xử lý bắt đầu từ bộ tài nguyên đã chuẩn bị. Br
 - Hướng dẫn thương hiệu, nội dung đã duyệt, ảnh bao bì, ảnh tham khảo và tài liệu liên quan khác.
 - Câu hỏi cần research và nguồn ưu tiên/đã duyệt nếu có.
 
-Giao diện nên cho phép chọn folder để tải lên. Việc chọn folder chỉ cung cấp các tệp người dùng đã chọn, không cấp quyền truy cập những tệp khác trên thiết bị. Cần chốt định dạng hỗ trợ và giới hạn dung lượng trước khi triển khai.
+Giao diện sau này có thể cho phép chọn folder và gửi các tệp đã chọn tới API upload. Việc chọn folder chỉ cung cấp các tệp người dùng đã chọn, không cấp quyền truy cập những tệp khác trên thiết bị. API hiện nhận TXT, MD, PNG và JPEG, tối đa 10 file, 10 MiB mỗi file và 25 MiB tổng dung lượng file.
 
 ### Đầu ra
 
@@ -48,11 +48,11 @@ Người dùng xem lại thông tin đã trích xuất, xác nhận tài liệu 
 5. **Lập kế hoạch:** chuẩn bị góc tiếp cận theo nền tảng, cấu trúc nội dung, ý tưởng hình ảnh và claim cần xem lại. Hỏi người dùng bổ sung đầu vào còn thiếu hoặc duyệt kế hoạch.
 6. **Tạo và xem lại:** chỉ tạo nội dung hoặc ảnh được yêu cầu. Tách asset AI tạo khỏi ảnh sản phẩm và hình minh họa người dùng cung cấp; trả về gói để con người xem lại.
 
-Đây là định hướng sản phẩm được yêu cầu, chưa phải hợp đồng API cuối cùng. Các tính năng nhận folder, trích xuất tài liệu, phân tích ảnh tải lên bằng model thị giác và chỉnh sửa ảnh tham chiếu chưa được triển khai. Các quyết định về định dạng tệp, giới hạn folder/tệp, nhà cung cấp phân tích ảnh, chia sẻ dữ liệu ra bên ngoài, thời hạn lưu giữ, yêu cầu nền tảng có thể đo lường và phạm vi chỉnh sửa/ghép ảnh vẫn chưa được chốt.
+Đây là định hướng sản phẩm cho quy trình đầy đủ, chưa phải hợp đồng API content run. API riêng đã nhận nhiều file được chọn, trích xuất TXT/MD bằng model văn bản, gửi PNG/JPEG tới model vision đã cấu hình và chuẩn hóa nguồn bằng model văn bản. Việc phân tích ảnh phụ thuộc khả năng vision của model; hệ thống không lưu tệp. Các bước duyệt, lưu trữ, research gắn với content run, lập kế hoạch, tạo gói nội dung và chỉnh sửa ảnh tham chiếu chưa được triển khai.
 
 ## 3. Trạng thái triển khai hiện tại
 
-API cung cấp riêng các công cụ Hỏi đáp, Tìm kiếm web, Tổng hợp nghiên cứu và Tạo ảnh. Quy trình nội dung chưa có mã triển khai hoặc route API.
+API cung cấp riêng các công cụ Hỏi đáp, Tìm kiếm web, Tổng hợp nghiên cứu, Tạo ảnh, tiếp nhận text/file và chuẩn hóa đầu vào. Chưa có route điều phối quy trình nội dung hoặc lưu content run.
 
 `POST /api/v1/images` nhận prompt và trả URL từ nhà cung cấp và/hoặc dữ liệu base64. Endpoint không nhận ảnh tham chiếu hoặc chỉnh sửa ảnh. `POST /api/v1/search` trả trích đoạn, không tải toàn bộ trang. Không endpoint nào đăng hoặc lên lịch đăng nội dung mạng xã hội.
 
@@ -157,7 +157,7 @@ Hiện không có route quy trình nội dung nào được cung cấp. Tìm ki�
 - `asset-manifest.json`, gồm nguồn gốc, mã băm, thông tin media và trạng thái quyền sử dụng
 - `run-manifest.json` có trạng thái, mốc thời gian, hạn lưu, đường dẫn artifact và cảnh báo
 
-API hiện không có các chức năng trong quy trình đề xuất.
+API hiện chỉ triển khai một phần tiếp nhận đầu vào; các bước còn lại trong quy trình đề xuất chưa có.
 
 ### Tiêu chí nghiệm thu
 
@@ -243,7 +243,7 @@ API hiện không có các chức năng trong quy trình đề xuất.
 
 ## 10. Định hướng API
 
-Các route quy trình nội dung chưa được cung cấp. Endpoint Tìm kiếm, Nghiên cứu và Tạo ảnh độc lập vẫn hoạt động. Giữ API trên loopback.
+Các route điều phối quy trình nội dung chưa được cung cấp. API tiếp nhận/chuẩn hóa và các endpoint Tìm kiếm, Nghiên cứu, Tạo ảnh vẫn là thao tác độc lập. Giữ API trên loopback.
 
 ## 11. Lưu dữ liệu và khôi phục
 

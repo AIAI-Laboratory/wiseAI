@@ -16,7 +16,7 @@ Mã ứng dụng WiseAI và bộ công cụ UX/UI dành cho agent cùng nằm �
 | `pyproject.toml`, `uv.lock` | Metadata dự án Python, thư viện phụ thuộc và phiên bản đã khóa. |
 | `Makefile` | Các lệnh ngắn để thiết lập môi trường và quản lý API cục bộ. |
 
-Router, schema và dịch vụ riêng của từng tính năng nằm dưới `src/wiseai/features/`; adapter cho model/tìm kiếm bên ngoài nằm dưới `src/wiseai/providers/`. `api.py` ghép ứng dụng, middleware, route kiểm tra trạng thái và route tệp thương hiệu. Các module tương thích ở cấp cao nhất export lại mã đã chuyển vị trí. API phục vụ trang trống tại `/`, tệp thương hiệu tại `/brand/`, cùng Swagger, ReDoc và OpenAPI lần lượt tại `/docs`, `/redoc` và `/openapi.json`. Các route này cùng chạy trên một máy chủ FastAPI cục bộ. Xem [tài liệu API](05-api.md) và [kiến trúc hệ thống](02-system-architecture.md).
+Router, schema và dịch vụ riêng của từng tính năng nằm dưới `src/wiseai/features/`; adapter cho model/tìm kiếm bên ngoài nằm dưới `src/wiseai/providers/`. `features/intake/` xử lý text, file TXT/MD/PNG/JPEG và chuẩn hóa nguồn bằng LLM; không lưu file hay content run. `api.py` ghép ứng dụng, middleware, route kiểm tra trạng thái và route tệp thương hiệu. Các module tương thích ở cấp cao nhất export lại mã đã chuyển vị trí. API phục vụ trang trống tại `/`, tệp thương hiệu tại `/brand/`, cùng Swagger, ReDoc và OpenAPI lần lượt tại `/docs`, `/redoc` và `/openapi.json`. Các route này cùng chạy trên một máy chủ FastAPI cục bộ. Xem [tài liệu API](05-api.md) và [kiến trúc hệ thống](02-system-architecture.md).
 
 ## Bộ công cụ UX/UI cho agent
 

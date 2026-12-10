@@ -8,16 +8,18 @@
 - Tìm kiếm web qua Tavily.
 - Tổng hợp nghiên cứu bằng cách gửi trích đoạn tìm kiếm tới model văn bản.
 - Tạo ảnh qua model đã cấu hình.
+- Trích xuất nội dung text và file TXT/MD/PNG/JPEG đã tải lên bằng model văn bản hoặc model vision đã cấu hình.
+- Chuẩn hóa các nguồn đã trích xuất thành input có cấu trúc, kèm tham chiếu nguồn và thông tin thiếu/mâu thuẫn.
 
-Quy trình nội dung hiện chỉ có tài liệu định hướng, chưa có mã triển khai hoặc API. Trang `/` hiện là HTML trống; giao diện được tạm hoãn để tập trung vào backend. Xem [tài liệu API](05-api.md) để biết giới hạn request, cấu trúc response và lỗi của các route đã đăng ký.
+Quy trình nội dung đầy đủ hiện chưa có mã điều phối hoặc API content run. Trang `/` hiện là HTML trống; giao diện được tạm hoãn để tập trung vào backend. Xem [tài liệu API](05-api.md) để biết giới hạn request, cấu trúc response và lỗi của các route đã đăng ký.
 
 ## Định hướng sản phẩm
 
-Quy trình dự kiến bắt đầu từ brief và bộ tài nguyên do người dùng chuẩn bị, sau đó lần lượt duyệt tài nguyên, nghiên cứu, lập kế hoạch sáng tạo và tạo nội dung theo yêu cầu, với các điểm xác nhận của người dùng. Đây không phải dịch vụ biến một liên kết thành chiến dịch hoàn chỉnh. Việc nhận folder và trích xuất tài liệu hoặc ảnh của người dùng vẫn đang được nghiên cứu, chưa phải chức năng hiện có. Trích đoạn tìm kiếm không phải dữ kiện đã xác minh. Prototype quy trình nội dung chưa có bước duyệt gắn với danh tính, chức năng thử lại/tiếp tục hoặc đăng bài.
+Quy trình dự kiến bắt đầu từ brief và bộ tài nguyên do người dùng chuẩn bị, sau đó lần lượt duyệt tài nguyên, nghiên cứu, lập kế hoạch sáng tạo và tạo nội dung theo yêu cầu, với các điểm xác nhận của người dùng. Đây không phải dịch vụ biến một liên kết thành chiến dịch hoàn chỉnh. API hiện nhận nhiều file đã chọn, nhưng chưa tự duyệt folder trên thiết bị, lưu content run hoặc điều phối toàn bộ quy trình. Trích đoạn tìm kiếm và nội dung LLM trích xuất không phải dữ kiện đã xác minh. Quy trình nội dung chưa có bước duyệt gắn với danh tính, chức năng thử lại/tiếp tục hoặc đăng bài.
 
 ## Chưa nằm trong phần đã triển khai
 
-- Quy trình nội dung hoạt động xuyên suốt. API của quy trình chưa được đăng ký.
+- Quy trình nội dung hoạt động xuyên suốt hoặc lưu trữ content run.
 - Duyệt có xác thực, quyền sở hữu lượt chạy, thử lại/tiếp tục và lịch sử dựa trên cơ sở dữ liệu.
 - Xác thực, phân quyền hoặc giới hạn tần suất.
 - Cấu hình triển khai công khai.

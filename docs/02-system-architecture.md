@@ -27,6 +27,7 @@ flowchart LR
 - `src/wiseai/settings.py` đọc URL nhà cung cấp, model, khóa API, kích thước ảnh và thời gian chờ từ biến môi trường.
 - `src/wiseai/providers/llm.py` gọi `litellm.acompletion` để nhận phản hồi văn bản không streaming; `providers/search.py` gọi Tavily và lọc URL nguồn sai định dạng hoặc không dùng HTTP(S); `providers/images.py` gọi `litellm.aimage_generation`.
 - `src/wiseai/features/qa/`, `search/`, `research/` và `images/` chứa schema riêng cho từng tính năng và hàm tạo APIRouter được truyền dependency. `features/research/service.py` kết hợp kết quả tìm kiếm với phần tổng hợp bằng model văn bản.
+- `src/wiseai/features/intake/` nhận text/file, gửi nguồn tới model để trích xuất và kiểm tra đầu ra chuẩn hóa. Các file trong một batch chạy đồng thời với semaphore tối đa 10 lời gọi LLM cho mỗi tiến trình API. File không được lưu; mỗi nguồn mang ID để bước kế tiếp tham chiếu.
 - Các module tương thích cũ ở cấp cao nhất như `llm.py`, `search.py`, `images.py` và `research.py` export lại mã ở vị trí mới để giữ các import cũ hoạt động.
 - `web/index.html` là trang HTML trống tại `/`. Không có CSS hoặc JavaScript giao diện trong ứng dụng web.
 
@@ -40,4 +41,4 @@ API phục vụ trang HTML trống tại `/` và tệp thương hiệu dưới `
 
 ## Trạng thái quy trình nội dung
 
-Quy trình nội dung hiện chỉ có tài liệu định hướng, chưa có mã triển khai hoặc API. API tạo ảnh độc lập chỉ tạo ảnh từ prompt văn bản. Giao diện đang để trống để ưu tiên phát triển backend. Xem [đặc tả quy trình nội dung](06-content-workflow-spec.md) để biết yêu cầu dự kiến.
+Quy trình nội dung đầy đủ hiện chỉ có tài liệu định hướng. Các API tiếp nhận text/file và chuẩn hóa là những bước độc lập, chưa có lưu trữ content run hoặc API điều phối. API tạo ảnh độc lập chỉ tạo ảnh từ prompt văn bản; API tiếp nhận ảnh gửi ảnh tới model LLM đã cấu hình và cần model đó hỗ trợ vision. Giao diện đang để trống để ưu tiên phát triển backend. Xem [đặc tả quy trình nội dung](06-content-workflow-spec.md) để biết yêu cầu dự kiến.

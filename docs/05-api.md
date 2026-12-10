@@ -17,6 +17,9 @@ API dùng để thử nghiệm cục bộ. API chưa có xác thực hoặc gi�
 | `POST /api/v1/search` | `Tìm kiếm web` | Trả về kết quả tìm kiếm web. |
 | `POST /api/v1/research` | `Nghiên cứu` | Tìm trên web rồi trả lời tổng hợp kèm nguồn. |
 | `POST /api/v1/images` | `Tạo ảnh` | Tạo một ảnh. |
+| `POST /api/v1/intake/text` | `Tiếp nhận đầu vào` | Dùng model văn bản trích xuất thông tin từ text thô. |
+| `POST /api/v1/intake/files` | `Tiếp nhận đầu vào` | Trích xuất text/Markdown và phân tích ảnh từ file tải lên. |
+| `POST /api/v1/intake/normalize` | `Tiếp nhận đầu vào` | Chuẩn hóa các nguồn đã trích xuất thành input có cấu trúc. |
 
 `/health` chỉ kiểm tra tiến trình API, không gọi API nhà cung cấp. Tìm kiếm dùng Tavily; Nghiên cứu kết hợp tìm kiếm Tavily với phần tổng hợp bằng model văn bản.
 
@@ -29,11 +32,11 @@ FastAPI cũng phục vụ trang gốc và tệp thương hiệu. Các route này
 | `GET /` | Trả trang HTML trống làm điểm bắt đầu cho giao diện sau này. |
 | `GET /brand/{path}` | Phục vụ tệp thương hiệu từ `assets/brand/`. |
 
-Tìm kiếm, Nghiên cứu và Tạo ảnh được cung cấp dưới dạng các API riêng. Quy trình nội dung hiện chỉ có tài liệu định hướng, chưa có mã triển khai hoặc route API. Trang `/` không gửi request tới API.
+Các route tiếp nhận đầu vào là những bước độc lập, không tạo hoặc lưu một content run. Pipeline tương lai có thể gọi chúng theo thứ tự và truyền các nguồn đã trích xuất sang bước chuẩn hóa. Quy trình nội dung đầy đủ chưa được triển khai. Trang `/` không gửi request tới API.
 
 ## Cấu trúc request và response
 
-Body của request dùng JSON. API từ chối các trường không được khai báo cho thao tác đó. Giá trị chuỗi được cắt khoảng trắng ở đầu/cuối trước khi kiểm tra.
+Body của request dùng JSON, ngoại trừ `/api/v1/intake/files` dùng `multipart/form-data`. API JSON từ chối các trường không được khai báo cho thao tác đó. Giá trị chuỗi được cắt khoảng trắng ở đầu/cuối trước khi kiểm tra.
 
 ### `GET /health`
 
@@ -136,6 +139,71 @@ Các trường response:
 
 Mỗi trường response có thể nhận giá trị null. Nhà cung cấp có thể trả URL, dữ liệu base64 hoặc cả hai. API chuyển tiếp kết quả mà không tải xuống hay lưu ảnh. Response base64 có thể rất lớn.
 
+### `POST /api/v1/intake/text`
+
+Request:
+
+```json
+{
+  "source_name": "product-notes",
+  "text": "Ghi chú sản phẩm, nội dung copy và bản nháp chưa định dạng..."
+}
+```
+
+`source_name` tùy chọn, mặc định là `pasted-text`, tối đa 200 ký tự. `text` bắt buộc, tối đa 50.000 ký tự. Model trích xuất nội dung có trong nguồn, không xác nhận tính đúng của claim.
+
+Response:
+
+```json
+{
+  "source_id": "ID do máy chủ tạo",
+  "source_name": "product-notes",
+  "source_type": "text",
+  "content": "Thông tin và nội dung trích xuất...",
+  "status": "completed",
+  "error": null
+}
+```
+
+### `POST /api/v1/intake/files`
+
+Gửi nhiều trường `files` trong `multipart/form-data`. Phiên bản hiện tại nhận `.txt`, `.md`, `.png`, `.jpg` và `.jpeg`; tối đa 10 file, 10 MiB mỗi file và 25 MiB tổng dung lượng file. Tệp text phải là UTF-8 và không vượt 50.000 ký tự. Ảnh được kiểm tra theo định dạng thực và giới hạn 25 megapixel trước khi gửi cho model. Sau bước kiểm tra, các file được xử lý đồng thời, tối đa 10 lời gọi LLM cùng lúc trong một tiến trình API. Kết quả giữ nguyên thứ tự upload; lỗi của một file không làm hỏng kết quả file khác.
+
+Ví dụ gửi nhiều file:
+
+```sh
+curl http://127.0.0.1:8000/api/v1/intake/files \
+  -F 'files=@product-notes.txt' \
+  -F 'files=@product-photo.jpg'
+```
+
+Response chứa một mục cho mỗi file. `status` là `completed`, `rejected` hoặc `failed`. Nội dung file text và ảnh được gửi tới dịch vụ LLM đã cấu hình; phân tích ảnh cần model/endpoint hỗ trợ vision. File không được lưu trên máy chủ. Mỗi ảnh hiện có một request LLM riêng để giữ trạng thái và lỗi riêng; API chưa gửi cả nhóm ảnh trong cùng một request để so sánh chúng với nhau.
+
+### `POST /api/v1/intake/normalize`
+
+Nhận danh sách `sources` từ bước tiếp nhận text/file. Mỗi nguồn gồm `source_id`, `source_name` và `content`; response file đã hoàn tất có thể chuyển tiếp trực tiếp trong danh sách này. Tối đa 20 nguồn, mỗi nội dung tối đa 50.000 ký tự, tổng nội dung không quá 200.000 ký tự. Nguồn có trạng thái `failed` hoặc `rejected` không được chuẩn hóa; `source_id` phải duy nhất.
+
+Ví dụ request:
+
+```json
+{
+  "sources": [
+    {
+      "source_id": "ID nhận từ API tiếp nhận",
+      "source_name": "product-notes.txt",
+      "source_type": "text",
+      "content": "Nội dung trích xuất đã được người dùng xem lại.",
+      "status": "completed",
+      "error": null
+    }
+  ]
+}
+```
+
+Response gom thông tin thành tên/mô tả sản phẩm, đối tượng, ngôn ngữ, key points, bản nháp, claim cần kiểm tra, claim cần tránh, CTA, thông tin thiếu và mâu thuẫn. Các key points, bản nháp và claim cần kiểm tra mang theo `source_ids`. Hệ thống kiểm tra các ID đó có thuộc request hay không. Model không thay thế bước người dùng xác nhận.
+
+Các API này không tạo content run, không lưu lịch sử và không tự gọi tìm kiếm web. Request xử lý bằng LLM có thể phát sinh phí; nội dung gửi tới nhà cung cấp đã cấu hình.
+
 ## Lỗi và mã request
 
 Response có header `X-Request-ID` do máy chủ tạo. Mã này cũng xuất hiện trong log API; dùng nó để tìm dòng log tương ứng với response.
@@ -143,11 +211,13 @@ Response có header `X-Request-ID` do máy chủ tạo. Mã này cũng xuất hi
 | Mã trạng thái | Ý nghĩa |
 | --- | --- |
 | `422` | Body request không đạt kiểm tra, gồm trường rỗng/quá dài hoặc trường không được hỗ trợ. |
+| `400` | Multipart không hợp lệ hoặc vượt giới hạn số file. |
+| `413` | Upload vượt giới hạn dung lượng file hoặc tổng dung lượng. |
 | `502` | Lời gọi nhà cung cấp thất bại. Response dùng thông báo chung, không trả nội dung lỗi từ nhà cung cấp. |
 | `503` | Chưa cấu hình khóa của nhà cung cấp cần thiết. |
 | `500` | Lỗi ứng dụng ngoài dự kiến. Response có `{"detail":"Internal server error."}`. |
 
-Log ghi mã request, phương thức HTTP, mẫu route, trạng thái và thời lượng. Log lỗi nhà cung cấp có thêm tên thao tác và loại exception. Log không chứa prompt, body request hoặc thông báo lỗi từ nhà cung cấp.
+Nếu model trả cấu trúc chuẩn hóa không hợp lệ hoặc tham chiếu source ID không có trong request, API trả `502`, không trả kết quả sai cấu trúc. Log ghi mã request, phương thức HTTP, mẫu route, trạng thái và thời lượng. Log lỗi nhà cung cấp có thêm tên thao tác và loại exception. Log không chứa prompt, body request hoặc thông báo lỗi từ nhà cung cấp.
 
 ## Cấu hình nhà cung cấp
 

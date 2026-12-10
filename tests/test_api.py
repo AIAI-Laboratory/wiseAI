@@ -1,8 +1,12 @@
+import asyncio
+import json
 import logging
 from dataclasses import replace
+from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 import wiseai.api as api_module
 from wiseai.images import GeneratedImage
@@ -13,6 +17,15 @@ from wiseai.settings import Settings
 class FakeLLM:
     async def ask(self, question: str, *, system_prompt: str | None = None) -> str:
         return f"Answer: {question}"
+
+    async def ask_with_image(
+        self,
+        question: str,
+        image_data_url: str,
+        *,
+        system_prompt: str | None = None,
+    ) -> str:
+        return f"Image extract: {question}"
 
 
 class FakeSearch:
@@ -68,6 +81,9 @@ def test_swagger_and_openapi_document_all_routes(
         "/api/v1/search",
         "/api/v1/research",
         "/api/v1/images",
+        "/api/v1/intake/text",
+        "/api/v1/intake/files",
+        "/api/v1/intake/normalize",
     }
     expected_operations = {
         ("/health", "get"): ("Trạng thái API", "Kiểm tra API đang hoạt động"),
@@ -78,12 +94,28 @@ def test_swagger_and_openapi_document_all_routes(
             "Tìm nguồn và tổng hợp câu trả lời",
         ),
         ("/api/v1/images", "post"): ("Tạo ảnh", "Tạo một hình ảnh"),
+        ("/api/v1/intake/text", "post"): (
+            "Tiếp nhận đầu vào",
+            "Trích xuất thông tin từ văn bản thô",
+        ),
+        ("/api/v1/intake/files", "post"): (
+            "Tiếp nhận đầu vào",
+            "Trích xuất nội dung từ file",
+        ),
+        ("/api/v1/intake/normalize", "post"): (
+            "Tiếp nhận đầu vào",
+            "Chuẩn hóa nội dung đã trích xuất",
+        ),
     }
     for (path, method), (tag, summary) in expected_operations.items():
         operation = schema["paths"][path][method]
         assert operation["tags"] == [tag]
         assert operation["summary"] == summary
         assert operation["description"]
+    assert (
+        "multipart/form-data"
+        in schema["paths"]["/api/v1/intake/files"]["post"]["requestBody"]["content"]
+    )
     question = schema["components"]["schemas"]["QuestionRequest"]["properties"][
         "question"
     ]
@@ -190,6 +222,27 @@ def test_missing_credentials_return_service_unavailable(
     assert client.post("/api/v1/search", json={"query": "topic"}).status_code == 503
     assert client.post("/api/v1/research", json={"query": "topic"}).status_code == 503
     assert client.post("/api/v1/images", json={"prompt": "a fox"}).status_code == 503
+    assert (
+        client.post(
+            "/api/v1/intake/text", json={"text": "product notes"}
+        ).status_code
+        == 503
+    )
+    assert (
+        client.post(
+            "/api/v1/intake/normalize",
+            json={
+                "sources": [
+                    {
+                        "source_id": "src-1",
+                        "source_name": "notes.txt",
+                        "content": "product notes",
+                    }
+                ]
+            },
+        ).status_code
+        == 503
+    )
 
 
 def test_image_endpoint_uses_llm_key_fallback(
@@ -279,3 +332,193 @@ def test_content_workflow_routes_are_not_exposed(
     assert client.post("/api/v1/content-studio").status_code == 404
     assert client.get("/api/v1/content-runs/example").status_code == 404
     assert client.get("/api/v1/content-runs/example/assets/example").status_code == 404
+
+
+def test_intake_text_and_files_return_extractions(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _, _ = make_client(settings, monkeypatch)
+    image_buffer = BytesIO()
+    Image.new("RGB", (2, 2), color="red").save(image_buffer, format="PNG")
+
+    text_response = client.post(
+        "/api/v1/intake/text",
+        json={"source_name": "brief", "text": "Raw product notes"},
+    )
+    files_response = client.post(
+        "/api/v1/intake/files",
+        files=[
+            ("files", ("notes.md", b"# Product notes", "text/markdown")),
+            ("files", ("product.png", image_buffer.getvalue(), "image/png")),
+        ],
+    )
+
+    assert text_response.status_code == 200
+    assert text_response.json()["source_type"] == "text"
+    assert text_response.json()["status"] == "completed"
+    assert files_response.status_code == 200
+    assert [source["source_type"] for source in files_response.json()["sources"]] == [
+        "markdown",
+        "image",
+    ]
+    assert all(
+        source["status"] == "completed"
+        for source in files_response.json()["sources"]
+    )
+
+
+def test_intake_files_reject_invalid_and_unsupported_images(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _, _ = make_client(settings, monkeypatch)
+
+    response = client.post(
+        "/api/v1/intake/files",
+        files=[
+            ("files", ("fake.png", b"not an image", "image/png")),
+            ("files", ("archive.zip", b"archive", "application/zip")),
+        ],
+    )
+
+    assert response.status_code == 200
+    sources = response.json()["sources"]
+    assert sources[0]["status"] == "rejected"
+    assert sources[0]["source_type"] == "image"
+    assert sources[1]["status"] == "rejected"
+    assert sources[1]["source_type"] == "unknown"
+
+
+def test_intake_files_enforce_file_count_limit(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _, _, _ = make_client(settings, monkeypatch)
+    files = [
+        ("files", (f"note-{index}.txt", b"note", "text/plain"))
+        for index in range(11)
+    ]
+
+    response = client.post("/api/v1/intake/files", files=files)
+
+    assert response.status_code == 400
+
+
+def test_intake_files_calls_llm_concurrently(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class ConcurrentLLM(FakeLLM):
+        def __init__(self):
+            self.active_calls = 0
+            self.max_active_calls = 0
+
+        async def ask(self, question: str, *, system_prompt: str | None = None) -> str:
+            self.active_calls += 1
+            self.max_active_calls = max(self.max_active_calls, self.active_calls)
+            await asyncio.sleep(0.02)
+            self.active_calls -= 1
+            return question
+
+    llm = ConcurrentLLM()
+    monkeypatch.setattr(api_module, "LLMClient", lambda _: llm)
+    client = TestClient(api_module.create_app(settings))
+
+    response = client.post(
+        "/api/v1/intake/files",
+        files=[
+            ("files", (f"notes-{index}.txt", f"source {index}".encode(), "text/plain"))
+            for index in range(3)
+        ],
+    )
+
+    assert response.status_code == 200
+    assert all(
+        source["status"] == "completed" for source in response.json()["sources"]
+    )
+    assert llm.max_active_calls == 3
+
+
+def test_intake_normalization_validates_source_references(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class NormalizingLLM(FakeLLM):
+        async def ask(self, question: str, *, system_prompt: str | None = None) -> str:
+            return json.dumps(
+                {
+                    "product_name": "Example product",
+                    "product_description": None,
+                    "audience": None,
+                    "language": "vi",
+                    "key_points": [{"text": "A key point", "source_ids": ["src-1"]}],
+                    "post_drafts": [],
+                    "claims_to_verify": [],
+                    "claims_to_avoid": [],
+                    "call_to_action": None,
+                    "missing_information": [],
+                    "conflicts": [],
+                }
+            )
+
+    monkeypatch.setattr(api_module, "LLMClient", lambda _: NormalizingLLM())
+    client = TestClient(api_module.create_app(settings))
+
+    response = client.post(
+        "/api/v1/intake/normalize",
+        json={
+            "sources": [
+                {
+                    "source_id": "src-1",
+                    "source_name": "notes.txt",
+                    "content": "Example product details",
+                    "source_type": "text",
+                    "status": "completed",
+                    "error": None,
+                }
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+    normalized = response.json()["normalized_input"]
+    assert normalized["product_name"] == "Example product"
+    assert normalized["key_points"][0]["source_ids"] == ["src-1"]
+
+
+def test_intake_normalization_rejects_unknown_source_ids(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class HallucinatingLLM(FakeLLM):
+        async def ask(self, question: str, *, system_prompt: str | None = None) -> str:
+            return json.dumps(
+                {
+                    "product_name": None,
+                    "product_description": None,
+                    "audience": None,
+                    "language": None,
+                    "key_points": [{"text": "Unsupported", "source_ids": ["missing"]}],
+                    "post_drafts": [],
+                    "claims_to_verify": [],
+                    "claims_to_avoid": [],
+                    "call_to_action": None,
+                    "missing_information": [],
+                    "conflicts": [],
+                }
+            )
+
+    monkeypatch.setattr(api_module, "LLMClient", lambda _: HallucinatingLLM())
+    client = TestClient(api_module.create_app(settings))
+    response = client.post(
+        "/api/v1/intake/normalize",
+        json={
+            "sources": [
+                {
+                    "source_id": "src-1",
+                    "source_name": "notes.txt",
+                    "content": "Only supported source",
+                }
+            ]
+        },
+    )
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "The configured provider request failed."
+    }

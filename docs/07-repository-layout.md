@@ -8,7 +8,7 @@ Mã ứng dụng WiseAI và bộ công cụ UX/UI dành cho agent cùng nằm �
 | --- | --- |
 | `src/wiseai/` | Gói Python: ghép ứng dụng FastAPI, router tính năng, client nhà cung cấp, cấu hình, quy trình lượt chạy nội dung và các skill marketing được chọn để dùng khi chạy. |
 | `tests/` | Test pytest cho API và gói Python. Lời gọi nhà cung cấp được giả lập. |
-| `web/` | Trang HTML trống được FastAPI phục vụ và các tệp CSS mockup chưa dùng. |
+| `web/` | Trang HTML trống được FastAPI phục vụ tại `/`. |
 | `assets/brand/` | Biểu tượng WiseAI và icon trình duyệt được phục vụ dưới `/brand/`. |
 | `docs/` | Tài liệu về phạm vi sản phẩm, kiến trúc, API, quy trình và kho mã. |
 | `scripts/api.sh` | Khởi động, dừng, kiểm tra và xem log tiến trình API cục bộ. |
@@ -16,7 +16,7 @@ Mã ứng dụng WiseAI và bộ công cụ UX/UI dành cho agent cùng nằm �
 | `pyproject.toml`, `uv.lock` | Metadata dự án Python, thư viện phụ thuộc và phiên bản đã khóa. |
 | `Makefile` | Các lệnh ngắn để thiết lập môi trường và quản lý API cục bộ. |
 
-Router, schema và dịch vụ riêng của từng tính năng nằm dưới `src/wiseai/features/`; adapter cho model/tìm kiếm bên ngoài nằm dưới `src/wiseai/providers/`. `api.py` ghép ứng dụng, middleware, route kiểm tra trạng thái và điểm mount tệp tĩnh. Các module tương thích ở cấp cao nhất export lại mã đã chuyển vị trí. API phục vụ trang trống tại `/`, tệp tĩnh tại `/assets/`, cùng Swagger, ReDoc và OpenAPI lần lượt tại `/docs`, `/redoc` và `/openapi.json`. Các route này cùng chạy trên một máy chủ FastAPI cục bộ. Xem [tài liệu API](05-api.md) và [kiến trúc hệ thống](02-system-architecture.md).
+Router, schema và dịch vụ riêng của từng tính năng nằm dưới `src/wiseai/features/`; adapter cho model/tìm kiếm bên ngoài nằm dưới `src/wiseai/providers/`. `api.py` ghép ứng dụng, middleware, route kiểm tra trạng thái và route tệp thương hiệu. Các module tương thích ở cấp cao nhất export lại mã đã chuyển vị trí. API phục vụ trang trống tại `/`, tệp thương hiệu tại `/brand/`, cùng Swagger, ReDoc và OpenAPI lần lượt tại `/docs`, `/redoc` và `/openapi.json`. Các route này cùng chạy trên một máy chủ FastAPI cục bộ. Xem [tài liệu API](05-api.md) và [kiến trúc hệ thống](02-system-architecture.md).
 
 ## Bộ công cụ UX/UI cho agent
 

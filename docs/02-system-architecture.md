@@ -23,13 +23,13 @@ flowchart LR
 
 ## Các module
 
-- `src/wiseai/api.py` ghép ứng dụng FastAPI, middleware, route kiểm tra trạng thái, các router tính năng và điểm mount tệp tĩnh.
+- `src/wiseai/api.py` ghép ứng dụng FastAPI, middleware, route kiểm tra trạng thái, các router tính năng và đường dẫn tệp thương hiệu.
 - `src/wiseai/settings.py` đọc URL nhà cung cấp, model, khóa API, kích thước ảnh và thời gian chờ từ biến môi trường.
 - `src/wiseai/providers/llm.py` gọi `litellm.acompletion` để nhận phản hồi văn bản không streaming; `providers/search.py` gọi Tavily và lọc URL nguồn sai định dạng hoặc không dùng HTTP(S); `providers/images.py` gọi `litellm.aimage_generation`.
 - `src/wiseai/features/qa/`, `search/`, `research/` và `images/` chứa schema riêng cho từng tính năng và hàm tạo APIRouter được truyền dependency. `features/research/service.py` kết hợp kết quả tìm kiếm với phần tổng hợp bằng model văn bản.
 - `src/wiseai/features/content_runs/` chứa router lượt chạy nội dung chưa được mount, schema, kho dữ liệu trên hệ thống tệp và prompt/parser cho phần lập kế hoạch, viết nội dung. Các route này không thuộc API đang chạy hoặc OpenAPI được sinh ra.
 - Các module tương thích cũ ở cấp cao nhất như `llm.py`, `search.py`, `images.py`, `research.py`, `content_runs.py` và `content_workflow.py` export lại mã ở vị trí mới để giữ các import cũ hoạt động.
-- `web/index.html` là trang HTML trống tại `/`. `web/assets/` còn giữ các tệp CSS mockup nhưng hiện không được trang sử dụng. Không có JavaScript phía trình duyệt gọi API.
+- `web/index.html` là trang HTML trống tại `/`. Không có CSS hoặc JavaScript giao diện trong ứng dụng web.
 
 LiteLLM được dùng dưới dạng thư viện Python; dự án không chạy LiteLLM Proxy. Request văn bản và ảnh dùng model cùng URL đã cấu hình. Nếu `IMAGE_API_KEY` để trống, tác vụ ảnh dùng `LLM_API_KEY`. Tìm kiếm dùng khóa riêng `SEARCH_API_KEY`.
 
@@ -37,7 +37,7 @@ LiteLLM được dùng dưới dạng thư viện Python; dự án không chạy
 
 `make start` chạy Uvicorn tại `127.0.0.1:8000`; `make stop`, `make restart`, `make status` và `make logs` dùng để quản lý hoặc kiểm tra tiến trình đó. Makefile cần `uv`, `curl` và `flock`. `make setup` chạy `uv sync`; `make env` chỉ sao chép `.env.example` khi chưa có `.env`.
 
-API phục vụ trang HTML trống tại `/`, tệp tĩnh dưới `/assets/` và tệp thương hiệu dưới `/brand/`. API cũng phục vụ Swagger UI tại `/docs`, ReDoc tại `/redoc` và schema OpenAPI tại `/openapi.json`. Cấu hình nhà cung cấp và danh sách route nằm trong [tài liệu API](05-api.md).
+API phục vụ trang HTML trống tại `/` và tệp thương hiệu dưới `/brand/`. API cũng phục vụ Swagger UI tại `/docs`, ReDoc tại `/redoc` và schema OpenAPI tại `/openapi.json`. Cấu hình nhà cung cấp và danh sách route nằm trong [tài liệu API](05-api.md).
 
 ## Trạng thái quy trình nội dung
 

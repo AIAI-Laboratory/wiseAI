@@ -146,17 +146,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return HealthResponse(status="ok")
 
     @app.get("/", include_in_schema=False)
-    async def workbench_ui():
+    async def root_page():
         index_file = WEB_DIR / "index.html"
         if not index_file.is_file():
-            raise HTTPException(status_code=404, detail="Workbench UI not found.")
+            raise HTTPException(status_code=404, detail="Root page not found.")
         return FileResponse(index_file)
 
-    app.mount(
-        "/assets",
-        StaticFiles(directory=WEB_DIR / "assets", check_dir=False),
-        name="workbench-assets",
-    )
     app.mount(
         "/brand",
         StaticFiles(directory=BRAND_DIR, check_dir=False),

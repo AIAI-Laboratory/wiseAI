@@ -20,17 +20,17 @@ API dùng để thử nghiệm cục bộ. API chưa có xác thực hoặc gi�
 
 `/health` chỉ kiểm tra tiến trình API, không gọi API nhà cung cấp. Tìm kiếm dùng Tavily; Nghiên cứu kết hợp tìm kiếm Tavily với phần tổng hợp bằng model văn bản.
 
-## Các route giao diện Workbench
+## Trang gốc và tài nguyên tĩnh
 
 FastAPI cũng phục vụ các route cùng nguồn dưới đây. Các route này không có trong schema OpenAPI vì chúng phục vụ giao diện trình duyệt và tệp tĩnh.
 
 | Phương thức và đường dẫn | Chức năng |
 | --- | --- |
-| `GET /` | Phục vụ giao diện Studio/Workbench cục bộ. Biểu mẫu quy trình chưa kết nối với route backend đã đăng ký. |
-| `GET /assets/{path}` | Phục vụ CSS, JavaScript và các tệp khác từ `web/assets/`. |
+| `GET /` | Trả trang HTML trống làm điểm bắt đầu cho giao diện sau này. |
+| `GET /assets/{path}` | Phục vụ tệp tĩnh trong `web/assets/`. |
 | `GET /brand/{path}` | Phục vụ tệp thương hiệu từ `assets/brand/`. |
 
-Tìm kiếm, Nghiên cứu và Tạo ảnh được cung cấp dưới dạng các công cụ API riêng. Router quy trình nội dung có trong mã nguồn nhưng ứng dụng đang chạy chưa đăng ký router này. Request từ quy trình Studio hiện trả `404`; các route đó không thuộc hợp đồng API hoặc schema OpenAPI.
+Tìm kiếm, Nghiên cứu và Tạo ảnh được cung cấp dưới dạng các API riêng. Router quy trình nội dung có trong mã nguồn nhưng ứng dụng đang chạy chưa đăng ký router này; các route đó không thuộc hợp đồng API hoặc schema OpenAPI. Trang `/` không gửi request tới API.
 
 ## Cấu trúc request và response
 

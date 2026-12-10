@@ -5,7 +5,7 @@
 [![GitHub issues](https://img.shields.io/github/issues/AIAI-Laboratory/wiseAI?style=flat)](https://github.com/AIAI-Laboratory/wiseAI/issues)
 [![License: PolyForm Strict 1.0.0](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-lightgrey)](LICENSE)
 
-WiseAI cung cấp thư viện Python và API FastAPI chạy cục bộ để hỏi đáp bằng văn bản, tìm kiếm web, tổng hợp nghiên cứu và tạo ảnh. FastAPI phục vụ giao diện Studio/Workbench tại `/`. Mã quy trình nội dung và giao diện đã có trong kho mã, nhưng router của quy trình chưa được đăng ký nên Studio chưa thể xử lý trọn vẹn. Xem [docs/05-api.md](docs/05-api.md) để biết hợp đồng API hiện hoạt động và [docs/06-content-workflow-spec.md](docs/06-content-workflow-spec.md) để xem prototype cùng định hướng đề xuất.
+WiseAI cung cấp thư viện Python và API FastAPI chạy cục bộ để hỏi đáp bằng văn bản, tìm kiếm web, tổng hợp nghiên cứu và tạo ảnh. Đường dẫn `/` hiện trả trang HTML trống; giao diện được tạm hoãn để tập trung vào backend. Mã quy trình nội dung vẫn có trong kho nhưng router chưa được đăng ký. Xem [docs/05-api.md](docs/05-api.md) để biết các API đang hoạt động và [docs/06-content-workflow-spec.md](docs/06-content-workflow-spec.md) để xem prototype cùng định hướng đề xuất.
 
 ## Yêu cầu
 
@@ -65,7 +65,7 @@ make env
 make start
 ```
 
-Mở <http://127.0.0.1:8000/> để dùng Studio/Workbench hoặc <http://127.0.0.1:8000/docs> để gửi request trong Swagger UI. Workbench gọi API cùng nguồn và yêu cầu xác nhận trước khi gọi nhà cung cấp; bước xác nhận không dự toán hay giới hạn chi phí. Biểu mẫu Studio hiện gọi một route quy trình nội dung chưa được ứng dụng đăng ký. Dùng `make status` để kiểm tra máy chủ, `make logs` để xem log, `make restart` để khởi động lại và `make stop` để dừng. Nhấn `Ctrl+C` để thoát trình xem log mà không dừng API. Log được lưu trong thư mục `.wiseai/` đã loại khỏi Git. API cũng phục vụ `/openapi.json` và `/redoc`. Log request có route, trạng thái, thời lượng và mã request; lỗi nhà cung cấp có tên thao tác và loại lỗi. Prompt, nội dung request và thông báo lỗi từ nhà cung cấp không được ghi log. Dùng `X-Request-ID` trong response để tìm dòng log tương ứng.
+Mở <http://127.0.0.1:8000/> để xem trang trống hoặc <http://127.0.0.1:8000/docs> để gửi request qua Swagger UI. Giao diện tại `/` không gọi API. Dùng `make status` để kiểm tra máy chủ, `make logs` để xem log, `make restart` để khởi động lại và `make stop` để dừng. Nhấn `Ctrl+C` để thoát trình xem log mà không dừng API. Log được lưu trong thư mục `.wiseai/` đã loại khỏi Git. API cũng phục vụ `/openapi.json` và `/redoc`. Log request có route, trạng thái, thời lượng và mã request; lỗi nhà cung cấp có tên thao tác và loại lỗi. Prompt, nội dung request và thông báo lỗi từ nhà cung cấp không được ghi log. Dùng `X-Request-ID` trong response để tìm dòng log tương ứng.
 
 | Endpoint | Chức năng |
 | --- | --- |
@@ -111,8 +111,10 @@ Khi tổng hợp câu trả lời, trích đoạn tìm kiếm được xem là d
 
 ```sh
 uv run pytest
-uv run ruff check src/wiseai tests
+uv run ruff check .
+uv run ruff format --check .
+uv run pyright .
 uv build
 ```
 
-Các bài kiểm thử giả lập lời gọi nhà cung cấp; chúng không xác minh thông tin xác thực, tình trạng model, khả năng tương thích của nhà cung cấp hoặc chi phí thực tế.
+Pyright và Ruff quét toàn bộ kho mã, bao gồm các script trong bộ công cụ UX/UI tham khảo. Các bài kiểm thử giả lập lời gọi nhà cung cấp; chúng không xác minh thông tin xác thực, tình trạng model, khả năng tương thích của nhà cung cấp hoặc chi phí thực tế.

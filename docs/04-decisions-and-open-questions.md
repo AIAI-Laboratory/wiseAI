@@ -30,9 +30,9 @@ Prototype quy trình nội dung chưa được mount lưu brief, nguồn, manife
 
 Log HTTP có mã request, phương thức, mẫu route, trạng thái và thời lượng. Log lỗi nhà cung cấp có tên thao tác và loại exception. Prompt, nội dung request và thông báo lỗi từ nhà cung cấp không được ghi log.
 
-### D-008: Giao diện Studio/Workbench thử API cục bộ
+### D-008: Tạm hoãn giao diện Studio/Workbench
 
-FastAPI phục vụ giao diện Studio/Workbench viết bằng HTML/CSS/JavaScript thuần tại `/`. Giao diện có biểu mẫu tạo nội dung, nhưng API quy trình chưa được đăng ký. Giao diện không có xác thực và phải chạy cùng API trên loopback. Xác nhận gọi nhà cung cấp trong giao diện không phải dự toán hay giới hạn chi phí.
+FastAPI phục vụ trang HTML trống tại `/`; các tệp CSS mockup cũ chưa được trang sử dụng. Không có JavaScript giao diện gọi API. Các API backend không có xác thực và chỉ nên chạy trên loopback. Mọi lời gọi nhà cung cấp có thể phát sinh phí.
 
 ## Câu hỏi còn mở
 

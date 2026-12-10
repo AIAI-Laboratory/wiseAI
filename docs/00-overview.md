@@ -2,9 +2,9 @@
 
 ## Phần đã triển khai
 
-WiseAI cung cấp thư viện Python và ứng dụng FastAPI chạy cục bộ. API hiện đăng ký các chức năng hỏi đáp bằng văn bản, tìm kiếm web, tổng hợp nghiên cứu và tạo ảnh. FastAPI phục vụ giao diện Workbench trên trình duyệt tại `/`.
+WiseAI cung cấp thư viện Python và ứng dụng FastAPI chạy cục bộ. API hiện đăng ký các chức năng hỏi đáp bằng văn bản, tìm kiếm web, tổng hợp nghiên cứu và tạo ảnh. Đường dẫn `/` hiện trả về trang HTML trống làm điểm bắt đầu cho giao diện sau này.
 
-Mã quy trình nội dung và giao diện Studio có trong kho mã, nhưng `create_app()` chưa đăng ký router của quy trình này. Vì vậy, các request từ Studio chưa có API hoạt động phía sau. Xem [tài liệu API](05-api.md) để biết các route đang dùng được.
+Mã quy trình nội dung vẫn có trong kho mã, nhưng `create_app()` chưa đăng ký router của quy trình này. Các API độc lập vẫn hoạt động và có thể gọi qua Swagger hoặc client. Xem [tài liệu API](05-api.md) để biết các route đang dùng được.
 
 ## Định hướng sản phẩm
 

@@ -15,4 +15,4 @@ Các thao tác này dùng mô hình request/response. Hiện chưa có endpoint 
 
 Phần triển khai quy trình nội dung hiện tách rời API đang chạy. Hàm tạo router có khai báo các route prototype, nhưng `create_app()` không thêm router đó. Chỉ các thao tác Hỏi đáp, Tìm kiếm, Nghiên cứu và Tạo ảnh được cung cấp qua API.
 
-Giao diện Studio hiện gửi request tới `POST /api/v1/content-studio`, nhưng ứng dụng đang chạy trả `404` cho đường dẫn này. Các request tải tài nguyên của lượt chạy nội dung cũng gặp tình trạng tương tự. Không xem quy trình Studio là hợp đồng API đang khả dụng.
+Trang `/` hiện là HTML trống và không gửi request tới API. Router prototype của quy trình nội dung vẫn chưa được đăng ký trong ứng dụng; các request tới endpoint của quy trình hoặc tài nguyên lượt chạy trả `404`. Không xem quy trình nội dung là hợp đồng API đang khả dụng.

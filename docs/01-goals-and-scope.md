@@ -9,7 +9,7 @@
 - Tổng hợp nghiên cứu bằng cách gửi trích đoạn tìm kiếm tới model văn bản.
 - Tạo ảnh qua model đã cấu hình.
 
-Router quy trình nội dung và giao diện Studio có trong kho mã, nhưng `create_app()` chưa đăng ký router. API đang chạy chưa hỗ trợ request của quy trình nội dung. Xem [tài liệu API](05-api.md) để biết giới hạn request, cấu trúc response và lỗi của các route đã đăng ký.
+Router quy trình nội dung có trong kho mã, nhưng `create_app()` chưa đăng ký router. API đang chạy chưa hỗ trợ request của quy trình nội dung. Trang `/` hiện là HTML trống; giao diện được tạm hoãn để tập trung vào backend. Xem [tài liệu API](05-api.md) để biết giới hạn request, cấu trúc response và lỗi của các route đã đăng ký.
 
 ## Định hướng sản phẩm
 
@@ -17,7 +17,7 @@ Quy trình dự kiến bắt đầu từ brief và bộ tài nguyên do người
 
 ## Chưa nằm trong phần đã triển khai
 
-- Quy trình Studio hoạt động xuyên suốt. Giao diện Studio được phục vụ tại `/`, nhưng API của quy trình chưa được đăng ký.
+- Quy trình nội dung hoạt động xuyên suốt. API của quy trình chưa được đăng ký.
 - Duyệt có xác thực, quyền sở hữu lượt chạy, thử lại/tiếp tục và lịch sử dựa trên cơ sở dữ liệu.
 - Xác thực, phân quyền hoặc giới hạn tần suất.
 - Cấu hình triển khai công khai.

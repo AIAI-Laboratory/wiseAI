@@ -4,7 +4,7 @@ Trạng thái: Đã có mã prototype, nhưng ứng dụng chưa đăng ký rout
 
 Phạm vi: Quy trình tạo bài đăng và ảnh mạng xã hội có research; hướng mở rộng để nhận folder đang được nghiên cứu
 
-Trạng thái triển khai: API cung cấp riêng các công cụ Hỏi đáp, Tìm kiếm, Nghiên cứu và Tạo ảnh. Kho mã cũng có router lượt chạy nội dung và biểu mẫu Studio, nhưng `create_app()` chưa đăng ký router. Vì vậy, Studio chưa thể xử lý trọn vẹn request.
+Trạng thái triển khai: API cung cấp riêng các công cụ Hỏi đáp, Tìm kiếm, Nghiên cứu và Tạo ảnh. Kho mã có router prototype cho lượt chạy nội dung, nhưng `create_app()` chưa đăng ký router. Trang `/` hiện là HTML trống.
 
 ## 1. Bài toán
 
@@ -270,7 +270,7 @@ Bảng dưới đây phân biệt hành vi có trong prototype cục bộ với 
 | Tải URL và tài nguyên | Không tải URL, trang hoặc ảnh web do người dùng gửi. Chỉ nhận ảnh JPEG/PNG/WebP tải lên. | Có bổ sung bộ tải URL có giới hạn hay không? |
 | Giới hạn tải lên | Tối đa năm tệp, 10 MB mỗi ảnh và 20 megapixel mỗi ảnh. Tên tệp người dùng không quyết định đường dẫn lưu. | Cần xem lại giới hạn tổng request nếu API được dùng ngoài môi trường cục bộ. |
 | Lưu trữ và thời hạn | Tệp cục bộ dưới `.wiseai/runs/<run-id>/`, có thư mục checkpoint nội bộ; hết hạn sau 30 ngày. | Cách sao lưu/xuất dữ liệu và xóa theo yêu cầu người dùng là gì? |
-| Duyệt và thực thi | Router prototype khai báo endpoint Studio đồng bộ nhưng chưa được đăng ký. | Quy trình mong muốn có điểm xác nhận giữa tiếp nhận, lập kế hoạch và tạo nội dung. Cần định nghĩa thao tác API, sửa đổi và bản ghi duyệt trước khi triển khai. |
+| Duyệt và thực thi | Router prototype khai báo endpoint đồng bộ cho quy trình nội dung nhưng chưa được đăng ký. | Quy trình mong muốn có điểm xác nhận giữa tiếp nhận, lập kế hoạch và tạo nội dung. Cần định nghĩa thao tác API, sửa đổi và bản ghi duyệt trước khi triển khai. |
 | Chỉnh ảnh, ngân sách provider, đăng bài, triển khai | Chỉ tạo ảnh từ prompt; không gửi ảnh tải lên tới model ảnh. Chưa có giới hạn chi phí hoặc chức năng đăng bài; API chỉ chạy cục bộ. | Có cần chỉnh ảnh tham chiếu và kiểm soát gì trước khi triển khai dùng chung? |
 | Thực thi lượt chạy | Lưu trạng thái đồng bộ và đầu ra; các bước nội bộ được tuần tự hóa trong một tiến trình. Chưa có tự động thử lại hoặc tiếp tục. | Cần phối hợp nhiều tiến trình, hủy và khôi phục sau gián đoạn ra sao? |
 | Chỉnh sửa và dùng ảnh tham chiếu | Không hứa có chức năng chỉnh sửa cho đến khi provider/client hỗ trợ ảnh đầu vào. | Tạo ảnh chỉ từ prompt có đủ cho phiên bản đầu hay cần chỉnh sửa ảnh tham chiếu? |

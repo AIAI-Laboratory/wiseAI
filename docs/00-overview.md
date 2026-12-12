@@ -19,3 +19,4 @@ Quy trình nội dung đầy đủ hiện chỉ có tài liệu định hướng
 5. [Tài liệu tham khảo API](05-api.md)
 6. [Đặc tả quy trình nội dung](06-content-workflow-spec.md)
 7. [Cấu trúc kho mã](07-repository-layout.md)
+8. [Hợp đồng layout giao diện](08-ui-layout-contract.md)

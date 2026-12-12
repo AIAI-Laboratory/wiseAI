@@ -8,9 +8,9 @@ Mã ứng dụng WiseAI và bộ công cụ UX/UI dành cho agent cùng nằm �
 | --- | --- |
 | `src/wiseai/` | Gói Python: ghép ứng dụng FastAPI, router tính năng, client nhà cung cấp và cấu hình. |
 | `tests/` | Test pytest cho API và gói Python. Lời gọi nhà cung cấp được giả lập. |
-| `web/` | Giao diện HTML/CSS/JavaScript và CSS token được FastAPI phục vụ tại `/` và `/static/`. |
+| `web/` | Giao diện HTML/CSS/JavaScript và CSS token được FastAPI phục vụ tại `/` và `/static/`. Xem [hợp đồng layout giao diện](08-ui-layout-contract.md) trước khi chỉnh trang. |
 | `assets/brand/` | Biểu tượng WiseAI và icon trình duyệt được phục vụ dưới `/brand/`. |
-| `docs/` | Tài liệu về phạm vi sản phẩm, kiến trúc, API, quy trình và kho mã. |
+| `docs/` | Tài liệu về phạm vi sản phẩm, kiến trúc, API, quy trình, kho mã và quy tắc chỉnh sửa UI. |
 | `scripts/api.sh` | Khởi động, dừng, kiểm tra và xem log tiến trình API cục bộ. |
 | `scripts/env.sh` | Tạo `.env` từ `.env.example` nếu chưa có, không ghi đè tệp hiện hữu. |
 | `pyproject.toml`, `uv.lock` | Metadata dự án Python, thư viện phụ thuộc và phiên bản đã khóa. |

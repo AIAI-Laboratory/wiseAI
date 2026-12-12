@@ -46,6 +46,7 @@ Xem [CONTRIBUTING.md](CONTRIBUTING.md) để biết cách cài đặt, chạy ki
 - [`RULE.md`](RULE.md): quy tắc của dự án.
 - [`docs/00-overview.md`](docs/00-overview.md): tổng quan sản phẩm và liên kết đến tài liệu thiết kế.
 - [`docs/07-repository-layout.md`](docs/07-repository-layout.md): cấu trúc mã nguồn, tài liệu, bộ công cụ UX/UI và dữ liệu cục bộ.
+- [`docs/08-ui-layout-contract.md`](docs/08-ui-layout-contract.md): layout dùng chung và vùng được phép chỉnh sửa giao diện.
 
 ## SDK cho mô hình ngôn ngữ, tìm kiếm và tạo ảnh
 

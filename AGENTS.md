@@ -24,6 +24,8 @@ Trước khi thay đổi:
 - Domain: ghi rõ lĩnh vực và bối cảnh trước khi chọn hướng thiết kế.
 - No hooks are configured in this repo. Chạy các gate được nêu trong yêu cầu thay vì giả định có kiểm tra tự động.
 
+- Trước khi sửa UI, đọc `docs/08-ui-layout-contract.md`. Giữ nguyên layout dùng chung; chỉ sửa trong cặp marker JSX/CSS của trang tương ứng. Trang mới cần marker riêng, route và điều hướng chỉ được thêm khi yêu cầu sản phẩm nêu rõ.
+
 ## Quy trình xác minh bằng trình duyệt
 
 Khi dùng trình duyệt để xác minh, hãy đóng phiên trình duyệt do agent mở sau khi kiểm tra xong, dù kiểm tra đạt hay không. Không để tab mở khi hoàn tất, trừ khi người dùng yêu cầu giữ lại để xem.

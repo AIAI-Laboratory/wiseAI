@@ -51,10 +51,10 @@
       "$value": [0.4, 0, 0.2, 1],
       "$description": "Accelerate then decelerate: for STATE CHANGES that move in place (toggles, reorders)"
     },
-    "spring": {
+    "settle": {
       "$type": "cubicBezier",
-      "$value": [0.34, 1.56, 0.64, 1],
-      "$description": "Overshoot: playful emphasis (success checkmarks, badges). Use sparingly."
+      "$value": [0, 0, 0.2, 1],
+      "$description": "Decelerate without overshoot for restrained emphasis."
     }
   },
 
@@ -82,7 +82,7 @@
     },
     "emphasis": {
       "$type": "transition",
-      "$value": { "duration": "{duration.moderate}", "timingFunction": "{easing.spring}", "delay": "0ms" },
+      "$value": { "duration": "{duration.moderate}", "timingFunction": "{easing.settle}", "delay": "0ms" },
       "$description": "Celebratory feedback: success states, confirmations"
     }
   },

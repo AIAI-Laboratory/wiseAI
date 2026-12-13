@@ -3,8 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Local dependencies and commands for WiseAI UX/UI verification.",
+  "description": "WiseAI web UI build and UX/UI verification tools.",
   "scripts": {
+    "build:web": "node scripts/build_web.mjs",
     "test": "node scripts/accuracy_report.mjs",
     "verify": "node scripts/accuracy_report.mjs",
     "eval:self": "node evals/run.mjs --self-test",
@@ -17,5 +18,10 @@
     "playwright": "1.63.0",
     "react": "19.3.0",
     "react-dom": "19.3.0"
+  },
+  "dependencies": {
+    "@mantine/core": "8.3.14",
+    "@mantine/form": "8.3.14",
+    "@mantine/hooks": "8.3.14"
   }
 }

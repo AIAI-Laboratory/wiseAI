@@ -76,6 +76,12 @@ start_api() {
         printf 'curl is required to check API readiness.\n' >&2
         exit 1
     fi
+    if ! command -v npm >/dev/null 2>&1; then
+        printf 'npm is required to build the WiseAI web interface.\n' >&2
+        exit 1
+    fi
+
+    (cd "$PROJECT_ROOT" && npm run build:web) || exit 1
 
     mkdir -p "$STATE_DIR"
     if [ -f "$PID_FILE" ]; then

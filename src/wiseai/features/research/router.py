@@ -16,16 +16,15 @@ def create_router(settings, research) -> APIRouter:
         "/api/v1/research",
         response_model=ResearchResponse,
         tags=["Nghiên cứu"],
-        summary="Tìm nguồn và tổng hợp câu trả lời",
+        summary="Tìm nguồn tham khảo nguyên văn",
         description=(
-            "Tìm trên web rồi dùng mô hình văn bản để tổng hợp câu trả lời kèm nguồn. "
-            "Trích dẫn do mô hình tạo ra chưa được kiểm chứng tự động."
+            "Tìm trên web và trả về trích đoạn nguồn nguyên văn. Không dùng mô hình "
+            "để tạo kết luận nhằm tránh bổ sung thông tin ngoài nguồn."
         ),
         responses=provider_error_responses(),
     )
     async def research_question(payload: ResearchRequest, http_request: Request):
         require_provider_key(settings.search_api_key, "Web search", "SEARCH_API_KEY")
-        require_provider_key(settings.llm_api_key, "Text model", "LLM_API_KEY")
         report = await provider_call(
             lambda: research.research(payload.query, max_results=payload.max_results),
             operation_name="research.research",

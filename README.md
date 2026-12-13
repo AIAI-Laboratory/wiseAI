@@ -5,7 +5,7 @@
 [![GitHub issues](https://img.shields.io/github/issues/AIAI-Laboratory/wiseAI?style=flat)](https://github.com/AIAI-Laboratory/wiseAI/issues)
 [![License: PolyForm Strict 1.0.0](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-lightgrey)](LICENSE)
 
-WiseAI cung cấp thư viện Python và API FastAPI chạy cục bộ để hỏi đáp bằng văn bản, tìm kiếm web, tổng hợp nghiên cứu và tạo ảnh. Đường dẫn `/` hiện trả trang HTML trống; giao diện được tạm hoãn để tập trung vào backend. Quy trình nội dung hiện chỉ có tài liệu định hướng, chưa có mã triển khai. Xem [docs/05-api.md](docs/05-api.md) để biết các API đang hoạt động và [docs/06-content-workflow-spec.md](docs/06-content-workflow-spec.md) để xem đặc tả đề xuất.
+WiseAI cung cấp thư viện Python, API FastAPI chạy cục bộ và giao diện để gọi các API hỏi đáp, tìm kiếm web, nghiên cứu, tạo ảnh, tiếp nhận nguồn và chuẩn hóa đầu vào. Quy trình tạo bài đăng đầy đủ chưa có API điều phối hoặc lưu lượt xử lý. Xem [docs/05-api.md](docs/05-api.md) để biết các API đang hoạt động và [docs/06-content-workflow-spec.md](docs/06-content-workflow-spec.md) để xem đặc tả đề xuất.
 
 ## Yêu cầu
 
@@ -66,7 +66,7 @@ make env
 make start
 ```
 
-Mở <http://127.0.0.1:8000/> để xem trang trống hoặc <http://127.0.0.1:8000/docs> để gửi request qua Swagger UI. Giao diện tại `/` không gọi API. Dùng `make status` để kiểm tra máy chủ, `make logs` để xem log, `make restart` để khởi động lại và `make stop` để dừng. Nhấn `Ctrl+C` để thoát trình xem log mà không dừng API. Log được lưu trong thư mục `.wiseai/` đã loại khỏi Git. API cũng phục vụ `/openapi.json` và `/redoc`. Log request có route, trạng thái, thời lượng và mã request; lỗi nhà cung cấp có tên thao tác và loại lỗi. Prompt, nội dung request và thông báo lỗi từ nhà cung cấp không được ghi log. Dùng `X-Request-ID` trong response để tìm dòng log tương ứng.
+Mở <http://127.0.0.1:8000/> để dùng giao diện hoặc <http://127.0.0.1:8000/docs> để gửi request qua Swagger UI. Giao diện gọi trực tiếp các API tính năng; thao tác lập kế hoạch, tạo bài đăng hoàn chỉnh và quản lý lượt xử lý chưa có API. Dùng `make status` để kiểm tra máy chủ, `make logs` để xem log, `make restart` để khởi động lại và `make stop` để dừng. Nhấn `Ctrl+C` để thoát trình xem log mà không dừng API. Log được lưu trong thư mục `.wiseai/` đã loại khỏi Git. API cũng phục vụ `/openapi.json` và `/redoc`. Log request có route, trạng thái, thời lượng và mã request; lỗi nhà cung cấp có tên thao tác và loại lỗi. Prompt, nội dung request và thông báo lỗi từ nhà cung cấp không được ghi log. Dùng `X-Request-ID` trong response để tìm dòng log tương ứng.
 
 | Endpoint | Chức năng |
 | --- | --- |

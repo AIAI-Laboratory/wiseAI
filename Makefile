@@ -3,10 +3,12 @@
 .PHONY: help setup env start stop restart status logs log
 
 help:
-	@printf '%s\n' 'WiseAI commands:' '  make setup    Sync Python dependencies with uv' '  make env      Create .env from .env.example if missing' '  make start    Start API in background' '  make stop     Stop API started by Make' '  make restart  Restart API' '  make status   Show managed API status' '  make logs|log Follow API logs (Ctrl-C to exit)' 'Requirements: uv, make, curl, flock'
+	@printf '%s\n' 'WiseAI commands:' '  make setup    Sync dependencies and build the web interface' '  make env      Create .env from .env.example if missing' '  make start    Build the web interface and start the API' '  make stop     Stop API started by Make' '  make restart  Rebuild the interface and restart the API' '  make status   Show managed API status' '  make logs|log Follow API logs (Ctrl-C to exit)' 'Requirements: uv, npm, make, curl, flock'
 
 setup:
 	@uv sync
+	@npm ci
+	@npm run build:web
 
 env:
 	@sh scripts/env.sh

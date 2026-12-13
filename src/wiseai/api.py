@@ -8,6 +8,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from wiseai.features.content_workflow.router import (
+    create_router as create_content_workflow_router,
+)
+from wiseai.features.content_workflow.service import ContentWorkflowService
 from wiseai.features.images.router import create_router as create_images_router
 from wiseai.features.intake.router import create_router as create_intake_router
 from wiseai.features.intake.service import IntakeService
@@ -38,15 +42,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     llm = LLMClient(settings)
     search = WebSearchClient(settings)
-    research = ResearchService(search, llm)
+    research = ResearchService(search)
     images = ImageGenerator(settings)
     intake = IntakeService(llm)
+    content_workflow = ContentWorkflowService(llm)
 
     app = FastAPI(
         title="API WiseAI",
         description=(
             "API chạy cục bộ để hỏi đáp bằng mô hình văn bản, tìm kiếm web, tổng hợp "
-            "nghiên cứu và tạo hình ảnh. Khóa nhà cung cấp được cấu hình trên máy chủ."
+            "nghiên cứu, lập kế hoạch nội dung, soạn bản nháp và tạo hình ảnh. Khóa "
+            "nhà cung cấp được cấu hình trên máy chủ."
         ),
         version="0.1.0",
         openapi_tags=[
@@ -68,6 +74,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "description": "Tìm nguồn trên web rồi tổng hợp câu trả lời.",
             },
             {
+                "name": "Quy trình bài đăng",
+                "description": (
+                    "Lập kế hoạch và soạn bản nháp theo từng yêu cầu. Kết quả và "
+                    "trạng thái duyệt do giao diện giữ trong phiên hiện tại."
+                ),
+            },
+            {
                 "name": "Tiếp nhận đầu vào",
                 "description": "Trích xuất và chuẩn hóa nội dung text cùng file ảnh.",
             },
@@ -78,6 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(create_research_router(settings, research))
     app.include_router(create_images_router(settings, images))
     app.include_router(create_intake_router(settings, intake))
+    app.include_router(create_content_workflow_router(settings, content_workflow))
 
     @app.middleware("http")
     async def log_requests_and_set_security_headers(request: Request, call_next):

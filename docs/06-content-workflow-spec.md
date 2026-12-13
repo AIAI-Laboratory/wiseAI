@@ -1,10 +1,10 @@
 # Đặc tả quy trình nội dung
 
-Trạng thái: Đặc tả quy trình nội dung đầy đủ; các API tiếp nhận và chuẩn hóa nguồn đã được triển khai riêng.
+Trạng thái: Đặc tả quy trình nội dung đầy đủ; API lập kế hoạch và soạn bản nháp đã được triển khai theo từng request.
 
-Phạm vi: Quy trình tạo bài đăng và ảnh mạng xã hội có research; giao diện chọn folder và điều phối content run chưa được triển khai.
+Phạm vi: Quy trình tạo bài đăng và ảnh mạng xã hội có research; giao diện chọn folder, lưu content run và điều phối bền vững chưa được triển khai.
 
-Trạng thái triển khai: API cung cấp Hỏi đáp, Tìm kiếm, Nghiên cứu, Tạo ảnh, tiếp nhận text/file và chuẩn hóa đầu vào. Chưa có giao diện, lưu trữ content run hoặc API điều phối toàn quy trình. Trang `/` hiện là HTML trống.
+Trạng thái triển khai: API cung cấp Hỏi đáp, Tìm kiếm, Nghiên cứu, lập kế hoạch, soạn bản nháp, Tạo ảnh, tiếp nhận text/file và chuẩn hóa đầu vào. Giao diện gọi từng bước và giữ kết quả cùng trạng thái duyệt trong trình duyệt. API không lưu content run, không xác thực duyệt phía máy chủ và không đăng bài.
 
 ## 1. Bài toán
 
@@ -52,7 +52,7 @@ Người dùng xem lại thông tin đã trích xuất, xác nhận tài liệu 
 
 ## 3. Trạng thái triển khai hiện tại
 
-API cung cấp riêng các công cụ Hỏi đáp, Tìm kiếm web, Tổng hợp nghiên cứu, Tạo ảnh, tiếp nhận text/file và chuẩn hóa đầu vào. Chưa có route điều phối quy trình nội dung hoặc lưu content run.
+API cung cấp riêng các công cụ Hỏi đáp, Tìm kiếm web, Tổng hợp nghiên cứu, lập kế hoạch, soạn bản nháp, Tạo ảnh, tiếp nhận text/file và chuẩn hóa đầu vào. Hai route nội dung nhận brief theo từng request, không lưu content run hoặc điều phối bền vững.
 
 `POST /api/v1/images` nhận prompt và trả URL từ nhà cung cấp và/hoặc dữ liệu base64. Endpoint không nhận ảnh tham chiếu hoặc chỉnh sửa ảnh. `POST /api/v1/search` trả trích đoạn, không tải toàn bộ trang. Không endpoint nào đăng hoặc lên lịch đăng nội dung mạng xã hội.
 
@@ -243,7 +243,7 @@ API hiện chỉ triển khai một phần tiếp nhận đầu vào; các bư�
 
 ## 10. Định hướng API
 
-Các route điều phối quy trình nội dung chưa được cung cấp. API tiếp nhận/chuẩn hóa và các endpoint Tìm kiếm, Nghiên cứu, Tạo ảnh vẫn là thao tác độc lập. Giữ API trên loopback.
+`POST /api/v1/content/plan` và `POST /api/v1/content/draft` bổ sung các thao tác nội dung độc lập. Giao diện nối chúng với bước tiếp nhận, chuẩn hóa, nghiên cứu tùy chọn và tạo ảnh tùy chọn. Không có API lưu lượt chạy, xác thực duyệt, thử lại hoặc đăng bài. Giữ API trên loopback.
 
 ## 11. Lưu dữ liệu và khôi phục
 
@@ -251,11 +251,11 @@ Chưa có cơ chế lưu trữ, khôi phục hoặc tải asset cho quy trình n
 
 ## 12. Yêu cầu kiểm thử và phát hành
 
-- Khi triển khai, viết unit test cho kiểm tra brief, trạng thái lượt chạy, lưu đầu ra, manifest asset, an toàn đường dẫn, kiểm tra MIME/magic byte và giới hạn ảnh.
+- Kiểm thử API lập kế hoạch và soạn bài phải xác nhận kiểm tra brief, JSON đầu ra, source ID và dùng model giả lập, không gọi dịch vụ tính phí. Các kiểm thử lượt chạy, lưu đầu ra, manifest asset, an toàn đường dẫn, MIME/magic byte và giới hạn ảnh chỉ áp dụng khi các chức năng lưu trữ hoặc asset tương ứng được triển khai.
 - Kiểm thử tải URL với địa chỉ loopback, IPv4/IPv6 private và link-local, redirect tới địa chỉ bị chặn, tình huống DNS rebinding, response quá lớn, nội dung không hợp lệ và timeout. Chỉ kiểm tra URL trước khi request là chưa đủ nếu HTTP client tự phân giải hostname lần nữa khi kết nối.
 - Dùng client provider giả lập trong test tự động. Test không được gọi dịch vụ tính phí.
 - Integration test cần xác nhận từng bước lưu đầu ra trước khi chuyển bước và lỗi về sau vẫn giữ artifact đã hoàn tất. Cần định nghĩa yêu cầu khởi động lại/tiếp tục lượt chạy.
-- Xác minh OpenAPI được sinh ra không công khai route quy trình nội dung.
+- Xác minh OpenAPI chỉ công khai các route từng bước đã triển khai; không có route lưu content run, duyệt phía máy chủ hoặc đăng bài.
 - Giữ API trên loopback cho đến khi xác thực, phân quyền, giới hạn tần suất và cấu hình triển khai được bổ sung và rà soát.
 
 ## 13. Quyết định và câu hỏi còn mở
@@ -264,13 +264,13 @@ Bảng dưới đây ghi các quyết định sản phẩm còn bỏ ngỏ. Danh
 
 | Nội dung | Định hướng hiện tại | Câu hỏi còn mở |
 | --- | --- | --- |
-| Nền tảng và ngôn ngữ | Chưa có danh sách cho phép. | Cần hỗ trợ những nền tảng và locale nào? |
-| Schema brief | Chưa chốt schema. | Lưu hồ sơ thương hiệu dùng lại ở đâu? |
+| Nền tảng và ngôn ngữ | API nội dung nhận Instagram, Facebook, TikTok hoặc LinkedIn; ngôn ngữ là chuỗi tự do có giới hạn độ dài. | Có cần thêm nền tảng hoặc kiểm tra locale không? |
+| Schema brief | API lập kế hoạch và soạn bài dùng `PostBrief` stateless; schema content run bền vững chưa được chốt. | Lưu hồ sơ thương hiệu dùng lại ở đâu? |
 | Research | Chính sách nguồn và cách xác minh claim chưa được chốt. | Nguồn nào đủ thẩm quyền cho claim và khi thiếu thông tin quan trọng thì cần hỏi lại ra sao? |
 | Tải URL và tài nguyên | Chưa có cơ chế tải URL hoặc tài nguyên cho quy trình này. | Có bổ sung bộ tải URL có giới hạn hay không? |
 | Giới hạn tải lên | Chưa xác định. | Cần giới hạn tổng request và từng tệp ra sao? |
 | Lưu trữ và thời hạn | Chưa có cơ chế lưu trữ. | Cách sao lưu/xuất dữ liệu và xóa theo yêu cầu người dùng là gì? |
-| Duyệt và thực thi | Chưa có API hoặc luồng duyệt. | Quy trình mong muốn có điểm xác nhận giữa tiếp nhận, lập kế hoạch và tạo nội dung. Cần định nghĩa thao tác API, sửa đổi và bản ghi duyệt trước khi triển khai. |
+| Duyệt và thực thi | Giao diện duyệt từng bước trong phiên trình duyệt; API không lưu hoặc xác thực trạng thái này. | Có cần sửa kế hoạch trực tiếp và lưu bản ghi duyệt phía máy chủ không? Cần định nghĩa thao tác, lịch sử và quyền người duyệt trước khi triển khai dùng chung. |
 | Chỉnh ảnh, ngân sách provider, đăng bài, triển khai | Chưa chốt phạm vi hoặc biện pháp kiểm soát. | Có cần chỉnh ảnh tham chiếu và kiểm soát gì trước khi triển khai dùng chung? |
 | Thực thi lượt chạy | Chưa có xử lý lượt chạy. | Cần phối hợp nhiều tiến trình, hủy và khôi phục sau gián đoạn ra sao? |
 | Chỉnh sửa và dùng ảnh tham chiếu | Chưa có chức năng chỉnh ảnh. | Tạo ảnh chỉ từ prompt có đủ cho phiên bản đầu hay cần chỉnh sửa ảnh tham chiếu? |

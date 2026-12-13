@@ -4,7 +4,7 @@
 
 Khởi động API bằng `make start`. Mặc định, API lắng nghe tại `127.0.0.1:8000`. Mở <http://127.0.0.1:8000/docs> để dùng Swagger UI, <http://127.0.0.1:8000/redoc> để dùng ReDoc hoặc <http://127.0.0.1:8000/openapi.json> để xem schema OpenAPI.
 
-Trang chủ `/` hiển thị bộ khung giao diện WiseAI. Giao diện và CSS token được phục vụ cùng máy chủ dưới `/static/`; thanh bên có thể thu gọn trên màn hình lớn hoặc mở/đóng trên điện thoại. Các thao tác giao diện chưa gọi API tính năng.
+Trang chủ `/` hiển thị giao diện WiseAI. Giao diện và CSS token được phục vụ cùng máy chủ dưới `/static/`; thanh bên có thể thu gọn trên màn hình lớn hoặc mở/đóng trên điện thoại. Giao diện gọi trực tiếp các API tính năng, không lưu lịch sử hoặc lượt xử lý.
 
 Trước khi khởi động, chạy `make env` nếu chưa có `.env`, thêm khóa nhà cung cấp vào tệp này, rồi chạy `make setup` nếu cần đồng bộ thư viện. `make env` không ghi đè `.env` hiện hữu.
 
@@ -17,7 +17,9 @@ API dùng để thử nghiệm cục bộ. API chưa có xác thực hoặc gi�
 | `GET /health` | `Trạng thái API` | Kiểm tra tiến trình API có phản hồi. |
 | `POST /api/v1/qa` | `Hỏi đáp` | Gửi câu hỏi tới model văn bản. |
 | `POST /api/v1/search` | `Tìm kiếm web` | Trả về kết quả tìm kiếm web. |
-| `POST /api/v1/research` | `Nghiên cứu` | Tìm trên web rồi trả lời tổng hợp kèm nguồn. |
+| `POST /api/v1/research` | `Nghiên cứu` | Tìm trên web, trả về trích đoạn nguồn nguyên văn. |
+| `POST /api/v1/content/plan` | `Quy trình bài đăng` | Lập kế hoạch nội dung cho một nền tảng. |
+| `POST /api/v1/content/draft` | `Quy trình bài đăng` | Soạn bản nháp từ brief và kế hoạch. |
 | `POST /api/v1/images` | `Tạo ảnh` | Tạo một ảnh. |
 | `POST /api/v1/intake/text` | `Tiếp nhận đầu vào` | Dùng model văn bản trích xuất thông tin từ text thô. |
 | `POST /api/v1/intake/files` | `Tiếp nhận đầu vào` | Trích xuất text/Markdown và phân tích ảnh từ file tải lên. |
@@ -34,7 +36,7 @@ FastAPI cũng phục vụ trang gốc và tệp thương hiệu. Các route này
 | `GET /` | Trả bộ khung giao diện WiseAI. |
 | `GET /brand/{path}` | Phục vụ tệp thương hiệu từ `assets/brand/`. |
 
-Các route tiếp nhận đầu vào là những bước độc lập, không tạo hoặc lưu một content run. Pipeline tương lai có thể gọi chúng theo thứ tự và truyền các nguồn đã trích xuất sang bước chuẩn hóa. Quy trình nội dung đầy đủ chưa được triển khai. Trang `/` không gửi request tới API.
+Giao diện gọi các thao tác theo từng giai đoạn: tiếp nhận, chuẩn hóa, nghiên cứu tùy chọn, lập kế hoạch, soạn bản nháp và tạo ảnh tùy chọn. Mỗi request độc lập, không tạo hoặc lưu một lượt xử lý. Trạng thái và thao tác duyệt chỉ tồn tại trong phiên trình duyệt. API không có endpoint đăng bài.
 
 ## Cấu trúc request và response
 
@@ -106,7 +108,7 @@ Kết quả trả về (response):
 
 ```json
 {
-  "answer": "Các nguồn mô tả một số thay đổi gần đây [1].",
+  "answer": "Các trích đoạn tìm kiếm bên dưới được giữ nguyên từ nhà cung cấp. Hãy mở nguồn để đối chiếu; API không xác minh nội dung.",
   "sources": [
     {
       "title": "Nguồn ví dụ",
@@ -117,7 +119,121 @@ Kết quả trả về (response):
 }
 ```
 
-Nghiên cứu tìm kiếm một lần rồi gửi câu hỏi cùng trích đoạn kết quả tới model văn bản. Model được yêu cầu xem trích đoạn là dữ liệu tham khảo chưa đáng tin cậy và gắn số nguồn cho các nhận định thực tế. API không kiểm tra trích dẫn trong câu trả lời có trỏ tới nguồn hợp lệ hay không. Nếu không có nguồn dùng được, response có `answer` là `No relevant sources were found.` và `sources` là danh sách rỗng; trong trường hợp này API không gọi model văn bản.
+Nghiên cứu tìm kiếm một lần và trả về trích đoạn do nhà cung cấp tìm kiếm gửi về, không gọi model để tổng hợp hoặc đưa ra nhận định sản phẩm. API giữ nguyên nội dung trích đoạn nhưng không xác minh nội dung có chính xác hoặc trang nguồn có chính thức hay không; hãy mở trang nguồn để đối chiếu. Nếu không có nguồn dùng được, response có `answer` là `Không tìm thấy nguồn tham khảo.` và `sources` là danh sách rỗng.
+
+### `POST /api/v1/content/plan`
+
+Lập kế hoạch cho một nền tảng từ brief và dữ liệu nguồn. Endpoint chỉ gọi model văn bản, không gọi tìm kiếm web hoặc model ảnh. Request:
+
+```json
+{
+  "brief": {
+    "objective": "Giới thiệu Trà An",
+    "platform": "Instagram",
+    "language": "Tiếng Việt",
+    "product_name": "Trà An",
+    "audience": "Người yêu trà",
+    "notes": "Không nêu công dụng sức khỏe.",
+    "normalized_input": {
+      "product_name": "Trà An",
+      "product_description": "Trà xanh lên men.",
+      "audience": "Người yêu trà",
+      "language": "Tiếng Việt",
+      "key_points": [
+        {"text": "Lên men tự nhiên", "source_ids": ["src-1"]}
+      ],
+      "post_drafts": [],
+      "claims_to_verify": [],
+      "claims_to_avoid": ["Không nêu công dụng sức khỏe."],
+      "call_to_action": "Tìm hiểu thêm",
+      "missing_information": [],
+      "conflicts": []
+    },
+    "research": {
+      "summary": "Nguồn tham khảo mô tả quy trình lên men.",
+      "sources": [
+        {
+          "source_id": "research-1",
+          "title": "Thông tin sản phẩm",
+          "url": "https://example.com/tea",
+          "content": "Trà An được lên men tự nhiên."
+        }
+      ]
+    }
+  }
+}
+```
+
+`objective` dài từ 1 đến 2.000 ký tự. `platform` chỉ nhận `Instagram`, `Facebook`, `TikTok` hoặc `LinkedIn`. `language` dài từ 1 đến 100 ký tự. `product_name`, `audience` và `notes` lần lượt tối đa 500, 2.000 và 3.000 ký tự. `normalized_input` tùy chọn, dùng schema của `/api/v1/intake/normalize`. `research` tùy chọn, gồm `summary` tối đa 20.000 ký tự và tối đa 10 nguồn. Mỗi nguồn có `source_id` duy nhất, `title`, `url` và `content`; giới hạn lần lượt là 100, 500, 2.048 và 4.000 ký tự. Brief sau khi tuần tự hóa không vượt 100.000 ký tự.
+
+Response:
+
+```json
+{
+  "angle": "Giới thiệu hương vị và quy trình lên men.",
+  "key_message": "Trà An có hương vị thanh mát.",
+  "outline": ["Giới thiệu sản phẩm", "Mô tả hương vị", "Lời mời tìm hiểu"],
+  "visual_direction": "Chai trà cạnh lá trà tươi, ánh sáng tự nhiên.",
+  "call_to_action": "Tìm hiểu thêm",
+  "claims_for_review": [
+    {
+      "text": "Trà An được lên men tự nhiên.",
+      "source_ids": ["src-1", "research-1"]
+    }
+  ],
+  "unresolved_risks": ["Chưa xác minh quy cách đóng chai."]
+}
+```
+
+Kế hoạch gồm góc tiếp cận, thông điệp, dàn ý, hướng hình ảnh, CTA, claim cần kiểm tra và rủi ro còn mở. API xác thực các `source_ids` trong `claims_for_review` thuộc brief đã gửi; kiểm tra này không xác minh nội dung claim. Kết quả chưa được lưu và cần người dùng kiểm tra trước khi duyệt.
+
+### `POST /api/v1/content/draft`
+
+Soạn bản nháp theo brief và kế hoạch do client gửi. Endpoint chỉ gọi model văn bản, không đăng bài và không xác minh rằng kế hoạch đã được duyệt. Request dùng cùng cấu trúc `brief` ở trên và thêm `plan`:
+
+```json
+{
+  "brief": {
+    "objective": "Giới thiệu Trà An",
+    "platform": "Instagram",
+    "language": "Tiếng Việt",
+    "product_name": "Trà An"
+  },
+  "plan": {
+    "angle": "Giới thiệu hương vị và quy trình lên men.",
+    "key_message": "Trà An có hương vị thanh mát.",
+    "outline": ["Giới thiệu sản phẩm", "Mô tả hương vị"],
+    "visual_direction": "Chai trà cạnh lá trà tươi.",
+    "call_to_action": "Tìm hiểu thêm",
+    "claims_for_review": [],
+    "unresolved_risks": []
+  }
+}
+```
+
+`plan` dùng cùng schema response của `/api/v1/content/plan`. Tổng brief và kế hoạch sau khi tuần tự hóa không vượt 120.000 ký tự.
+
+Response:
+
+```json
+{
+  "caption": "Khám phá Trà An với hương vị thanh mát.",
+  "call_to_action": "Tìm hiểu thêm",
+  "hashtags": ["#TraAn", "#TraXanh"],
+  "on_image_text": "Khám phá vị trà thanh mát",
+  "claims_for_review": [
+    {
+      "text": "Trà An có hương vị thanh mát.",
+      "source_ids": []
+    }
+  ],
+  "unresolved_risks": ["Kiểm tra mô tả sản phẩm trước khi đăng."]
+}
+```
+
+Caption, CTA, hashtag và chữ trên ảnh được trả riêng để người dùng kiểm tra. `caption` tối đa 5.000 ký tự; `call_to_action` và `on_image_text` tối đa 500; tối đa 20 hashtag và 20 claim cần kiểm tra. API chỉ xác thực source ID có thuộc brief hay không, không xác minh claim. Model response phải là JSON đúng schema, không vượt 50.000 ký tự; kết quả sai cấu trúc hoặc có source ID lạ trả `502`.
+
+Endpoint nghiên cứu chỉ cần `SEARCH_API_KEY` và trả về nguồn nguyên văn, không dùng mô hình để tổng hợp. Hai endpoint nội dung cần `LLM_API_KEY`. UI chỉ cho phép soạn bài sau khi người dùng duyệt kế hoạch; đây là trạng thái phía trình duyệt, không phải kiểm soát phía API. Không endpoint nào lưu kết quả hoặc lịch sử xử lý.
 
 ### `POST /api/v1/images`
 
@@ -128,6 +244,8 @@ Nội dung gửi lên (request):
 ```
 
 Sau khi cắt khoảng trắng, `prompt` phải dài từ 1 đến 4.000 ký tự.
+
+Trên giao diện, mô tả ảnh do người dùng nhập được ưu tiên. Nếu để trống, giao diện tổng hợp `prompt` từ nội dung bài đăng và dữ liệu đã chuẩn hóa sau khi người dùng duyệt. API vẫn chỉ nhận trường `prompt`.
 
 Các trường response:
 
@@ -204,7 +322,7 @@ Ví dụ request:
 
 Response gom thông tin thành tên/mô tả sản phẩm, đối tượng, ngôn ngữ, key points, bản nháp, claim cần kiểm tra, claim cần tránh, CTA, thông tin thiếu và mâu thuẫn. Các key points, bản nháp và claim cần kiểm tra mang theo `source_ids`. Hệ thống kiểm tra các ID đó có thuộc request hay không. Model không thay thế bước người dùng xác nhận.
 
-Các API này không tạo content run, không lưu lịch sử và không tự gọi tìm kiếm web. Request xử lý bằng LLM có thể phát sinh phí; nội dung gửi tới nhà cung cấp đã cấu hình.
+Các API không tạo content run hoặc lưu lịch sử. Lập kế hoạch và soạn bản nháp chỉ dùng brief cùng dữ liệu nghiên cứu do client gửi; không tự gọi tìm kiếm web. Request xử lý bằng LLM có thể phát sinh phí; nội dung gửi tới nhà cung cấp đã cấu hình.
 
 ## Lỗi và mã request
 
@@ -219,7 +337,7 @@ Response có header `X-Request-ID` do máy chủ tạo. Mã này cũng xuất hi
 | `503` | Chưa cấu hình khóa của nhà cung cấp cần thiết. |
 | `500` | Lỗi ứng dụng ngoài dự kiến. Response có `{"detail":"Internal server error."}`. |
 
-Nếu model trả cấu trúc chuẩn hóa không hợp lệ hoặc tham chiếu source ID không có trong request, API trả `502`, không trả kết quả sai cấu trúc. Log ghi mã request, phương thức HTTP, mẫu route, trạng thái và thời lượng. Log lỗi nhà cung cấp có thêm tên thao tác và loại exception. Log không chứa prompt, body request hoặc thông báo lỗi từ nhà cung cấp.
+Nếu model trả cấu trúc chuẩn hóa, kế hoạch hoặc bản nháp không hợp lệ, hoặc claim tham chiếu source ID không có trong request, API trả `502`, không trả kết quả sai cấu trúc. Log ghi mã request, phương thức HTTP, mẫu route, trạng thái và thời lượng. Log lỗi nhà cung cấp có thêm tên thao tác và loại exception. Log không chứa prompt, body request hoặc thông báo lỗi từ nhà cung cấp.
 
 ## Cấu hình nhà cung cấp
 
@@ -228,7 +346,7 @@ Nếu model trả cấu trúc chuẩn hóa không hợp lệ hoặc tham chiếu
 | Biến | Mặc định | Dùng cho |
 | --- | --- | --- |
 | `LLM_URL_BASE` | `https://api.xah.io/v1` | Endpoint model văn bản. |
-| `LLM_API_KEY` | Để trống | Bắt buộc cho Hỏi đáp và tổng hợp nghiên cứu; khóa dự phòng cho tạo ảnh. |
+| `LLM_API_KEY` | Để trống | Bắt buộc cho Hỏi đáp và xử lý nội dung; khóa dự phòng cho tạo ảnh. |
 | `LLM_MODEL` | `openai/deepseek-v4.1-flash` | Model văn bản được định tuyến qua LiteLLM. |
 | `LLM_TIMEOUT_SECONDS` | `45` | Thời gian chờ request văn bản. |
 | `IMAGE_URL_BASE` | Giá trị của `LLM_URL_BASE` | Endpoint model ảnh. |

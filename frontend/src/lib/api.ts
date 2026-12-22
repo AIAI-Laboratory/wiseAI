@@ -1,19 +1,8 @@
-// Typed client for the Image Studio API (see docs/changes/2026-09-28-image-studio/spec.md).
+// Typed client for the Image Studio API (see docs/api.md).
 
 export type Aspect = "auto" | "1:1" | "4:3" | "3:4" | "3:2" | "2:3" | "16:9" | "9:16";
 export type Size = "1k" | "2k";
 export type Quality = "fast" | "standard" | "best";
-export type RefDetail = "standard" | "high" | "original";
-
-export interface Advanced {
-  seed: number | null;
-  negative: string;
-  cfg: number | null;
-  steps: number | null;
-  sampler: string;
-  scheduler: string;
-  refDetail: RefDetail;
-}
 
 export interface GenerateSettings {
   aspect: Aspect;
@@ -21,18 +10,8 @@ export interface GenerateSettings {
   quality: Quality;
   count: number;
   transparent: boolean;
-  advanced: Advanced;
+  avoid: string;
 }
-
-export const defaultAdvanced: Advanced = {
-  seed: null,
-  negative: "",
-  cfg: null,
-  steps: null,
-  sampler: "euler",
-  scheduler: "simple",
-  refDetail: "standard",
-};
 
 export const defaultSettings: GenerateSettings = {
   aspect: "auto",
@@ -40,7 +19,7 @@ export const defaultSettings: GenerateSettings = {
   quality: "standard",
   count: 1,
   transparent: false,
-  advanced: defaultAdvanced,
+  avoid: "",
 };
 
 export interface Asset {
@@ -98,6 +77,11 @@ export interface StudioMeta {
   sampler?: string;
   scheduler?: string;
   transparent?: boolean;
+  avoid?: string;
+  quality?: Quality;
+  aspect?: Aspect;
+  size?: Size;
+  variation?: number;
   inputs?: string[];
   model?: string;
   createdAt?: number;
@@ -113,24 +97,16 @@ export interface FileInfo {
   meta: StudioMeta | null;
 }
 
-export interface EngineStatus {
-  online: boolean;
-  device: string | null;
-  queue: number;
-  version: string | null;
-  error: string | null;
+export interface ProviderStatus {
+  configured: boolean;
+  imageModel: string;
+  imageEditModel: string;
+  textModel: string;
 }
 
 export interface Status {
-  engine: EngineStatus;
-  models: { generator: boolean; textEncoder: boolean; vae: boolean; enhancerT2I: boolean; enhancerI2I: boolean };
+  provider: ProviderStatus;
   defaultFolder: string;
-}
-
-/** Sampler and scheduler names the engine actually offers (from its KSampler definition). */
-export interface Options {
-  samplers: string[];
-  schedulers: string[];
 }
 
 // ---- Graph (shared by workflows and runs; the same shape React Flow uses) ----
@@ -157,7 +133,7 @@ export interface GenerateNodeData extends GenerateSettings {
 
 export interface RemoveBackgroundNodeData {
   folder: string | null;
-  /** Steps preset for the cut-out; the backend defaults to "standard". */
+  /** CKEY image quality preset for the cut-out; the backend defaults to "standard". */
   quality?: Quality;
 }
 
@@ -248,8 +224,6 @@ export interface RunDetail extends RunSummary {
 
 export interface EnhanceResult {
   prompt: string;
-  aspect: Aspect | null;
-  matchImage: boolean;
 }
 
 export interface CreateRequest extends GenerateSettings {
@@ -306,7 +280,6 @@ export const api = {
   /** Deletes an image into the app's own trash (kept 30 days); `restore` puts it back. */
   trash: (path: string) => request<{ id: string }>("POST", "/api/files/trash", { path }),
   restore: (id: string) => request<{ path: string }>("POST", "/api/files/restore", { id }),
-  options: () => request<Options>("GET", "/api/options"),
   fileInfo: (path: string) => request<FileInfo>("GET", `/api/files/info?${q({ path })}`),
 
   upload: (files: File[] | Blob[], meta?: Record<string, unknown>) => {

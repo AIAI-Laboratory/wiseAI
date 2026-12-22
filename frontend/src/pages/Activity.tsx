@@ -17,8 +17,8 @@ function statusLine(run: RunSummary): { text: string; tone: "running" | "failed"
     case "queued":
       return { text: "In queue", tone: "running" };
     case "running": {
-      // No image is being made right now: the next one waits in the engine's queue (or for its inputs).
-      if (!run.current) return { text: `${plural(run.done, "image")} done · waiting for the engine…`, tone: "running" };
+      // A workflow can be between nodes while its inputs are being saved or scheduled.
+      if (!run.current) return { text: `${plural(run.done, "image")} done · preparing next step…`, tone: "running" };
       const step = stepLabel(run.current.step, run.current.steps);
       if (run.total > 1) return { text: `Generating image ${Math.min(run.done + 1, run.total)} of ${run.total} · ${step}`, tone: "running" };
       return { text: `Generating · ${step}`, tone: "running" };
@@ -47,7 +47,7 @@ export function Activity() {
   const { running, recent } = useMemo(() => {
     const all = Object.values(runsMap);
     return {
-      // What the engine works on first comes first.
+      // Keep active runs in a stable order, with the ones already started first.
       running: all
         .filter((r) => isActive(r.status))
         .sort((a, b) => Number(b.status === "running") - Number(a.status === "running") || a.createdAt - b.createdAt),

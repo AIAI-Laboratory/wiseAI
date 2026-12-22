@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+from io import BytesIO
 import shutil
 import time
 import uuid
@@ -15,7 +16,6 @@ from PIL.PngImagePlugin import PngInfo
 from pillow_heif import register_heif_opener
 
 from . import config, db
-from .graphs import EngineInput
 
 Image.MAX_IMAGE_PIXELS = 400_000_000  # large photos are fine; this only guards against decompression bombs
 register_heif_opener()  # iPhone photos (HEIC)
@@ -28,7 +28,7 @@ PACKAGE_SUFFIXES = {".photoslibrary", ".app", ".bundle", ".framework", ".plugin"
 
 # ---------- safe paths ----------
 def _app_data(p: Path) -> bool:
-    """Inside Image Studio's own runtime or data folder (uploads, thumbnails, trash, engine files)."""
+    """Inside Image Studio's own runtime or data folder (uploads, thumbnails and trash)."""
     return any(p == base or base in p.parents for base in (config.RUNTIME_DIR.resolve(), config.APP_DIR.resolve()))
 
 
@@ -41,9 +41,8 @@ def is_allowed(p: Path) -> bool:
         parts = p.relative_to(home).parts
         # casefold: the Mac's disk ignores case, so ~/LIBRARY is ~/Library
         return not (parts and parts[0].casefold() == "library") and not any(part.startswith(".") for part in parts)
-    if config.VOLUMES_DIR in p.parents:
-        return not any(part.startswith(".") for part in p.relative_to(config.VOLUMES_DIR).parts)
-    return False
+    # Explicitly configured roots grant access only to project outputs (or another deliberate root).
+    return any(p == root or root in p.parents for root in config.ALLOWED_ROOTS)
 
 
 def safe_path(raw: str | None, must_exist: bool = True) -> Path:
@@ -233,23 +232,7 @@ def thumbnail(path: Path) -> Path:
     return out
 
 
-# ---------- engine inputs and results ----------
-def prepare_input(src: Path, flatten: bool = False) -> tuple[EngineInput, Path]:
-    """Copies an image into the engine's input folder as PNG (orientation applied); returns it and its path."""
-    name = f"{config.INSTANCE}/{uuid.uuid4().hex}.png"
-    dest = config.ENGINE_INPUT_DIR / name
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    with Image.open(src) as im:
-        im = ImageOps.exif_transpose(im)
-        alpha = _has_alpha(im)
-        if alpha and flatten:
-            im, alpha = _flatten(im), False
-        elif im.mode not in ("RGB", "RGBA") or (im.mode == "RGBA" and not alpha):
-            im = im.convert("RGBA" if alpha else "RGB")
-        im.save(dest, "PNG", compress_level=1)
-        return EngineInput(name=name, has_alpha=alpha, pixels=im.width * im.height), dest
-
-
+# ---------- saved outputs ----------
 def unique_path(target: Path, separator: str = "-") -> Path:
     if not target.exists():
         return target
@@ -259,20 +242,21 @@ def unique_path(target: Path, separator: str = "-") -> Path:
     return candidate
 
 
-def save_result(src: Path, folder: Path, filename: str, meta: dict, keep_alpha: bool) -> tuple[Path, int, int, bool]:
-    """Writes an engine result as PNG with the settings in a 'studio' text chunk. Alpha is kept only when meaningful."""
+def save_result(src: Path | bytes, folder: Path, filename: str, meta: dict, keep_alpha: bool) -> tuple[Path, int, int, bool]:
+    """Writes an API image as PNG with settings in a 'studio' text chunk; alpha is kept only when meaningful."""
     try:
         folder.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         raise OSError(f"Couldn't save in “{folder}”: {e.strerror or e}") from e
-    with Image.open(src) as im:
+    source = BytesIO(src) if isinstance(src, bytes) else src
+    with Image.open(source) as im:
         im.load()
         alpha = keep_alpha and _has_alpha(im)
         out = im.convert("RGBA") if alpha else (_flatten(im) if im.mode in ("RGBA", "LA", "P") else im.convert("RGB"))
         meta = {**meta, "width": out.width, "height": out.height}
         info = PngInfo()
         info.add_text("studio", json.dumps(meta))
-        info.add_text("Software", f"Image Studio · {config.MODEL_LABEL}")
+        info.add_text("Software", f"Image Studio · {meta.get('model', 'CKEY API')}")
         target = unique_path(folder / filename)
         out.save(target, "PNG", pnginfo=info, compress_level=6)
         return target, out.width, out.height, alpha

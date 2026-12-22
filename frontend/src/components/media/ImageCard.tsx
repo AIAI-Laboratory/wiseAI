@@ -22,7 +22,7 @@ interface Props {
   alt?: string;
 }
 
-/** One image slot: queued → forming live with step count → finished image with hover actions. */
+/** One image slot: queued → waiting for an API result → finished image with hover actions. */
 export function ImageCard({ src, preview, state, step = 0, steps = 0, error, ratio = 1, onClick, actions, caption, alt = "" }: Props) {
   const running = state === "running";
   const waiting = state === "queued" || state === "waiting";
@@ -67,8 +67,7 @@ export function ImageCard({ src, preview, state, step = 0, steps = 0, error, rat
 }
 
 /**
- * What a running image is doing: "Preparing…" before the first step (loading models, reading inputs),
- * "Step 12 of 28" while sampling, "Finishing…" once every step is done (decoding and saving).
+ * CKEY image requests don't expose diffusion-step progress, so this label stays indeterminate until completion.
  */
 export function stepLabel(step: number, steps: number): string {
   if (!steps || step <= 0) return "Preparing…";

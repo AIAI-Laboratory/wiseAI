@@ -92,7 +92,7 @@ function GenerateSettingsPanel({ node, nodes, edges, states, onChange, onRun, ..
     quality: data.quality,
     count: data.count,
     transparent: data.transparent,
-    advanced: data.advanced,
+    avoid: data.avoid ?? "",
   };
   const set = (patch: Record<string, unknown>, key?: string) => onChange(node.id, patch, key);
 
@@ -116,8 +116,6 @@ function GenerateSettingsPanel({ node, nodes, edges, states, onChange, onRun, ..
               prompt={data.prompt}
               images={imageAssets}
               onChange={(prompt) => set({ prompt })}
-              aspect={data.aspect}
-              onAspect={(aspect) => set({ aspect })}
             />
           </div>
         </div>
@@ -144,7 +142,7 @@ function GenerateSettingsPanel({ node, nodes, edges, states, onChange, onRun, ..
           value={settings}
           hasImages={data.inputs.length > 0}
           onChange={(v) =>
-            set({ aspect: v.aspect, size: v.size, quality: v.quality, count: v.count, transparent: v.transparent, advanced: v.advanced }, `options:${node.id}`)
+            set({ aspect: v.aspect, size: v.size, quality: v.quality, count: v.count, transparent: v.transparent, avoid: v.avoid }, `options:${node.id}`)
           }
         />
       </div>
@@ -152,7 +150,7 @@ function GenerateSettingsPanel({ node, nodes, edges, states, onChange, onRun, ..
       <div className={s.switchRow}>
         <div>
           <div className={s.switchText}>Auto-improve</div>
-          <div className={s.switchHint}>Improve the prompt with the input images when this step starts. It adds about a minute.</div>
+          <div className={s.switchHint}>Improve the prompt with the CKEY text model when this step starts. It sends the prompt and input images to CKEY.</div>
         </div>
         <Switch checked={data.autoImprove} onChange={(autoImprove) => set({ autoImprove })} label="Auto-improve" />
       </div>

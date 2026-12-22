@@ -62,13 +62,12 @@ export function settingsSummary(run: RunDetail | undefined): string {
   if (!g) return "";
   const hasInputs = runInputs(run).length > 0;
   const aspect = g.aspect === "auto" ? (hasInputs ? "Matches image 1" : "1:1") : g.aspect;
-  const customSteps = g.advanced?.steps;
   return [
     g.size === "2k" ? "2K" : "1K",
     aspect,
     g.count > 1 ? `×${g.count}` : null,
     g.transparent ? "Transparent" : null,
-    customSteps ? `${customSteps} steps` : g.quality === "fast" ? "Fast" : g.quality === "best" ? "Best quality" : null,
+    g.quality === "fast" ? "Fast" : g.quality === "best" ? "High quality" : null,
     hasInputs ? `${runInputs(run).length} input${runInputs(run).length === 1 ? "" : "s"}` : null,
   ]
     .filter(Boolean)
@@ -123,7 +122,7 @@ export function runStatusText(summary: RunSummary, detail: RunDetail | undefined
   if (summary.status === "running") {
     const slots = runSlots(summary, detail);
     const index = slots.findIndex((sl) => sl.state === "running");
-    if (index < 0) return { text: "Waiting for the engine…", tone: "running" };
+    if (index < 0) return { text: "Preparing next step…", tone: "running" };
     const current = slots[index];
     const step = stepLabel(current.step, current.steps);
     return { text: slots.length > 1 ? `Image ${index + 1} of ${slots.length} · ${step}` : step, tone: "running" };

@@ -1,187 +1,96 @@
 # Architecture
 
-Image Studio has three parts: a web app in your browser, an API server in a Docker container, and a native image engine that runs on the Mac's GPU. This page explains how they fit together, how a generation travels through them, and why the design looks the way it does.
+Image Studio is a local web app backed by CKEY's OpenAI-compatible API gateway. The browser and FastAPI server run on the user's computer; image generation and prompt improvement are HTTPS requests to the configured CKEY base URL. For HTTP routes, see the [API reference](api.md). For installation, see [Setup](setup.md).
 
-For the HTTP routes, see the [API reference](api.md). For install steps, see [Setup](setup.md).
-
-## The three parts
+## Components
 
 ```mermaid
 flowchart LR
-    UI["Browser<br/>React web app"] -->|"HTTP /api"| API
+    UI["Browser<br/>React + TypeScript"] -->|"HTTP /api"| API
     API -.->|"server-sent events"| UI
-
-    subgraph Docker["Docker container · 127.0.0.1:4747"]
-        API["FastAPI server"] --> EX["Executor"]
-        EX --> DB[("SQLite<br/>studio.db")]
-        EX -->|"saves PNG"| FILES[("Your folders<br/>mounted from the Mac")]
+    subgraph Local["Local computer · Docker app on 127.0.0.1:4747"]
+      API["FastAPI server"] --> EX["Workflow executor"]
+      EX --> DB[("SQLite")]
+      EX --> FILES["User folders and local app data"]
     end
-
-    EX -->|"HTTP prompts"| ENG
-    ENG -.->|"WebSocket progress"| EX
-
-    subgraph Native["Native on macOS · 127.0.0.1:8199"]
-        ENG["ComfyUI + GGUF<br/>launchd agent"] --> GPU["Apple GPU"]
-        ENG -->|loads| MODELS[("Model files")]
-    end
+    API -->|"HTTPS · CKEY OpenAI-compatible API"| CKEY["CKEY gateway<br/>api.xah.io/v1"]
 ```
 
-- **The web app** is a React single-page app. The API server serves its built files, so there is one address to open: `http://127.0.0.1:4747`.
-- **The API server** (`backend/app`) is a FastAPI app. It stores runs, workflows, folders and image records in SQLite, and it runs every generation as a graph of steps.
-- **The engine** is [ComfyUI](https://github.com/Comfy-Org/ComfyUI) v0.37.4 with the [ComfyUI-GGUF](https://github.com/leejet/ComfyUI-GGUF) loader. It runs natively as a launchd agent (`com.majed.imagestudio.engine`) because it needs the GPU. The web app never talks to it directly.
+- **Web app** (`frontend/`): React single-page app. Vite builds static files that FastAPI serves.
+- **API server** (`backend/app/`): FastAPI routes, SQLite persistence, path validation and workflow scheduling.
+- **CKEY adapter** (`backend/app/ckey_api.py`): server-side image and chat requests. The key is read from the container environment and never returned to the browser. Request details and limits are maintained in [Provider: CKEY](provider-ckey.md).
+- **Image request mapper** (`backend/app/image_requests.py`): deterministic size, quality and prompt-field mapping.
+- **Workflow canvas** (`frontend/src/flow/`): graph editor with Image, Generate, Remove background and Note node types.
 
-## Why the engine runs outside Docker
+There is no local model engine, ComfyUI service, model download or GPU requirement.
 
-Docker containers on macOS run in a Linux virtual machine, and that machine has no access to Metal or the Apple GPU. The model therefore has to run natively, and everything else runs in Docker.
+## Provider request flow
 
-Two settings in the engine work around problems measured on the Apple GPU on 2026-09-28:
+Every Create request or workflow execution creates a persisted run with a snapshot of its graph.
 
-- **The VAE runs on the CPU (`--cpu-vae`).** VAE encoding on the Apple GPU corrupts images. An encode and decode round trip had a mean error of 54/255 on the GPU, against 1.8 on the CPU, and edits came out grey and embossed.
-- **The text encoders are bf16 copies.** The official text encoders are int8 and need `aten::_int_mm`, which PyTorch lacks on the Apple GPU. On the CPU the 9B prompt enhancer managed about 0.4 tokens/s. `./studio setup` converts them once with `engine/dequantize.py`, and on the GPU the enhancer runs at about 11 tokens/s.
+1. The API validates settings and input assets, stores the run and queues ready graph nodes.
+2. The executor starts a Generate or Remove background node after all its inputs complete.
+3. Without inputs, the adapter sends JSON to `POST /images/generations`. With one input, it sends multipart form data to `POST /images/edits`, using CKEY's documented `image` file field. Multiple inputs are rejected by default; `CKEY_IMAGE_EDIT_MULTI_IMAGE=true` opts in to repeated `image` fields only when the selected CKEY model contract confirms support.
+4. Improve and Auto-improve call `POST /chat/completions`. Reference images are sent as standard `image_url` message parts.
+5. Returned base64 images are decoded locally. If CKEY returns a temporary HTTPS image URL on the configured API host, the adapter may fetch it with the CKEY bearer key; it rejects URLs on other hosts and redirects to avoid server-side request forgery or credential leakage.
+6. Image bytes are normalized to PNG, embedded with prompt/settings metadata, saved in the user's selected folder and indexed in SQLite.
+7. Run and node updates are published over the local SSE stream at `GET /api/events`.
 
-The engine also runs with `--gpu-only`, which keeps the text encoders on the GPU. That made edits about 35% faster.
+Image request progress is indeterminate. The provider does not expose a local sampler-step counter. A run can still be queued, canceled, retried, resumed from completed nodes and inspected node by node.
 
-## The same paths inside and outside the container
+## Graph semantics
 
-The container mounts your home folder and `/Volumes` at the same absolute paths they have on the Mac. `/Users/you/Pictures` is `/Users/you/Pictures` inside the container too. That has three effects:
-
-- The folder browser shows real Mac paths.
-- Images are saved as normal files that Finder, Photos and other apps can open.
-- The API server and the engine exchange files through shared folders without translating paths.
-
-## How a generation runs
-
-Every generation is a run, and every run is a graph. A Create generation is a small graph, with one Image node for each attached image and one Generate node that they feed. A workflow run uses the graph from the canvas. The executor stores a copy of the graph with the run, so later edits to the workflow don't change a run that already exists.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant B as Browser
-    participant A as API server
-    participant X as Executor
-    participant E as Engine
-    participant F as Save folder
-
-    B->>A: POST /api/create (prompt, images, settings)
-    A->>X: start(graph)
-    X->>X: validate the graph, store the run and its nodes
-    X-->>B: event "run" (queued)
-    Note over X: A node starts when all its inputs are done
-    X->>E: copy inputs to io/input, then POST /prompt
-    loop Every sampling step
-        E-->>X: WebSocket progress and latent preview
-        X-->>B: events "node" and "preview" (at most 3 previews per second)
-    end
-    E->>X: result in io/output
-    X->>F: save the PNG with its prompt and settings
-    X-->>B: events "node" (done), "folder" and "run" (done)
-```
-
-Details that matter when you read the code:
-
-- **One engine prompt per image.** A Generate node with ×4 variations sends four prompts. The engine works through its queue first in, first out, so several runs interleave and each keeps its own progress. Improve is the exception. Its job goes to the front of the queue.
-- **A node's inputs are ordered.** Image 1 is the first input. When an upstream node makes several variations, the next node receives the first one.
-- **A failed node skips everything downstream of it.** Other branches of the same graph still finish.
-- **Prompts are rewritten before they reach the model.** "image 2", "img 2" and "picture 2" become `<image2>` when that input exists. A Transparent request wraps the prompt in the model's official RGBA wording.
-- **Only a Transparent result keeps alpha.** When Transparent is off, the executor flattens transparent inputs onto white before the engine sees them, because image 1 is the canvas and its empty areas would stay see-through. Remove background always keeps alpha.
-- **Remove background uses the same image model** with the prompt "Remove the background, and output a PNG image". It needs no extra model.
-- **If the engine is offline,** jobs wait and try again every 3 seconds. After a restart of the API server, runs that were queued or running end with "Interrupted by an app restart".
-- **After 10 idle minutes** the executor asks the engine to unload its models (`POST /free`), which frees the memory they use. On an M5 Max the engine went from 38 GB to 1.3 GB. A server you run yourself reads the delay from `STUDIO_IDLE_MINUTES`, where `0` turns it off. Docker Compose doesn't pass that variable, so the app in Docker always uses 10 minutes.
-
-### Run and node states
-
-A run is `queued`, then `running`, and ends as `done`, `failed` or `canceled`. Each node in the run moves through its own states:
-
-```mermaid
-stateDiagram-v2
-    [*] --> waiting
-    [*] --> done: image nodes, and steps Retry reuses
-    waiting --> queued: all inputs done
-    waiting --> skipped: an input failed
-    waiting --> canceled: run canceled
-    queued --> running: engine starts it
-    queued --> failed
-    queued --> canceled
-    running --> done
-    running --> failed
-    running --> canceled
-    done --> [*]
-    failed --> [*]
-    skipped --> [*]
-    canceled --> [*]
-```
-
-**Retry** and **Run again** both start a new run from the old run's stored graph. Retry reuses every node that finished completely, so only unfinished steps run again. A node that stopped partway through its variations runs again in full. Run again makes everything from scratch.
-
-## Live updates
-
-The browser opens one server-sent event stream, `GET /api/events`, and keeps it open. The server sends five kinds of events:
-
-| Event | Sent when |
-|---|---|
-| `engine` | The engine goes online or offline, or its queue changes |
-| `run` | A run is created, makes progress, or ends |
-| `node` | A node changes state or reaches a new step |
-| `preview` | The engine sends a new latent preview, as an image data URL |
-| `folder` | Images are added to or removed from a folder |
-
-The engine talks to the API server over its own WebSocket. The API server translates those messages into the events above, so the browser only ever needs the one stream.
+- Generate nodes may have up to 10 ordered image inputs and request 1–4 variations.
+- A Remove background node takes one input and asks the configured image model for a transparent PNG.
+- A node becomes runnable when its inputs are done. Failed or canceled dependencies skip downstream nodes; independent branches can finish.
+- A run stores its own graph snapshot. Later workflow edits do not change prior runs.
+- Retry reuses completed nodes whose output files still exist. Run again starts fresh.
 
 ## Data and files
 
-The runtime folder is `~/Library/Application Support/ImageStudio`:
+The established runtime path remains `~/Library/Application Support/ImageStudio` to avoid discarding existing app data:
 
 ```text
 ImageStudio/
-├── engine/            ComfyUI, ComfyUI-GGUF, their Python 3.13 environment, model-paths.yaml
-├── io/
-│   ├── input/         images copied in for the engine, one subfolder per app instance
-│   ├── output/        engine results before they are saved to your folder
-│   ├── temp/
-│   └── user/
 ├── app/
-│   ├── studio.db      SQLite: settings, folders, assets, workflows, runs, run_nodes, trash
-│   ├── uploads/       images you dropped or pasted
-│   └── thumbs/        cached thumbnails
-├── trash/             deleted images, kept 30 days
-└── logs/engine.log    the engine's output
+│   ├── studio.db       SQLite settings, folders, assets, workflows and runs
+│   ├── uploads/        Uploaded or pasted images
+│   ├── thumbs/         Cached thumbnails
+│   └── trash/          Deleted images, kept for 30 days
+└── trash/              Legacy/default trash path for existing installations
 ```
 
-- **Your images** go to the folder you choose. The default is `~/Pictures/Image Studio`.
-- **Every saved PNG carries its prompt and settings** in a `studio` text chunk, which the Library lightbox reads back.
-- **Deleted images go to the app's own trash,** because the container can't reach the macOS Trash. Undo restores them, and the server empties anything older than 30 days at startup and every hour.
+Generated PNGs are saved in the project `outputs/` folder by default with the prompt, CKEY model ID and settings in a `studio` metadata chunk. The default folder is pinned to this project location; the backend grants extra path access only to configured roots. Setup does not delete prior database records, generated images or old runtime directories.
+
+## Configuration and privacy
+
+- `CKEY_API_KEY` is passed to the backend container from the ignored local `.env` file. It is not embedded in frontend assets.
+- `CKEY_API_BASE_URL` defaults to `https://api.xah.io/v1`. Image and text model IDs are configurable. Multi-image edits require an explicit environment opt-in; see `.env.example`.
+- Prompts and reference image bytes leave the computer when a generation, edit, Improve or Auto-improve request is made. CKEY provider responses and saved output files are local after receipt.
+- Provider requests may incur charges. There is no app-side cost estimate, budget enforcement or automatic retry of failed image requests.
 
 ## Security model
 
-Image Studio has no login. It is meant for one person on one Mac, so it protects that person from other websites and from mistakes, not from other users of the Mac.
+This app is designed for one person on one computer, not as a multi-user service.
 
-- **Local only.** Docker publishes port 4747 on `127.0.0.1` only, and the engine listens on `127.0.0.1:8199`.
-- **No DNS rebinding.** The server answers only requests whose `Host` is `127.0.0.1`, `localhost` or `::1`.
-- **No cross-site changes.** A request that changes data is refused when its `Origin` names another site. Other sites also can't read `/api` from their pages, and the app can't be shown inside another site's frame.
-- **Limited file access.** The file routes read and write only inside your home folder and `/Volumes`. They refuse `~/Library` (in any letter case) and hidden folders. The app's own runtime folder can be read but never used as a save folder. The folder browser also hides macOS packages such as `.app` and `.photoslibrary`.
+- Docker publishes the app on `127.0.0.1:4747`; the server accepts only loopback Host names, blocks cross-origin mutations and prevents framing.
+- File routes are restricted to the user's home folder (excluding `Library` and hidden folders) and explicitly configured `STUDIO_ALLOWED_ROOTS`, with app data handled separately. The current Compose config grants the project root.
+- The CKEY key is server-side. User prompts, imported workflow data and provider responses are untrusted input and are validated before use.
+- Docker Compose mounts the host home folder only. The configured project root grants access to `outputs/`; no other volume is mounted. This is a convenience, not a strong sandbox; do not expose the container to other users or networks without redesigning access control.
 
 ## Code map
 
-| Path | What it holds |
+| Path | Responsibility |
 |---|---|
-| `studio` | The command-line tool: setup, start, stop, status, logs, open |
-| `engine/setup.sh` | Installs ComfyUI, ComfyUI-GGUF and PyTorch into the runtime folder with `uv` |
-| `engine/dequantize.py` | Converts the int8 text encoders to bf16 |
-| `backend/app/main.py` | The FastAPI app, the local-only middleware, error handlers, and the static web app |
-| `backend/app/api.py` | Every `/api` route |
-| `backend/app/executor.py` | Runs graphs: scheduling, progress, previews, saving, retry, idle unload |
-| `backend/app/engine.py` | The engine client: HTTP for prompts and the queue, one WebSocket for progress |
-| `backend/app/graphs.py` | ComfyUI prompt graphs for Qwen-Image 2.1, sizes, and prompt rewriting |
-| `backend/app/files.py` | Path rules, folder listings, thumbnails, saving with metadata, the trash |
-| `backend/app/db.py` | The SQLite schema and queries |
-| `backend/app/events.py` | The server-sent event broker |
-| `backend/app/starters.py` | The starter workflows |
-| `backend/app/prompts/` | System prompts for the two prompt enhancers |
-| `frontend/src/pages/` | One file per screen: Create, Workflows, the workflow editor, Activity, run view, Library |
-| `frontend/src/flow/` | The workflow canvas: node cards, the settings panel, graph rules, undo and redo, copy and paste, export |
-| `frontend/src/components/` | The app shell, the prompt composer, folder pickers, image cards, the lightbox, and shared UI |
-| `frontend/src/lib/` | The typed API client, the live event store, keyboard shortcuts, and preferences |
-
-## Design history
-
-The original intent, specification and build plan live in [`docs/changes/2026-09-28-image-studio/`](changes/2026-09-28-image-studio/). They record the decisions above as they were made, including the measurements behind the two GPU workarounds. Some details have changed since. For example, the spec says transparent inputs always keep their alpha, and now only a Transparent result keeps it, as described above.
+| `studio` | Setup, start, stop, status, logs and open commands for the local app |
+| `backend/app/main.py` | FastAPI lifecycle, local-only middleware and static frontend serving |
+| `backend/app/api.py` | HTTP routes and request validation |
+| `backend/app/executor.py` | DAG validation, run scheduling, persistence, retry and cancellation |
+| `backend/app/ckey_api.py` | CKEY Images and Chat Completions transport, input normalization and response decoding |
+| `backend/app/image_requests.py` | Pure image size, quality and payload mapping |
+| `backend/app/files.py` | File access rules, uploads, thumbnails, PNG metadata and trash |
+| `backend/app/db.py` | SQLite schema and queries |
+| `backend/app/events.py` | Server-sent event broker |
+| `frontend/src/pages/` | Create, workflows, activity, run view and library screens |
+| `frontend/src/flow/` | Workflow canvas, graph rules and editing state |
+| `frontend/src/components/` | Shared UI, prompt composer, file pickers and media views |

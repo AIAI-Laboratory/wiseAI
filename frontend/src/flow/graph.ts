@@ -66,7 +66,7 @@ export function defaultData(type: NodeType): FlowNode["data"] {
   if (type === "image") return { asset: null };
   if (type === "removeBackground") return { folder: null };
   if (type === "note") return { text: "", color: "yellow", ...NOTE_SIZE };
-  return { ...defaultSettings, advanced: { ...defaultSettings.advanced }, prompt: "", inputs: [], autoImprove: false, folder: null };
+  return { ...defaultSettings, prompt: "", inputs: [], autoImprove: false, folder: null };
 }
 
 /** Notes carry their size as node width/height; other cards size themselves. */

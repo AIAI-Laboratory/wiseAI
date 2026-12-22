@@ -2,142 +2,103 @@
   <img src="frontend/public/favicon.svg" width="72" alt="">
 </p>
 
-<h1 align="center">Image Studio</h1>
+<h1 align="center">Image Studio · CKEY API</h1>
 
 <p align="center">
-  A local image studio for <b>Qwen-Image 2.1</b> on an Apple silicon Mac.<br>
-  Type a prompt, edit and combine your own images, and chain generations on a canvas.<br>
-  Everything runs on your Mac. No account, no cloud, no upload.
+  A local image studio powered by CKEY's OpenAI-compatible API.<br>
+  Create and edit images, improve prompts, and chain generations on a workflow canvas.<br>
+  Your app, database and saved files stay on your computer; prompts and selected input images go to CKEY.
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: AGPL-3.0-or-later" src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue"></a>
-  <img alt="Platform: macOS on Apple silicon" src="https://img.shields.io/badge/platform-macOS%20·%20Apple%20silicon-black">
-  <img alt="Model: Qwen-Image 2.1" src="https://img.shields.io/badge/model-Qwen--Image%202.1-7c5cff">
-  <a href="https://github.com/tamimKTH/image-studio/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/tamimKTH/image-studio"></a>
+  <img alt="Provider: CKEY API" src="https://img.shields.io/badge/provider-CKEY%20API-1769aa">
 </p>
 
 <p align="center">
-  Needs an Apple silicon Mac with <b>64 GB of memory</b> and about 95 GB of free disk. A 1K image took 85 to 100 seconds on an M5 Max.<br>
-  <a href="#install-with-an-ai-coding-agent"><b>Install with one prompt</b></a> in Claude Code, Codex, Gemini CLI or Cursor, or <a href="#install-by-hand">install by hand</a>.
+  Requires Docker and a CKEY API key with access to the configured models.<br>
+  Provider usage may be billed to your CKEY account; setup makes no provider calls.
 </p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
-  <img alt="The workflow canvas: a living room photo and a dragon sticker feed a Generate step that hangs the sticker as a poster, and a second Generate step turns the room to evening" src="docs/images/hero-light.webp">
+  <img alt="Image Studio workflow canvas with image inputs connected to generation steps" src="docs/images/hero-light.webp">
 </picture>
 
 ## What it does
 
-<img align="right" width="440" src="docs/images/create-live.gif" alt="Typing a prompt about a café chalkboard sign and watching the image sharpen step by step">
-
-- **Create from a prompt.** Pick an aspect ratio and 1K or 2K, press ⌘↵, and watch the image form with a live step counter.
-- **Edit and combine your images.** Drop in up to 10 images and refer to them by number: "hang image 2 on the wall in image 1".
-- **Transparent PNGs and cutouts.** Ask for a transparent background, or remove the background from any image.
-- **Mark an area.** Circle or paint the part of an image to change.
-- **Improve your prompt.** Qwen's own prompt enhancers rewrite a short idea into a detailed prompt.
-- **Chain steps on a canvas.** Connect Image, Generate and Remove background nodes, then run the whole chain.
-- **Run in the background.** Queue as many runs as you like, close the tab, and follow them in Activity.
-- **Keep your files yours.** Images are saved as normal PNG files in the folders you choose, with the prompt and settings stored inside each file.
-
-<br clear="right">
-
-<table>
-  <tr>
-    <td width="33%"><img src="docs/images/activity.webp" alt="Activity: six runs, one generating at step 14 of 28 and five in the queue"></td>
-    <td width="33%"><img src="docs/images/run-view.webp" alt="A workflow run: each node shows whether it is done, running, or waiting"></td>
-    <td width="33%"><img src="docs/images/library.webp" alt="Library: a grid of generated images in a folder"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Activity</b><br>Every run, live</td>
-    <td align="center"><b>Run view</b><br>Each step's state and results</td>
-    <td align="center"><b>Library</b><br>Your folders and images</td>
-  </tr>
-</table>
+- **Create and edit images.** Text-to-image is verified for the current CKEY account. Reference-image edits and background removal require CKEY `/images/edits` model access, which is not yet verified. Multi-image edits are disabled by default.
+- **Choose composition and quality.** Pick an aspect ratio, 1K or 2K output, and 1–4 variations.
+- **Transparent PNGs and cutouts.** Request transparency or remove the background from an image.
+- **Improve prompts.** Use a CKEY chat model to rewrite a prompt, optionally with reference images.
+- **Chain steps on a canvas.** Connect Image, Generate and Remove background nodes and run the workflow.
+- **Run in the background.** Follow runs in Activity, retry failed work, and save results as normal PNG files.
+- **Keep your files locally.** Generated PNGs are written to the project `outputs/` folder by default with prompt and settings metadata.
 
 ## Quick start
 
-You need an Apple silicon Mac with 64 GB of memory or more, about 95 GB of free disk space, [Docker Desktop](https://www.docker.com/products/docker-desktop/) and [uv](https://docs.astral.sh/uv/).
+1. Install and start Docker Desktop.
+2. Prepare a local environment file:
 
-### Install with an AI coding agent
+   ```sh
+   ./studio setup
+   ```
 
-Paste this prompt into Claude Code, Codex, Gemini CLI or the Cursor agent:
+   On the first run, the command creates `.env` from `.env.example` and exits. Add your CKEY key to `.env`:
 
-```text
-Install Image Studio on this Mac from https://github.com/tamimKTH/image-studio.
-Clone it to ~/image-studio, then read .agents/skills/image-studio/SKILL.md
-in the clone and follow its Install section.
-```
+   ```dotenv
+   CKEY_API_KEY=your-ckey-api-key
+   ```
 
-The agent clones the repository, checks your Mac, and asks you one question before it downloads or installs anything. The question lists what it will download and install, the disk space that takes, and the model license. After you say yes, the agent downloads the models, installs the engine and the app, makes a test image, and opens the app.
+   Keep `.env` private; it is gitignored. Never paste the key into source code or the browser.
 
-What you do:
+3. Start the app:
 
-- **Approve the agent's commands.** The install downloads about 37 GB and writes outside the agent's project folder, to `~/image-studio`, `~/ComfyUI-Shared/models`, `~/Library/Application Support/ImageStudio`, `~/Library/LaunchAgents` and `~/Pictures/Image Studio`. If your agent runs commands in a sandbox (Codex does by default, and Cursor can), let these commands run outside it.
-- **Install Docker Desktop yourself** if the agent says it's missing, and open it once to accept its terms.
-
-The same skill helps the agent start, update and troubleshoot the app, and generate images from the terminal. Claude Code, Codex, Gemini CLI and Cursor load it by themselves when they run inside the clone.
-
-> **AI agents:** to install, update or run Image Studio, read [`.agents/skills/image-studio/SKILL.md`](.agents/skills/image-studio/SKILL.md) and follow it.
-
-### Install by hand
-
-1. Clone the repository:
-
-	```sh
-	git clone https://github.com/tamimKTH/image-studio.git
-	cd image-studio
-	```
-
-2. Download the five model files into `~/ComfyUI-Shared/models`. [Setup](docs/setup.md#2-download-the-models) lists them, with one command to fetch them all.
-
-3. Start Docker Desktop, then install and start everything:
-
-	```sh
-	./studio setup
-	```
+   ```sh
+   ./studio setup
+   ```
 
 4. Open **http://127.0.0.1:4747**.
 
-After that, `./studio start`, `./studio stop` and `./studio status` are all you need. The engine starts by itself when you log in.
+The default provider base URL is `https://api.xah.io/v1`. `.env.example` defaults to the image model confirmed working with this CKEY account and a documented chat example ID. Use model IDs enabled for your account. `CKEY_IMAGE_EDIT_MODEL` can select a separate model for `/images/edits`. Multi-image edits require explicitly setting `CKEY_IMAGE_EDIT_MULTI_IMAGE=true` after confirming support in your model contract.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    B["Browser"] -- "HTTP and live events" --> A["API server<br/>FastAPI + SQLite<br/>Docker, port 4747"]
-    A -- "HTTP and WebSocket" --> E["Engine<br/>ComfyUI + GGUF<br/>native, port 8199"]
-    E --> G["Apple GPU"]
-    A -- "PNG files" --> F["Your folders"]
+    B["Browser<br/>React app"] -- "HTTP /api + live events" --> A["FastAPI + SQLite<br/>Docker, 127.0.0.1:4747"]
+    A -- "Images API / Chat Completions<br/>HTTPS, server-side key" --> C["CKEY gateway<br/>api.xah.io/v1"]
+    A -- "PNG files + metadata" --> F["Folders on your computer"]
 ```
 
-Docker on a Mac can't reach the GPU, so the image engine runs natively as a login service, and the web app runs in Docker. Every generation is a small graph of steps that the API server runs in the background. The [architecture overview](docs/architecture.md) explains the details, including two workarounds for bugs in the Apple GPU backend.
+The backend runs workflow graphs and stores runs, workflows and asset records in SQLite. CKEY's OpenAI-compatible Images endpoints create or edit images; Chat Completions improves prompts. See [CKEY endpoint and payload details](docs/provider-ckey.md). The browser never receives the API key. Image generation progress is indeterminate while an API request is running; the provider does not expose the local sampler-step counter used by the original engine.
+
+## Data and privacy
+
+- The application server, SQLite database, uploads, thumbnails and trash are local. Generated images are saved under this repository's `outputs/` directory by default; `.gitignore` excludes that directory from Git.
+- Prompts and any reference images used for generation, editing or prompt improvement are sent to CKEY. Review CKEY's applicable account, privacy, retention and model terms.
+- Provider usage may incur charges. The app does not estimate or cap billing.
+- The app has no login and is intended for one person on one computer. Its HTTP server binds to loopback; do not expose it to a network without adding authentication and a security review.
+- Existing image files, SQLite history and the old runtime data directory are not deleted by this migration or by `./studio setup`.
 
 ## Documentation
 
 | Guide | What's in it |
 |---|---|
-| [Setup](docs/setup.md) | Requirements, model downloads, install, update, uninstall, troubleshooting |
-| [Product guide](docs/product.md) | Every screen, every setting, and the keyboard shortcuts |
-| [Architecture](docs/architecture.md) | How the parts fit, how a run works, data folders, the security model |
-| [API reference](docs/api.md) | Every HTTP route and live event, for scripting |
-| [Contributing](CONTRIBUTING.md) | Running from source and sending changes |
-| [AI coding agents](AGENTS.md) | Project instructions and the [`image-studio` skill](.agents/skills/image-studio/SKILL.md) for Claude Code, Codex, Gemini CLI and Cursor |
-
-## Good to know
-
-- **Built on ComfyUI.** ComfyUI runs the model. Image Studio replaces its graph of low-level nodes with a prompt box and a canvas of four node types, and adds the queue, the folders and the Library.
-- **Mac only.** The engine needs the Apple GPU (MPS). It has been built and tested on macOS with an M5 Max.
-- **One person, one Mac.** There is no login. The app accepts connections from this Mac only.
-- **Model license.** The model weights are not part of this repository. They are under the Qwen Research License, which allows non-commercial research use only.
-- **The model is uncensored.** The app adds no content filter.
+| [Setup](docs/setup.md) | CKEY key, endpoint, Docker, configuration and troubleshooting |
+| [CKEY provider contract](docs/provider-ckey.md) | Exact server-side provider routes, payloads, responses and model limits |
+| [Test/change models](docs/ckey-model-test.md) | Probe configured or alternate CKEY model IDs safely |
+| [Product guide](docs/product.md) | Screens, settings and keyboard shortcuts |
+| [Architecture](docs/architecture.md) | Provider integration, graph execution, data folders and security |
+| [API reference](docs/api.md) | Complete local HTTP routes, request fields and live events |
+| [Contributing](CONTRIBUTING.md) | Running from source and checks |
+| [AI coding agents](AGENTS.md) | Agent entry point and project documentation |
+| [Project rules](RULES.md) | Security, app lifecycle, verification and Git boundaries |
 
 ## License
 
-Copyright (C) 2026 Majed Tamim
+The application code is licensed under **GNU Affero General Public License v3.0 or later**. See [`LICENSE`](LICENSE).
 
-The code in this repository is free software under the **GNU Affero General Public License v3.0 or later**. The full text is in [`LICENSE`](LICENSE).
+CKEY API access, model use and billing are governed by CKEY's terms and your CKEY account; they are separate from this repository's code license.
 
-You may use, change and share it. If you distribute a changed version, or run one that other people use over a network, you must publish its full source under the same license.
-
-The license covers the code only. The model weights and prompt enhancers you download stay under their own license, and this license gives no right to use them commercially.
+For endpoint details and tested model limitations, see [Provider: CKEY](docs/provider-ckey.md).

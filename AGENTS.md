@@ -1,25 +1,22 @@
-# Image Studio
+# Agent instructions
 
-Image Studio is a local web app for Qwen-Image 2.1 on Apple silicon Macs. The React web app and the FastAPI server run in Docker at `http://127.0.0.1:4747`. The ComfyUI engine runs natively as a launchd agent at `http://127.0.0.1:8199`, because Docker on macOS can't reach the Apple GPU.
+Image Studio is a local React/FastAPI app that uses CKEY's OpenAI-compatible gateway for image generation, image editing and prompt improvement. It does not run local models.
 
-## Read the skill first
+## Required reading
 
-Before you install, start, stop, update or troubleshoot the app, call its API, or run it from source, read `.agents/skills/image-studio/SKILL.md`. Agents with skill support load it as the `image-studio` skill.
+1. Read [`RULES.md`](RULES.md) before changing code, configuration or project files.
+2. Before installing, starting, stopping, troubleshooting, running from source, or calling the app API, read [`.agents/skills/image-studio/SKILL.md`](.agents/skills/image-studio/SKILL.md).
+3. Consult the focused documentation below for the task.
 
-## Rules for every task
+## Project documentation
 
-- Start and stop the app only through `./studio`. Don't run `./studio logs` from an agent, because it never exits. The skill shows how to read the logs.
-- `./studio start` and `./studio setup` build the app image from the working tree, so they put uncommitted edits into the installed app. To try unfinished code, run it from source as the skill describes, with the API server on port 4748 and the web app on port 5173.
-- A restart ends active runs. Check for queued or running work before `start`, `setup` or `stop`.
-- Ask the user before you download the models (about 37 GB, non-commercial license) and before you delete anything in `~/Library/Application Support/ImageStudio` or `~/ComfyUI-Shared/models`.
-- The repository has no automated tests. After a frontend change, run `npm run build` in `frontend/`. After a backend change, generate an image against a development server.
-- When a change alters behavior that the docs describe, update `docs/` in the same change.
-
-## Where to look
-
-| For | Read |
+| Topic | File |
 |---|---|
-| Where code lives | `docs/architecture.md` (Code map) and `CONTRIBUTING.md` (Where things go) |
-| HTTP routes and events | `docs/api.md`, with the types in `frontend/src/lib/api.ts` |
-| What each screen and setting does | `docs/product.md` |
-| Install, update and troubleshooting | `docs/setup.md` |
+| Setup, API key and troubleshooting | [`docs/setup.md`](docs/setup.md) |
+| CKEY API request/response contract | [`docs/provider-ckey.md`](docs/provider-ckey.md) |
+| Probe/change CKEY models | [`docs/ckey-model-test.md`](docs/ckey-model-test.md) |
+| CKEY routes, payloads and model caveats | [`docs/provider-ckey.md`](docs/provider-ckey.md) |
+| Architecture, data flow and security | [`docs/architecture.md`](docs/architecture.md) |
+| Screens and settings | [`docs/product.md`](docs/product.md) |
+| Local HTTP API and events | [`docs/api.md`](docs/api.md) |
+| Contribution workflow and code map | [`CONTRIBUTING.md`](CONTRIBUTING.md) |

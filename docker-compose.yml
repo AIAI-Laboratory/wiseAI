@@ -1,22 +1,24 @@
-name: image-studio
+name: image-studio-ckey
 
 services:
   app:
     build: .
-    image: image-studio:latest
-    container_name: image-studio
+    image: image-studio-ckey:latest
+    container_name: image-studio-ckey
     restart: unless-stopped
     ports:
       - "127.0.0.1:4747:4747"
     environment:
       STUDIO_HOME: ${HOME}
-      STUDIO_RUNTIME_DIR: ${STUDIO_RUNTIME_DIR}
-      STUDIO_ENGINE_URL: http://host.docker.internal:8199
+      STUDIO_DEFAULT_FOLDER: ${STUDIO_DEFAULT_FOLDER:-${HOME}/Desktop/works/wiseAI/outputs}
+      STUDIO_ALLOWED_ROOTS: ${STUDIO_ALLOWED_ROOTS:-${HOME}/Desktop/works/wiseAI}
+      CKEY_API_KEY: ${CKEY_API_KEY:-}
+      CKEY_API_BASE_URL: ${CKEY_API_BASE_URL:-https://api.xah.io/v1}
+      CKEY_IMAGE_MODEL: ${CKEY_IMAGE_MODEL:-daongocson12022004/gpt-image-1.5}
+      CKEY_IMAGE_EDIT_MODEL: ${CKEY_IMAGE_EDIT_MODEL:-}
+      CKEY_IMAGE_EDIT_MULTI_IMAGE: ${CKEY_IMAGE_EDIT_MULTI_IMAGE:-false}
+      CKEY_TEXT_MODEL: ${CKEY_TEXT_MODEL:-gpt-5.5}
       TZ: ${TZ:-UTC}
     volumes:
-      # Same absolute paths inside and outside, so folders show as real Mac paths
-      # and the engine's input/output folders are shared without translation.
+      # The app saves to the same paths the user sees on the host.
       - ${HOME}:${HOME}
-      - /Volumes:/Volumes
-    extra_hosts:
-      - "host.docker.internal:host-gateway"

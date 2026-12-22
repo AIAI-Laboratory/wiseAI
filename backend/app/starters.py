@@ -1,13 +1,11 @@
 """Starter workflows offered by New workflow."""
 
-DEFAULT_ADVANCED = {"seed": None, "negative": "", "cfg": None, "steps": None,
-                    "sampler": "euler", "scheduler": "simple", "refDetail": "standard"}
 STEP = 340
 
 
 def generate_data(prompt: str, inputs: list[str]) -> dict:
     return {"prompt": prompt, "inputs": inputs, "aspect": "auto", "size": "1k", "quality": "standard", "count": 1,
-            "transparent": False, "autoImprove": False, "folder": None, "advanced": dict(DEFAULT_ADVANCED)}
+            "transparent": False, "avoid": "", "autoImprove": False, "folder": None}
 
 
 def _image(node_id: str, x: int, y: int) -> dict:

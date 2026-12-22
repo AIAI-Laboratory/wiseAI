@@ -1,8 +1,7 @@
-import { useEffect } from "react";
 import { Copy, Image as ImageIcon, SlidersHorizontal } from "lucide-react";
 import type { Aspect, GenerateSettings } from "../../lib/api";
 import { Chip, IconButton, Popover, Segmented, cx, usePopover } from "../ui";
-import { MoreSettings, hasAdvancedChanges, prefetchOptions } from "./MoreSettings";
+import { MoreSettings, hasMoreChanges } from "./MoreSettings";
 import s from "./composer.module.css";
 
 export const ASPECTS: { value: Exclude<Aspect, "auto">; label: string; w: number; h: number }[] = [
@@ -38,9 +37,6 @@ export function OptionsBar({ value, onChange, hasImages }: Props) {
   const count = usePopover();
   const more = usePopover<HTMLButtonElement>();
   const set = (patch: Partial<GenerateSettings>) => onChange({ ...value, ...patch });
-  // The engine's samplers are ready by the time More opens.
-  useEffect(() => void prefetchOptions(), []);
-
   const effective = value.aspect === "auto" && !hasImages ? "1:1" : value.aspect;
   const aspectLabel = effective === "auto" ? "Match image 1" : effective;
   const shape = ASPECTS.find((a) => a.value === effective);
@@ -85,8 +81,8 @@ export function OptionsBar({ value, onChange, hasImages }: Props) {
         value={value.size}
         onChange={(size) => set({ size })}
         options={[
-          { value: "1k", label: "1K", title: "About 1 megapixel — fast" },
-          { value: "2k", label: "2K", title: "Native 2K (about 4 megapixels) — about 4× slower" },
+          { value: "1k", label: "1K", title: "Smaller image — faster and less expensive" },
+          { value: "2k", label: "2K", title: "Larger image — may take longer and cost more" },
         ]}
       />
 
@@ -122,13 +118,13 @@ export function OptionsBar({ value, onChange, hasImages }: Props) {
         ref={more.anchor}
         label="More settings"
         active={more.open}
-        className={cx(hasAdvancedChanges(value) && s.moreDot)}
+        className={cx(hasMoreChanges(value) && s.moreDot)}
         onClick={more.toggle}
       >
         <SlidersHorizontal size={17} />
       </IconButton>
       <Popover anchor={more.anchor} open={more.open} onClose={more.close} title="More settings" width={340} placement="bottom-end">
-        <MoreSettings value={value} onChange={onChange} hasImages={hasImages} />
+        <MoreSettings value={value} onChange={onChange} />
       </Popover>
     </div>
   );

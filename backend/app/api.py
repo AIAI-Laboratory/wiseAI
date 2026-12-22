@@ -7,47 +7,32 @@ import time
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import config, db, files, starters
-from .engine import EngineError, engine, model_status
 from .events import broker
-from .executor import Canceled, GraphError, asset_json, executor
+from .executor import GraphError, asset_json, executor
+from .ckey_api import ckey_client
 
 router = APIRouter(prefix="/api")
 
 Aspect = Literal["auto", "1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]
 Quality = Literal["fast", "standard", "best"]
 NODE_TYPES = {"image", "generate", "removeBackground", "note"}
-# The lists the app offers when the engine can't be asked (it is offline).
-FALLBACK_SAMPLERS = ["euler", "euler_ancestral", "heun", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde", "res_multistep", "uni_pc"]
-FALLBACK_SCHEDULERS = ["simple", "normal", "karras", "exponential", "sgm_uniform", "beta", "linear_quadratic"]
-
-
-class Advanced(BaseModel):
-    seed: int | None = Field(None, ge=0, le=2**63 - 1)
-    negative: str = ""
-    cfg: float | None = Field(None, ge=1, le=20)
-    steps: int | None = Field(None, ge=1, le=100)
-    sampler: str = "euler"
-    scheduler: str = "simple"
-    refDetail: Literal["standard", "high", "original"] = "standard"
-
-
 class GenerateSettings(BaseModel):
     aspect: Aspect = "auto"
     size: Literal["1k", "2k"] = "1k"
     quality: Quality = "standard"
     count: int = Field(1, ge=1, le=4)
     transparent: bool = False
-    advanced: Advanced = Field(default_factory=Advanced)
+    avoid: str = Field("", max_length=4000)
 
 
 class CreateBody(GenerateSettings):
-    prompt: str
-    images: list[str] = []
+    prompt: str = Field(min_length=1, max_length=32000)
+    images: list[str] = Field(default_factory=list)
     folder: str | None = None
 
 
@@ -58,8 +43,8 @@ class RemoveBackgroundBody(BaseModel):
 
 
 class EnhanceBody(BaseModel):
-    prompt: str
-    images: list[str] = []
+    prompt: str = Field(min_length=1, max_length=32000)
+    images: list[str] = Field(default_factory=list)
 
 
 class PathBody(BaseModel):
@@ -86,7 +71,7 @@ class MakeDirBody(BaseModel):
 
 
 class SettingsBody(BaseModel):
-    defaultFolder: str
+    defaultFolder: str = Field(min_length=1, max_length=4096)
 
 
 class WorkflowBody(BaseModel):
@@ -104,7 +89,11 @@ class WorkflowPatch(BaseModel):
 
 # ---------- helpers ----------
 def default_folder() -> str:
-    return db.get_setting("defaultFolder") or str(config.DEFAULT_FOLDER)
+    """Use the configured project folder for new saves; keep DB override for upgrades only."""
+    configured = str(config.DEFAULT_FOLDER.expanduser().resolve())
+    if db.get_setting("defaultFolder") != configured:
+        db.set_setting("defaultFolder", configured)
+    return configured
 
 
 def run_folder(raw: str | None) -> str:
@@ -191,7 +180,7 @@ def start_run(graph: dict, **kwargs: Any) -> dict:
 # ---------- status and settings ----------
 @router.get("/status")
 async def status() -> dict:
-    return {"engine": engine.status(), "models": model_status(), "defaultFolder": default_folder()}
+    return {"provider": ckey_client.status(), "defaultFolder": default_folder()}
 
 
 @router.get("/settings")
@@ -202,6 +191,8 @@ async def get_settings() -> dict:
 @router.put("/settings")
 async def put_settings(body: SettingsBody) -> dict:
     folder = files.safe_dest_dir(body.defaultFolder)
+    if folder != config.DEFAULT_FOLDER.expanduser().resolve():
+        raise HTTPException(400, "The default save folder is fixed to the project outputs directory")
     db.set_setting("defaultFolder", str(folder))
     db.upsert_folder(str(folder), folder.name, touch=True)
     return {"defaultFolder": str(folder)}
@@ -392,26 +383,13 @@ async def remove_background(body: RemoveBackgroundBody) -> dict:
     return start_run(graph, kind="create", name=f"Remove background · {asset_json(asset)['name']}", folder=run_folder(body.folder))
 
 
-@router.get("/options")
-async def options() -> dict:
-    """The sampler and scheduler names the engine offers (its KSampler inputs)."""
-    try:
-        samplers, schedulers = await engine.samplers()
-    except EngineError:
-        samplers, schedulers = FALLBACK_SAMPLERS, FALLBACK_SCHEDULERS
-    return {"samplers": samplers, "schedulers": schedulers}
-
-
 @router.post("/enhance")
-async def enhance(body: EnhanceBody, request: Request) -> dict:
+async def enhance(body: EnhanceBody) -> dict:
     if not body.prompt.strip():
         raise HTTPException(400, "Write a prompt first")
     paths = [Path(require_asset(a)["path"]) for a in body.images[: config.MAX_INPUTS]]
-    try:
-        prompt, aspect, match = await executor.enhance(body.prompt, paths, disconnected=request.is_disconnected)
-    except Canceled as e:
-        raise HTTPException(409, "Stopped") from e
-    return {"prompt": prompt, "aspect": aspect, "matchImage": match}
+    prompt = await executor.enhance(body.prompt, paths)
+    return {"prompt": prompt}
 
 
 # ---------- workflows ----------

@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { Download, ImagePlus, Mountain, Pencil, Scissors, Sparkles, Square, Sticker, Trash2, Type, X } from "lucide-react";
 import {
   api,
-  defaultAdvanced,
   defaultSettings,
   type Asset,
   type GenerateSettings,
@@ -42,10 +41,12 @@ interface CreatePrefs {
 
 function loadPrefs(): CreatePrefs {
   const p = load<CreatePrefs>("create", { settings: defaultSettings, folder: null });
+  const saved = p.settings as (Partial<GenerateSettings> & { advanced?: { negative?: string } }) | undefined;
+  const { advanced, ...settingsFromStorage } = saved ?? {};
   const settings: GenerateSettings = {
     ...defaultSettings,
-    ...p.settings,
-    advanced: { ...defaultAdvanced, ...p.settings?.advanced },
+    ...settingsFromStorage,
+    avoid: settingsFromStorage.avoid ?? advanced?.negative ?? "",
   };
   settings.count = Math.min(4, Math.max(1, Math.round(settings.count) || 1));
   return { settings, folder: typeof p.folder === "string" ? p.folder : null };
@@ -206,7 +207,7 @@ export function Create() {
           quality: g.quality ?? defaultSettings.quality,
           count: g.count ?? defaultSettings.count,
           transparent: g.transparent ?? false,
-          advanced: { ...defaultAdvanced, ...g.advanced },
+          avoid: g.avoid ?? (g as typeof g & { advanced?: { negative?: string } }).advanced?.negative ?? "",
         });
       }
       top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -303,8 +304,6 @@ export function Create() {
                 prompt={prompt}
                 images={images.map((i) => i.id)}
                 onChange={setPrompt}
-                aspect={settings.aspect}
-                onAspect={(aspect) => setSettings((st) => ({ ...st, aspect }))}
                 onBusyChange={setImproving}
                 resetKey={generated}
               />

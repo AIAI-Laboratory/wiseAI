@@ -37,7 +37,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </NavLink>
         ))}
         <div className={s.spacer} />
-        <EngineIndicator />
+        <ProviderIndicator />
         <ThemeSwitch />
       </nav>
       <main className={s.main}>{children}</main>
@@ -98,9 +98,10 @@ function ThemeSwitch() {
   );
 }
 
-function EngineIndicator() {
-  const engine = useLive((st) => st.engine);
-  const connected = useLive((st) => st.connected);
+function ProviderIndicator() {
+  const provider = useLive((state) => state.provider);
+  const connected = useLive((state) => state.connected);
+  const active = useActiveCount();
   const pop = usePopover();
   const [status, setStatus] = useState<Status | null>(null);
 
@@ -108,50 +109,37 @@ function EngineIndicator() {
     if (pop.open) api.status().then(setStatus).catch(() => setStatus(null));
   }, [pop.open]);
 
-  const online = connected && engine?.online;
-  const busy = online && (engine?.queue ?? 0) > 0;
-  const label = !connected ? "App offline" : !online ? "Engine offline" : busy ? "Generating" : "Engine ready";
-  const models = status?.models;
+  const configured = connected && provider?.configured === true;
+  const busy = configured && active > 0;
+  const label = !connected ? "App offline" : !provider?.configured ? "CKEY API key missing" : busy ? "Generating with CKEY" : "CKEY API key configured";
 
   return (
     <>
-      <button ref={pop.anchor} className={s.engineButton} onClick={pop.toggle} aria-label={label} title={label}>
-        <span className={cx(s.dot, busy ? s.busy : online ? s.online : s.offline)} />
+      <button ref={pop.anchor} className={s.providerButton} onClick={pop.toggle} aria-label={label} title={label}>
+        <span className={cx(s.dot, busy ? s.busy : configured ? s.online : s.offline)} />
       </button>
-      <Popover anchor={pop.anchor} open={pop.open} onClose={pop.close} placement="top-start" width={300}>
-        <div className={s.enginePanel}>
-          <div className={s.engineTitle}>
-            <span className={cx(s.dot, busy ? s.busy : online ? s.online : s.offline)} />
+      <Popover anchor={pop.anchor} open={pop.open} onClose={pop.close} placement="top-start" width={320}>
+        <div className={s.providerPanel}>
+          <div className={s.providerTitle}>
+            <span className={cx(s.dot, busy ? s.busy : configured ? s.online : s.offline)} />
             {label}
           </div>
-          {online ? (
-            <div>
-              Qwen-Image 2.1 on this Mac ({engine?.device === "mps" ? "Apple GPU" : engine?.device}).{" "}
-              {engine?.queue ? `${engine.queue} in the queue.` : "Nothing in the queue."}
-            </div>
-          ) : (
+          {!connected ? (
+            <div>Can't reach the app.</div>
+          ) : !provider?.configured ? (
             <>
-              <div>{connected ? "The local engine is not running. Start it from the project folder:" : "Can't reach the app."}</div>
+              <div>Set CKEY_API_KEY in the project .env file, then restart the app:</div>
               <div className={s.fix}>./studio start</div>
             </>
+          ) : (
+            <>
+              <div>Image model: {status?.provider.imageModel ?? provider.imageModel}</div>
+              <div>Edit model: {status?.provider.imageEditModel ?? provider.imageEditModel}</div>
+              <div>Text model: {status?.provider.textModel ?? provider.textModel}</div>
+              {busy && <div>{active} active run{active === 1 ? "" : "s"}.</div>}
+            </>
           )}
-          {models && (
-            <div>
-              {(
-                [
-                  ["Image model", models.generator],
-                  ["Text encoder", models.textEncoder],
-                  ["VAE", models.vae],
-                  ["Prompt improver", models.enhancerT2I && models.enhancerI2I],
-                ] as const
-              ).map(([name, ok]) => (
-                <div key={name} className={s.modelRow}>
-                  <span>{name}</span>
-                  <span className={ok ? s.ok : s.missing}>{ok ? "Ready" : "Missing"}</span>
-                </div>
-              ))}
-            </div>
-          )}
+          <div>Prompts and reference images are sent to CKEY. API usage may incur charges.</div>
         </div>
       </Popover>
     </>

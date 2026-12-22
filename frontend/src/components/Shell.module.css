@@ -73,7 +73,7 @@
   flex: 1;
 }
 
-.engineButton {
+.providerButton {
   display: grid;
   place-items: center;
   width: 40px;
@@ -83,7 +83,7 @@
   background: transparent;
 }
 
-.engineButton:hover {
+.providerButton:hover {
   background: var(--surface-2);
 }
 
@@ -160,7 +160,7 @@
   color: var(--accent);
 }
 
-.enginePanel {
+.providerPanel {
   display: grid;
   gap: 10px;
   padding: 6px 8px 8px;
@@ -168,27 +168,13 @@
   color: var(--text-2);
 }
 
-.engineTitle {
+.providerTitle {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: var(--text-md);
   font-weight: 620;
   color: var(--text);
-}
-
-.modelRow {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.ok {
-  color: var(--success-text);
-}
-
-.missing {
-  color: var(--danger);
 }
 
 .fix {

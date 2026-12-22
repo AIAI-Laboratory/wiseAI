@@ -1,13 +1,13 @@
-// Live state from the server-sent event stream: engine status, runs, node progress and previews.
+// Live state from the server-sent event stream: provider configuration, runs, node progress and previews.
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { api, type EngineStatus, type NodeState, type RunDetail, type RunSummary } from "./api";
+import { api, type NodeState, type ProviderStatus, type RunDetail, type RunSummary } from "./api";
 
 type NodeEvent = { runId: string; nodeId: string } & Partial<NodeState>;
 
 interface LiveState {
   connected: boolean;
-  engine: EngineStatus | null;
+  provider: ProviderStatus | null;
   runs: Record<string, RunSummary>;
   nodes: Record<string, Record<string, Partial<NodeState>>>;
   previews: Record<string, string>;
@@ -17,7 +17,7 @@ interface LiveState {
 
 export const useLive = create<LiveState>((set) => ({
   connected: false,
-  engine: null,
+  provider: null,
   runs: {},
   nodes: {},
   previews: {},
@@ -32,7 +32,7 @@ let source: EventSource | null = null;
 async function refresh() {
   try {
     const [status, runs] = await Promise.all([api.status(), api.runs()]);
-    useLive.setState({ engine: status.engine });
+    useLive.setState({ provider: status.provider });
     useLive.getState().setRuns(runs);
   } catch {
     /* the stream reconnects and refreshes again */
@@ -49,7 +49,6 @@ export function startEvents() {
   };
   source.onerror = () => useLive.setState({ connected: false });
 
-  source.addEventListener("engine", (e) => useLive.setState({ engine: JSON.parse((e as MessageEvent).data) }));
   source.addEventListener("run", (e) => {
     const run: RunSummary = JSON.parse((e as MessageEvent).data);
     useLive.setState((s) => ({ runs: { ...s.runs, [run.id]: run } }));

@@ -1,149 +1,124 @@
 # API reference
 
-The web app uses a JSON API under `http://127.0.0.1:4747/api`. You can call it from scripts on the same Mac. This page lists every route. The request and response shapes match `backend/app/api.py` and the typed client in `frontend/src/lib/api.ts`.
+This reference follows the routes in `backend/app/api.py` and types in `frontend/src/lib/api.ts`. The browser calls the local API at `http://127.0.0.1:4747/api`; CKEY provider calls are made server-side and are documented in [Provider: CKEY](provider-ckey.md).
 
-## Conventions
+## Conventions and security
 
-- **Requests and responses are JSON,** except file uploads (multipart) and images (binary).
-- **Errors** return a status code and a body of the form `{"error": "A readable message"}`.
-- **Paths are absolute Mac paths,** such as `/Users/you/Pictures/Image Studio`. File routes accept paths inside your home folder and `/Volumes` only. They refuse `~/Library` and hidden folders.
-- **Only local callers are served.** The `Host` header must be `127.0.0.1`, `localhost` or `::1`. A request that changes data and sends an `Origin` header must come from the same host and port. Tools like `curl` send no `Origin`, so they work from the Mac itself.
+- JSON is used unless a route says multipart, binary or SSE. Error bodies use `{"error": "A readable message"}`.
+- Validation failures return HTTP 422; rejected/invalid application operations generally return 400; missing resources 404; disallowed paths 403; upstream CKEY failures 502.
+- File routes require absolute paths in the user's home folder or explicitly configured `STUDIO_ALLOWED_ROOTS` (Compose configures the project root). Hidden paths and `~/Library` are refused. Compose mounts only the home folder; other host volumes are not mounted. The app's own data path is separately allowed.
+- Docker serves the UI/API on loopback. `Host` must be `127.0.0.1`, `localhost` or `::1`; cross-site state-changing requests are blocked.
+- The CKEY bearer key is never accepted from a browser body. Generation and prompt-improvement calls send prompts and selected images to CKEY and may incur charges.
 
-## Example
+## Provider endpoints used by the backend
 
-The following commands generate one image, wait for it, and print where it was saved:
+| Operation | CKEY route | Payload |
+|---|---|---|
+| Text-to-image | `POST /images/generations` | JSON, model + prompt + size + quality + count + output/background options |
+| Image-to-image/background removal | `POST /images/edits` | Multipart form, with file field `image` |
+| Improve/Auto-improve | `POST /chat/completions` | Messages; image-aware requests add `image_url` content parts |
 
-```sh
-run=$(curl -s -X POST http://127.0.0.1:4747/api/create \
-	-H 'Content-Type: application/json' \
-	-d '{"prompt": "A lighthouse on a cliff at dusk, oil painting", "aspect": "16:9"}' \
-	| python3 -c 'import json,sys; print(json.load(sys.stdin)["runId"])')
-
-until curl -s "http://127.0.0.1:4747/api/runs/$run" \
-	| python3 -c 'import json,sys; sys.exit(json.load(sys.stdin)["status"] in ("queued", "running"))'; do sleep 3; done
-
-curl -s "http://127.0.0.1:4747/api/runs/$run" \
-	| python3 -c 'import json,sys; print([o["path"] for o in json.load(sys.stdin)["outputs"]])'
-```
+The base URL and model IDs are configurable; see [CKEY provider contract](provider-ckey.md). A successful text call does not establish access to image models. A selected model must support the requested route and fields. Multi-image edit is refused unless `CKEY_IMAGE_EDIT_MULTI_IMAGE=true` and repeated multipart fields are supported by that model. Image-aware Enhance sends up to 10 image URL parts to chat; the edit endpoint's multi-image guard does not limit Enhance.
 
 ## Status and settings
 
-| Method | Path | Body or query | Returns |
+| Method | Path | Body/query | Success response |
 |---|---|---|---|
-| `GET` | `/api/status` | | `engine` (online, device, queue, version, error), `models` (which model files are present), `defaultFolder` |
-| `GET` | `/api/settings` | | `{"defaultFolder": "..."}` |
-| `PUT` | `/api/settings` | `{"defaultFolder": "/path"}` | The new setting. The folder is also added to the saved folders. |
-| `GET` | `/api/options` | | The sampler and scheduler names the engine offers, or a built-in list if the engine hasn't answered since the server started |
+| `GET` | `/api/status` | — | `{"provider":{"configured":true,"imageModel":"…","imageEditModel":"…","textModel":"…"},"defaultFolder":"…"}` |
+| `GET` | `/api/settings` | — | `{"defaultFolder":"…"}` |
+| `PUT` | `/api/settings` | `{"defaultFolder":"/project/outputs"}` | Same folder; rejects any path other than the configured default output folder |
 
-## Generation
+Status does not call CKEY; it only reports whether a key is configured.
 
-| Method | Path | Body | Returns |
+## Create, edit and Improve
+
+| Method | Path | Request | Success response |
 |---|---|---|---|
-| `POST` | `/api/create` | [Create settings](#create-settings) | `{"runId": "..."}` |
-| `POST` | `/api/remove-background` | `{"asset": "<asset id>", "folder": null, "quality": "standard"}` | `{"runId": "..."}` |
-| `POST` | `/api/enhance` | `{"prompt": "...", "images": ["<asset id>"]}` | `{"prompt": "...", "aspect": "16:9", "matchImage": false}` |
+| `POST` | `/api/create` | `CreateRequest` below | `{"runId":"…"}` |
+| `POST` | `/api/remove-background` | `{"asset":"<asset-id>","folder":null,"quality":"standard"}` | `{"runId":"…"}` |
+| `POST` | `/api/enhance` | `{"prompt":"…","images":["<asset-id>"]}` | `{"prompt":"…"}` |
 
-`/api/enhance` runs the prompt enhancer and waits for its answer, which took about 45 seconds on an M5 Max, or about 65 seconds when the enhancer had to load first. It uses the image-to-image enhancer when `images` is not empty. If the caller disconnects, the enhancer stops and the route returns `409`.
+`/api/enhance` calls CKEY Chat Completions using `CKEY_TEXT_MODEL`. Input images, if provided, are sent as data URLs in `image_url` message parts; the chosen CKEY model must support vision for this mode. A provider content-filter, quota, key or model-access failure is reported as HTTP 502 with a readable `error` string.
 
-### Create settings
+### CreateRequest
 
-| Field | Type | Default | Meaning |
+| Field | Type / limit | Default | Meaning |
 |---|---|---|---|
-| `prompt` | string | required | What to make. "image 1", "img 1" and "picture 1" refer to the attached images. |
-| `images` | list of asset ids | `[]` | Up to 10 input images, in order |
-| `aspect` | `auto`, `1:1`, `4:3`, `3:4`, `3:2`, `2:3`, `16:9`, `9:16` | `auto` | `auto` follows image 1, or is 1:1 without images |
-| `size` | `1k`, `2k` | `1k` | About 1 megapixel, or 2048 × 2048 at 1:1 |
-| `quality` | `fast`, `standard`, `best` | `standard` | 16, 28 or 40 sampling steps |
-| `count` | 1 to 4 | `1` | Number of variations |
-| `transparent` | boolean | `false` | Ask for a PNG with a transparent background. When `false`, transparent input images are flattened onto white and the result is opaque. |
-| `folder` | path or `null` | `null` | Where to save. `null` uses the default folder. |
-| `advanced.seed` | integer or `null` | `null` | `null` picks a random seed |
-| `advanced.negative` | string | `""` | What to avoid |
-| `advanced.cfg` | 1 to 20, or `null` | `null` | Guidance. `null` means 1, or 4 when `negative` is set. |
-| `advanced.steps` | 1 to 100, or `null` | `null` | Overrides `quality` |
-| `advanced.sampler` | string | `euler` | One of the names from `/api/options`. An unknown name falls back to `euler`, and so does every name if the engine hasn't answered since the server started. |
-| `advanced.scheduler` | string | `simple` | One of the names from `/api/options`. An unknown name falls back to `simple`, with the same exception. |
-| `advanced.refDetail` | `standard`, `high`, `original` | `standard` | How much detail of the input images the model reads |
+| `prompt` | string, 1–32,000 chars | required | Prompt text |
+| `images` | list of asset IDs, at most 10 | `[]` | Ordered edit inputs; more than one is rejected by default unless multi-image support is explicitly enabled |
+| `aspect` | `auto`, `1:1`, `4:3`, `3:4`, `3:2`, `2:3`, `16:9`, `9:16` | `auto` | Output composition |
+| `size` | `1k`, `2k` | `1k` | Mapped to output pixel dimensions (exact sizes depend on aspect) |
+| `quality` | `fast`, `standard`, `best` | `standard` | Maps to provider `low`, `medium`, `high` |
+| `count` | integer 1–4 | `1` | Variations (`n`) |
+| `transparent` | boolean | `false` | Requests transparent PNG background |
+| `avoid` | string up to 4,000 chars | `""` | Appended as natural-language `Avoid:` prompt text |
+| `folder` | absolute path or `null` | `null` | Save destination; null uses project `outputs/` |
+
+Legacy local-engine controls (seed, CFG, steps, sampler and scheduler) are not used.
 
 ## Runs
 
-| Method | Path | Body or query | Returns |
+| Method | Path | Request | Success response |
 |---|---|---|---|
-| `GET` | `/api/runs` | `limit` (1 to 500, default 60) | Run summaries, newest first |
-| `GET` | `/api/runs/{id}` | | The run with its graph, node states and outputs |
-| `POST` | `/api/runs/{id}/cancel` | | `204`. Stops queued and running work. |
-| `POST` | `/api/runs/{id}/retry` | `{"fresh": false}` | `{"runId": "..."}` for a new run. `fresh: false` reuses finished nodes (Retry). `fresh: true` makes everything again (Run again). |
-| `DELETE` | `/api/runs/{id}` | | `204`. Cancels the run if it is active and removes it from Activity. Saved images stay. |
+| `GET` | `/api/runs` | `limit` query, clamped 1–500, default 60 | Run summaries, newest first |
+| `GET` | `/api/runs/{runId}` | — | Run summary, graph, folder, per-node states and outputs |
+| `POST` | `/api/runs/{runId}/cancel` | — | `204`; cancels local work if possible |
+| `POST` | `/api/runs/{runId}/retry` | `{"fresh":false}` (body optional) | `{"runId":"…"}`; false reuses completed nodes, true reruns them |
+| `DELETE` | `/api/runs/{runId}` | — | `204`; removes run history, saved image files remain |
 
-A run's `status` is `queued`, `running`, `done`, `failed` or `canceled`.
+Run states: `queued`, `running`, `done`, `failed`, `canceled`. Node states additionally include `waiting` and `skipped`. Image progress is indeterminate until provider output arrives. Canceling local work may not cancel upstream CKEY work or charges.
 
 ## Workflows
 
-| Method | Path | Body | Returns |
+| Method | Path | Request | Success response |
 |---|---|---|---|
-| `GET` | `/api/workflows` | | Every workflow with its latest run |
-| `POST` | `/api/workflows` | `{"name": null, "graph": null, "folder": null, "starter": "blank"}` | The new workflow. `starter` is `blank`, `combine` or `cutout`. |
-| `GET` | `/api/workflows/{id}` | | The workflow and its graph |
-| `PUT` | `/api/workflows/{id}` | `{"name": "...", "graph": {...}, "folder": "..."}` (each optional) | The saved workflow |
-| `DELETE` | `/api/workflows/{id}` | | `204` |
-| `POST` | `/api/workflows/{id}/duplicate` | | The copy, named like Finder does ("X copy", "X copy 2") |
-| `POST` | `/api/workflows/{id}/run` | | `{"runId": "..."}` |
-| `GET` | `/api/workflows/{id}/export` | | A workflow file (see below) |
-| `POST` | `/api/workflows/import` | A workflow file | The new workflow |
+| `GET` | `/api/workflows` | — | Workflow summaries and latest-run info |
+| `POST` | `/api/workflows` | `{"name":null,"graph":null,"folder":null,"starter":"blank"}` | Workflow |
+| `GET` | `/api/workflows/{workflowId}` | — | Workflow and graph |
+| `PUT` | `/api/workflows/{workflowId}` | Any subset of `name`, `graph`, `folder` | Updated workflow |
+| `DELETE` | `/api/workflows/{workflowId}` | — | `204` |
+| `POST` | `/api/workflows/{workflowId}/duplicate` | — | Duplicated workflow |
+| `POST` | `/api/workflows/{workflowId}/run` | — | `{"runId":"…"}` |
+| `GET` | `/api/workflows/{workflowId}/export` | — | Workflow JSON with `assets` path map |
+| `POST` | `/api/workflows/import` | Exported workflow JSON | Imported workflow |
 
-### Graph format
+A graph is `{"nodes":[...],"edges":[...]}`. Nodes carry `id`, `type`, `position`, `data`; types are `image`, `generate`, `removeBackground`, `note`. Edges are `{"id":"…","source":"…","target":"…"}`. Cycles are rejected. Export files reference local image paths; they do not embed image bytes.
 
-A graph is `{"nodes": [...], "edges": [...]}`. Each node has an `id`, a `type`, a canvas `position` and `data`:
+## Assets and file browsing
 
-| Type | `data` |
-|---|---|
-| `image` | `{"asset": "<asset id>"}` |
-| `generate` | The [Create settings](#create-settings) except `images`, plus `inputs` (the ordered ids of the connected nodes), `autoImprove` and `folder` |
-| `removeBackground` | `{"folder": null, "quality": "standard"}` |
-| `note` | `{"text": "...", "color": "yellow", "width": ..., "height": ...}` |
-
-Each edge is `{"id": "...", "source": "<node id>", "target": "<node id>"}`. Running a graph that has a loop fails with `400`.
-
-### Workflow files
-
-An exported workflow is `{"format": "image-studio.workflow", "version": 1, "name", "graph", "folder", "assets"}`. The web app saves it as `<name>.studio.json`. `assets` maps each image node's asset id to its file path. The file holds paths, not image data, so an import re-links only the images still found at those paths.
-
-## Images, folders and files
-
-| Method | Path | Body or query | Returns |
+| Method | Path | Request | Success response |
 |---|---|---|---|
-| `POST` | `/api/assets/upload` | Multipart: one or more `files`, optional `meta` (a JSON object) | The new assets. Identical files are stored once. HEIC photos become PNG. |
-| `POST` | `/api/assets/from-path` | `{"path": "/path/to/image.png"}` | The asset for an image already on disk |
-| `GET` | `/api/assets/{id}` | | `id`, `name`, `path`, `url`, `thumb`, `width`, `height`, `hasAlpha` |
-| `GET` | `/api/folders` | | Saved folders, pinned first, with image count and cover |
-| `POST` | `/api/folders` | `{"path": "...", "pinned": false}` | The saved folder |
-| `PATCH` | `/api/folders/{id}` | `{"pinned": true, "name": "..."}` | The saved folder |
-| `DELETE` | `/api/folders/{id}` | | `204`. Forgets the folder. It stays on disk. |
-| `GET` | `/api/folders/images` | `path`, `offset`, `limit` (default 120) | Images in the folder, newest first |
-| `GET` | `/api/fs` | `path` (optional) | Subfolders, a breadcrumb, and places such as Home and Pictures |
-| `POST` | `/api/fs/folder` | `{"parent": "...", "name": "..."}` | `{"path": "..."}` of the new folder |
-| `GET` | `/api/file` | `path` | The image file |
-| `GET` | `/api/thumb` | `path` | A WebP thumbnail |
-| `GET` | `/api/files/info` | `path` | Size, dimensions, and the prompt and settings stored in the PNG |
-| `POST` | `/api/files/trash` | `{"path": "..."}` | `{"id": "..."}`. Moves the image to the app trash for 30 days. |
-| `POST` | `/api/files/restore` | `{"id": "..."}` | `{"path": "..."}` of the restored image |
+| `POST` | `/api/assets/upload` | Multipart field `files` (repeatable); optional `meta` JSON object | Asset array; identical files deduplicated |
+| `POST` | `/api/assets/from-path` | `{"path":"/absolute/image.png"}` | Asset |
+| `GET` | `/api/assets/{assetId}` | — | Asset metadata and local URLs |
+| `GET` | `/api/fs` | optional `path` query | Current path, parent, breadcrumbs, directories, places |
+| `POST` | `/api/fs/folder` | `{"parent":"/path","name":"folder"}` | `{"path":"/path/folder"}` |
 
-Uploads accept PNG, JPEG, WebP, GIF, BMP, TIFF, HEIC and HEIF. Folder listings show PNG, JPEG and WebP files.
+Asset shape: `id`, `name`, `path`, `url`, `thumb`, `width`, `height`, `hasAlpha`. Supported uploads: PNG, JPEG, WebP, GIF, BMP, TIFF, HEIC and HEIF. HEIC is normalized locally for display.
+
+## Folders and images
+
+| Method | Path | Request | Success response |
+|---|---|---|---|
+| `GET` | `/api/folders` | — | Saved folder array |
+| `POST` | `/api/folders` | `{"path":"/absolute/folder","pinned":false}` | Saved folder |
+| `PATCH` | `/api/folders/{folderId}` | `{"pinned":true,"name":"optional"}` | Updated folder |
+| `DELETE` | `/api/folders/{folderId}` | — | `204`; forgets bookmark only, disk content remains |
+| `GET` | `/api/folders/images` | `path`, optional `offset` (default 0), `limit` (default 120, max 500) | `{"items":[...],"total":n}` |
+| `GET` | `/api/file` | `path` query | Local image bytes |
+| `GET` | `/api/thumb` | `path` query | WebP thumbnail |
+| `GET` | `/api/files/info` | `path` query | File dimensions, bytes, mtime and metadata |
+| `POST` | `/api/files/trash` | `{"path":"/absolute/image.png"}` | `{"id":"…"}`; retained 30 days |
+| `POST` | `/api/files/restore` | `{"id":"…"}` | `{"path":"/restored/image.png"}` |
 
 ## Live events
 
-`GET /api/events` is a [server-sent event](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) stream. Each message has an event name and a JSON body:
+`GET /api/events` is an SSE stream (`text/event-stream`). Named events:
 
-| Event | Body |
+| Event | Data |
 |---|---|
-| `engine` | The same object as `status.engine` |
-| `run` | A run summary |
-| `node` | `runId`, `nodeId`, and the node's status, step, steps, progress, outputs and error |
-| `preview` | `runId`, `nodeId`, and `image` as an image data URL (at most 3 per second per node) |
-| `folder` | `{"path": "..."}` of a folder whose images changed |
+| `run` | Run summary after create, update or completion |
+| `node` | `runId`, `nodeId`, status/progress/error/outputs |
+| `folder` | `{"path":"/folder"}` after saved image changes |
 
-After 15 seconds without an event, the server sends a comment line to keep the connection open. To watch the stream from a terminal, run:
-
-```sh
-curl -N http://127.0.0.1:4747/api/events
-```
+The stream sends keep-alive comments. EventSource reconnects automatically; the frontend also refetches status/runs after reconnect.

@@ -21,9 +21,14 @@
   height: 38px;
   margin-bottom: var(--space-4);
   border-radius: 12px;
-  background: linear-gradient(135deg, #8b6cff, #5b37f5);
-  color: #fff;
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 40%, transparent);
+  overflow: hidden;
+}
+
+.logo img {
+  display: block;
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
 }
 
 .item {

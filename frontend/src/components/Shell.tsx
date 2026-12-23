@@ -27,7 +27,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className={s.shell}>
       <nav className={s.rail} aria-label="Main">
         <div className={s.logo} aria-hidden>
-          <Sparkles size={20} />
+          <img src="/favicon.svg?v=nguyenwise-logo" alt="" width="38" height="38" />
         </div>
         {NAV.map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end} className={({ isActive }) => cx(s.item, isActive && s.active)}>

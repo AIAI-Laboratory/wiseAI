@@ -54,7 +54,7 @@ export function Library() {
   );
   const path = params.get("path") ?? defaultFolder ?? sorted[0]?.path ?? null;
   const folder = folders.find((f) => f.path === path);
-  const version = useFolderVersion(path);
+  const version = useFolderVersion();
 
   const [items, setItems] = useState<FolderImage[]>([]);
   const [total, setTotal] = useState(0);
@@ -96,6 +96,19 @@ export function Library() {
       cancelled = true;
     };
   }, [path, version, reload]);
+
+  // Re-scan when returning from Finder so external file deletions/additions are reflected.
+  useEffect(() => {
+    const sync = () => {
+      if (document.visibilityState === "visible") setReload((n) => n + 1);
+    };
+    window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
 
   // Keep the image counts in the folder list current.
   useEffect(() => {
@@ -324,7 +337,7 @@ export function Library() {
                 title="No images here yet"
                 text={
                   path === defaultFolder
-                    ? "New images from Create and your workflows are saved here."
+                    ? "New images from Create and Campaign are saved here."
                     : "Pick this folder in “Saving to” on Create, or make it the default above."
                 }
                 action={

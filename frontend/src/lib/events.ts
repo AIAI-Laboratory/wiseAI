@@ -11,7 +11,7 @@ interface LiveState {
   runs: Record<string, RunSummary>;
   nodes: Record<string, Record<string, Partial<NodeState>>>;
   previews: Record<string, string>;
-  folderVersion: Record<string, number>;
+  folderVersion: number;
   setRuns: (runs: RunSummary[]) => void;
 }
 
@@ -21,7 +21,7 @@ export const useLive = create<LiveState>((set) => ({
   runs: {},
   nodes: {},
   previews: {},
-  folderVersion: {},
+  folderVersion: 0,
   setRuns: (list) => set({ runs: Object.fromEntries(list.map((r) => [r.id, r])) }),
 }));
 
@@ -63,9 +63,8 @@ export function startEvents() {
     const { runId, nodeId, image } = JSON.parse((e as MessageEvent).data);
     useLive.setState((s) => ({ previews: { ...s.previews, [`${runId}:${nodeId}`]: image } }));
   });
-  source.addEventListener("folder", (e) => {
-    const { path } = JSON.parse((e as MessageEvent).data);
-    useLive.setState((s) => ({ folderVersion: { ...s.folderVersion, [path]: (s.folderVersion[path] ?? 0) + 1 } }));
+  source.addEventListener("folder", () => {
+    useLive.setState((s) => ({ folderVersion: s.folderVersion + 1 }));
   });
 }
 
@@ -84,8 +83,8 @@ export function usePreview(runId: string | undefined, nodeId: string | undefined
 }
 
 /** Changes whenever images are added to or removed from a folder. */
-export function useFolderVersion(path: string | null | undefined): number {
-  return useLive((s) => (path ? s.folderVersion[path] ?? 0 : 0));
+export function useFolderVersion(): number {
+  return useLive((s) => s.folderVersion);
 }
 
 /** Full run detail kept live: the fetched snapshot merged with streamed run and node events. */

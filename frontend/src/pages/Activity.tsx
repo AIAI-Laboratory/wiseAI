@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Activity as ActivityIcon, Sparkles, Square, Workflow, X } from "lucide-react";
+import { Activity as ActivityIcon, Sparkles, Square, X } from "lucide-react";
 import { api, type RunSummary } from "../lib/api";
 import { useLive, usePreview } from "../lib/events";
 import { duration, plural, timeAgo } from "../lib/format";
@@ -17,7 +17,7 @@ function statusLine(run: RunSummary): { text: string; tone: "running" | "failed"
     case "queued":
       return { text: "In queue", tone: "running" };
     case "running": {
-      // A workflow can be between nodes while its inputs are being saved or scheduled.
+      // A run can be between graph nodes while inputs are saved or the next step is queued.
       if (!run.current) return { text: `${plural(run.done, "image")} done · preparing next step…`, tone: "running" };
       const step = stepLabel(run.current.step, run.current.steps);
       if (run.total > 1) return { text: `Generating image ${Math.min(run.done + 1, run.total)} of ${run.total} · ${step}`, tone: "running" };
@@ -108,9 +108,8 @@ function RunRow({ run }: { run: RunSummary }) {
   const status = statusLine(run);
   const thumbs = run.outputs.slice(-3).map((o) => o.thumb);
   if (preview && thumbs.length < 3) thumbs.push(preview);
-  const KindIcon = run.kind === "workflow" ? Workflow : Sparkles;
-  // Runs of the same workflow are told apart by their number.
-  const name = run.kind === "workflow" && run.number ? `${run.name} · Run ${run.number}` : run.name;
+  const KindIcon = Sparkles;
+  const name = run.name;
   const open = () => navigate(`/runs/${run.id}`);
 
   async function cancel() {
@@ -137,8 +136,25 @@ function RunRow({ run }: { run: RunSummary }) {
 
   async function remove() {
     try {
-      await api.deleteRun(run.id);
+      const { trashIds } = await api.deleteRun(run.id);
       forgetRun(run.id);
+      if (trashIds.length) {
+        toast(`Run and ${plural(trashIds.length, "image")} moved to Trash`, {
+          action: {
+            label: "Undo",
+            onClick: async () => {
+              try {
+                await Promise.all(trashIds.map((id) => api.restore(id)));
+                toast("Run images restored");
+              } catch (e) {
+                errorToast(e);
+              }
+            },
+          },
+        });
+      } else {
+        toast("Run removed from history");
+      }
     } catch (e) {
       errorToast(e);
     }
@@ -175,7 +191,7 @@ function RunRow({ run }: { run: RunSummary }) {
 
       <div className={s.main}>
         <div className={s.name} title={name}>
-          <span className={s.kind} title={run.kind === "workflow" ? "Workflow" : "Create"}>
+          <span className={s.kind} title="Create">
             <KindIcon size={14} />
           </span>
           {name}
@@ -213,7 +229,7 @@ function RunRow({ run }: { run: RunSummary }) {
             <IconButton label={again.label} title={again.title} onClick={runAgain}>
               <again.Icon size={16} />
             </IconButton>
-            <IconButton label="Remove from history (images stay in their folder)" onClick={remove}>
+            <IconButton label="Delete run and its generated images" onClick={remove}>
               <X size={16} />
             </IconButton>
           </>

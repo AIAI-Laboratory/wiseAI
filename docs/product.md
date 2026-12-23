@@ -48,7 +48,7 @@ Activity lists Create, Campaign and Remove background runs. API generation progr
 
 ## Library
 
-Library shows saved folders and images. Add a folder from the local file browser, pin it, or set it as the default save location. The lightbox shows image dimensions, prompt, quality, model and relevant metadata. Deleting an image moves it to the app's trash for 30 days; Undo restores it. The default save folder is the project's `outputs/`; the app's fixed default cannot be changed to a different location.
+Library scans selected folders recursively, including nested date/run folders under `outputs/`. It re-syncs after app deletions and when the window returns from Finder. Add a folder from the local file browser, pin it, or set it as the default save location. The lightbox shows image dimensions, prompt, quality, model and relevant metadata. Deleting an image moves it to the app's trash for 30 days; Undo restores it. The default save folder is the project's `outputs/`; the app's fixed default cannot be changed to a different location.
 
 ## Provider indicator
 

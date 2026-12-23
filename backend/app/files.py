@@ -170,22 +170,35 @@ def make_dir(parent: str, name: str) -> str:
 
 
 # ---------- images in folders ----------
-def image_entries(folder: Path) -> list[tuple[str, str, float]]:
-    """(path, name, mtime) of the images directly inside `folder`, newest first."""
+def image_entries(folder: Path, *, recursive: bool = False) -> list[tuple[str, str, float]]:
+    """Return visible images in a folder, newest first; recurse when browsing output roots."""
     out = []
-    try:
-        with os.scandir(folder) as entries:
-            for e in entries:
-                if e.name.startswith(".") or Path(e.name).suffix.lower() not in config.IMAGE_EXTENSIONS:
+    if recursive:
+        for root, directories, names in os.walk(folder, followlinks=False):
+            directories[:] = [name for name in directories if not name.startswith(".")]
+            for name in names:
+                path = Path(root) / name
+                if name.startswith(".") or path.suffix.lower() not in config.IMAGE_EXTENSIONS:
                     continue
                 try:
-                    if e.is_file():
-                        out.append((e.path, e.name, e.stat().st_mtime))
+                    if path.is_file():
+                        out.append((str(path), name, path.stat().st_mtime))
                 except OSError:
                     continue
-    except OSError:
-        return []
-    out.sort(key=lambda x: x[2], reverse=True)
+    else:
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if entry.name.startswith(".") or Path(entry.name).suffix.lower() not in config.IMAGE_EXTENSIONS:
+                        continue
+                    try:
+                        if entry.is_file():
+                            out.append((entry.path, entry.name, entry.stat().st_mtime))
+                    except OSError:
+                        continue
+        except OSError:
+            return []
+    out.sort(key=lambda item: item[2], reverse=True)
     return out
 
 

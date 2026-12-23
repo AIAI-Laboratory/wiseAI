@@ -1,6 +1,7 @@
 """Application paths and CKEY API configuration."""
 import os
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 
 def _path(env: str, default: Path) -> Path:
@@ -33,9 +34,16 @@ CKEY_IMAGE_EDIT_MODEL = os.environ.get("CKEY_IMAGE_EDIT_MODEL", "").strip() or C
 CKEY_IMAGE_EDIT_MULTI_IMAGE = os.environ.get("CKEY_IMAGE_EDIT_MULTI_IMAGE", "").strip().lower() in {"1", "true", "yes"}
 CKEY_TEXT_MODEL = os.environ.get("CKEY_TEXT_MODEL", "gpt-5.5").strip()
 MAX_INPUTS = 10
+APP_TIMEZONE = ZoneInfo("Asia/Ho_Chi_Minh")
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 UPLOAD_EXTENSIONS = IMAGE_EXTENSIONS | {".gif", ".bmp", ".tif", ".tiff", ".heic", ".heif"}
 
 _repo_static = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 STATIC_DIR = _path("STUDIO_STATIC_DIR", Path("/srv/static") if Path("/srv/static").is_dir() else _repo_static)
+_repo_kol = Path(__file__).resolve().parents[2] / "data" / "kol"
+_srv_kol = Path(__file__).resolve().parents[1] / "data" / "kol"
+DEFAULT_KOL_DIR = _path("STUDIO_KOL_DIR", _srv_kol if _srv_kol.is_dir() else _repo_kol)
+_repo_content_profiles = Path(__file__).resolve().parents[2] / "data" / "content-profiles"
+_srv_content_profiles = Path(__file__).resolve().parents[1] / "data" / "content-profiles"
+CONTENT_PROFILE_DIR = _srv_content_profiles if _srv_content_profiles.is_dir() else _repo_content_profiles

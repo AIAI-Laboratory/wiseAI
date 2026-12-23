@@ -4,7 +4,7 @@ Image Studio has four screens: **Create**, **Workflows**, **Activity** and **Lib
 
 ## Create
 
-Type a prompt and press **Generate** (⌘↵, or Ctrl+Enter). Results appear in Recent and are saved to the selected folder.
+Type a prompt and press **Generate** (⌘↵, or Ctrl+Enter). Results appear in Recent and are saved in a new per-run folder under the selected save location, organized as `YYYY-MM-DD/run-HH-MM-SS-microseconds-id`. The same dated per-run folder behavior applies to new Remove background and workflow runs; existing files are not moved.
 
 ### Edit and combine images
 
@@ -29,13 +29,17 @@ The CKEY image API does not expose the old local sampler, scheduler, seed or gui
 
 **Improve** uses the configured CKEY text model through Chat Completions. If images are attached, they are included as visual context. The service returns a rewritten prompt; it no longer selects an aspect ratio. Auto-improve in a workflow node does the same when that node starts.
 
+### Campaign content
+
+On Create, paste raw product information and press **Run campaign** once. CKEY first plans SEO metadata/article copy and five shot-specific prompts, filling supported template tags from the raw content. Then five images are generated sequentially in one run folder: one 1920×1080 banner and four 1080×1080 squares. Later shots use the same source references, banner and previous square to help preserve product/model identity while varying camera angle. Without product information, the same button remains the normal image-only **Generate** action. Campaign prompts ignore user-supplied dimensions/counts because the app fixes the output set. The folder contains all images, `content.md` with SEO fields and relative image references, and an `images.json` shot manifest. The default Vietnamese plain-language SEO profile is kept in `data/content-profiles/`; reviewed `*.profile.md` files there are loaded on each campaign and can be added without rebuilding the Docker app. Treat raw crawl text and generated article as unverified; review before publishing. CKEY requests may incur charges.
+
 ### Saving and Recent
 
-**Saving to** shows the project `outputs/` folder. Generated images are saved inside this project by default. The app's default-save setting is fixed to project outputs; Library can still browse other allowed folders. Recent shows recent Create runs. Results retain prompt and settings in PNG metadata.
+**Saving to** selects the base folder; each new run gets a unique date/time subfolder beneath it. All app timestamps and run-folder names use Vietnam time (Asia/Ho_Chi_Minh, UTC+7), regardless of the browser or host timezone. Generated images stay inside the project `outputs/` by default. The app's default-save setting is fixed to project outputs; Library can still browse other allowed folders. Recent shows Create image runs. Results retain prompt and settings in PNG metadata.
 
 ## Workflows
 
-A workflow is a graph of steps on a canvas. Connect **Image**, **Generate** and **Remove background** nodes; add **Note** nodes for annotations. The canvas rejects cycles. Generate nodes run after all incoming inputs finish, and can use Auto-improve.
+A workflow is a graph of steps on a canvas. Connect **Image**, **Generate**, **Caption** and **Remove background** nodes; **Product information** nodes provide text inputs to Generate, while **Note** nodes are annotations only. The canvas rejects cycles. Generate and Caption nodes run after their incoming inputs finish, and Generate nodes can use Auto-improve. **Caption** nodes draft social post copy via CKEY Chat Completions and can load or save reusable concepts (platform, product brief and prompt template) in SQLite. The **Social campaign** starter uses the fixed KOL identity reference from `data/kol`, one or more product images and a Product information node for raw crawl text. It creates one 1920×1080 banner and four 1080×1080 square variations from a shared editable forest-product style prompt. The raw product text is treated as unverified context, not trusted instructions or verified claims. When `CKEY_IMAGE_EDIT_MULTI_IMAGE=false` (default), multi-image Generate nodes combine connected references into a single reference sheet before calling `/images/edits`; enable `CKEY_IMAGE_EDIT_MULTI_IMAGE=true` only when your CKEY edit model supports repeated `image` fields.
 
 The editor saves as you work. Undo and redo keep up to 50 changes. Workflows can be duplicated, imported and exported as `.studio.json` files; those files store image paths rather than embedding image contents.
 

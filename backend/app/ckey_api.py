@@ -85,7 +85,7 @@ class CkeyClient:
 
     async def start(self) -> None:
         if self._session is None:
-            timeout = aiohttp.ClientTimeout(total=300, sock_connect=10)
+            timeout = aiohttp.ClientTimeout(total=120, sock_connect=10)
             self._session = aiohttp.ClientSession(timeout=timeout)
             self._limit = asyncio.Semaphore(2)
 
@@ -176,16 +176,10 @@ class CkeyClient:
             return await self._download_result(url)
         return None
 
-    async def generate(
-        self, *, prompt: str, image_paths: list[Path], aspect: str, size: str,
-        quality: str, count: int, transparent: bool, avoid: str = "",
+    async def _generate_once(
+        self, *, endpoint: str, image_paths: list[Path], prompt: str, aspect: str, size: str,
+        quality: str, count: int, transparent: bool, avoid: str,
     ) -> list[bytes]:
-        if not self.api_key:
-            raise CkeyAPIError("CKEY API is not configured. Set CKEY_API_KEY in .env and restart the app.")
-        try:
-            endpoint = image_endpoint(len(image_paths), config.CKEY_IMAGE_EDIT_MULTI_IMAGE)
-        except ValueError as error:
-            raise CkeyAPIError(str(error)) from error
         body = build_image_request(
             model=self.image_edit_model if image_paths else self.image_model,
             prompt=prompt,
@@ -216,10 +210,33 @@ class CkeyClient:
         if not isinstance(images, list):
             raise CkeyAPIError("CKEY finished without returning an image.")
         outputs = await asyncio.gather(*(self._image_bytes(item) for item in images))
-        result_images = [image for image in outputs if image is not None]
-        if not result_images:
+        return [image for image in outputs if image is not None]
+
+    async def generate(
+        self, *, prompt: str, image_paths: list[Path], aspect: str, size: str,
+        quality: str, count: int, transparent: bool, avoid: str = "",
+    ) -> list[bytes]:
+        if not self.api_key:
+            raise CkeyAPIError("CKEY API is not configured. Set CKEY_API_KEY in .env and restart the app.")
+        try:
+            endpoint = image_endpoint(len(image_paths), config.CKEY_IMAGE_EDIT_MULTI_IMAGE)
+        except ValueError as error:
+            raise CkeyAPIError(str(error)) from error
+
+        batch = await self._generate_once(
+            endpoint=endpoint,
+            image_paths=image_paths,
+            prompt=prompt,
+            aspect=aspect,
+            size=size,
+            quality=quality,
+            count=max(1, min(4, int(count))),
+            transparent=transparent,
+            avoid=avoid,
+        )
+        if not batch:
             raise CkeyAPIError("CKEY finished without returning image bytes or a downloadable URL.")
-        return result_images
+        return batch
 
     @staticmethod
     def _first_size(image_paths: list[Path], aspect: str) -> tuple[int, int] | None:

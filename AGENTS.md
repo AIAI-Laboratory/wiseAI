@@ -2,6 +2,11 @@
 
 Image Studio is a local React/FastAPI app that uses CKEY's OpenAI-compatible gateway for image generation, image editing and prompt improvement. It does not run local models.
 
+## Image generation rule
+
+- Never use Antigravity image generation in this project, in any circumstance.
+- Generate images only by calling the CKEY API directly, using the project's CKEY integration/scripts. If existing scripts do not support the requested operation (for example, reference-image input), do not substitute another image generator; explain the limitation and ask before implementing or making a different kind of CKEY request.
+
 ## Required reading
 
 1. Read [`RULES.md`](RULES.md) before changing code, configuration or project files.

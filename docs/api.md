@@ -34,11 +34,13 @@ Status does not call CKEY; it only reports whether a key is configured.
 
 | Method | Path | Request | Success response |
 |---|---|---|---|
-| `POST` | `/api/create` | `CreateRequest` below | `{"runId":"…"}` |
-| `POST` | `/api/remove-background` | `{"asset":"<asset-id>","folder":null,"quality":"standard"}` | `{"runId":"…"}` |
+| `POST` | `/api/create` | `CreateRequest` below | `{"runId":"…","folder":"<dated-run-folder>"}` |
+| `POST` | `/api/campaign` | `CreateRequest` plus `productText` | `{"runId":"…","folder":"<dated-run-folder>"}` |
+| `POST` | `/api/remove-background` | `{"asset":"<asset-id>","folder":null,"quality":"standard"}` | `{"runId":"…","folder":"<dated-run-folder>"}` |
 | `POST` | `/api/enhance` | `{"prompt":"…","images":["<asset-id>"]}` | `{"prompt":"…"}` |
+| `POST` | `/api/social-copy` | `{ "productText":"…", "platform":"facebook", "folder":null }` | `{ "text":"…", "folder":"…", "file":"…/product-copy.txt" }` |
 
-`/api/enhance` calls CKEY Chat Completions using `CKEY_TEXT_MODEL`. Input images, if provided, are sent as data URLs in `image_url` message parts; the chosen CKEY model must support vision for this mode. A provider content-filter, quota, key or model-access failure is reported as HTTP 502 with a readable `error` string.
+`/api/campaign` first asks CKEY for a validated SEO/article and five-shot prompt plan, then persists one graph run: one 1920×1080 banner, four 1080×1080 square Generate nodes in sequence, and a final file-writing Caption node. The planner sends text only, not image bytes. `content.md` contains the SEO title/meta/keywords, article, and relative Markdown links; `images.json` records each shot. All outputs share one dated run folder. Campaigns accept at most eight source images so the sequence can also pass a banner and previous square as consistency references. Aspect, size, count and transparency supplied to this route are overridden by the fixed campaign formats; quality and avoid are retained. Every campaign loads all reviewed `data/content-profiles/*.profile.md` profiles. `/api/social-copy` remains an independent legacy endpoint. Review the crawl-derived article before publishing. These CKEY operations may incur charges. A provider content-filter, quota, key or model-access failure is reported as HTTP 502 with a readable `error` string.
 
 ### CreateRequest
 
@@ -52,9 +54,9 @@ Status does not call CKEY; it only reports whether a key is configured.
 | `count` | integer 1–4 | `1` | Variations (`n`) |
 | `transparent` | boolean | `false` | Requests transparent PNG background |
 | `avoid` | string up to 4,000 chars | `""` | Appended as natural-language `Avoid:` prompt text |
-| `folder` | absolute path or `null` | `null` | Save destination; null uses project `outputs/` |
+| `folder` | absolute path or `null` | `null` | Base save destination; null uses project `outputs/`. New runs save under `YYYY-MM-DD/run-HH-MM-SS-microseconds-id/` below this folder |
 
-Legacy local-engine controls (seed, CFG, steps, sampler and scheduler) are not used.
+Legacy local-engine controls (seed, CFG, steps, sampler and scheduler) are not used. `/api/campaign` accepts the same generation fields plus required `productText` (1–32,000 chars); it applies fixed banner/square framing instead of the caller's aspect, size, count or transparency fields.
 
 ## Runs
 
@@ -68,21 +70,37 @@ Legacy local-engine controls (seed, CFG, steps, sampler and scheduler) are not u
 
 Run states: `queued`, `running`, `done`, `failed`, `canceled`. Node states additionally include `waiting` and `skipped`. Image progress is indeterminate until provider output arrives. Canceling local work may not cancel upstream CKEY work or charges.
 
+## Social concepts
+
+Social concepts are local reusable campaign briefs and image-prompt templates. They do not contain uploaded image bytes.
+
+| Method | Path | Request | Success response |
+|---|---|---|---|
+| `GET` | `/api/social-concepts` | — | Concepts ordered by most recently updated |
+| `POST` | `/api/social-concepts` | `{name, platform, brief, promptTemplate, settings}` | Saved concept |
+| `GET` | `/api/social-concepts/{id}` | — | Concept or 404 |
+| `PUT` | `/api/social-concepts/{id}` | Same fields as POST | Updated concept |
+| `DELETE` | `/api/social-concepts/{id}` | — | `204` or 404 |
+
+Platforms: `instagram`, `facebook`, `linkedin`, `x`, `tiktok`, `general`. A saved `settings` value preserves the chosen generation settings. Prompt templates are rendered in the browser with `{product}`, `{concept}` and `{brief}` placeholders. Reference image assets remain in the existing assets system and are not copied into concept records.
+
 ## Workflows
 
 | Method | Path | Request | Success response |
 |---|---|---|---|
+The workflow canvas currently executes image-oriented graph nodes (`image`, `generate`, `removeBackground`, `note`). Social Studio concepts are saved separately and their rendered prompts can be copied into these workflows.
+
 | `GET` | `/api/workflows` | — | Workflow summaries and latest-run info |
-| `POST` | `/api/workflows` | `{"name":null,"graph":null,"folder":null,"starter":"blank"}` | Workflow |
+| `POST` | `/api/workflows` | `{"name":null,"graph":null,"folder":null,"starter":"blank"}`; starter also accepts `social` | Workflow |
 | `GET` | `/api/workflows/{workflowId}` | — | Workflow and graph |
 | `PUT` | `/api/workflows/{workflowId}` | Any subset of `name`, `graph`, `folder` | Updated workflow |
 | `DELETE` | `/api/workflows/{workflowId}` | — | `204` |
 | `POST` | `/api/workflows/{workflowId}/duplicate` | — | Duplicated workflow |
-| `POST` | `/api/workflows/{workflowId}/run` | — | `{"runId":"…"}` |
+| `POST` | `/api/workflows/{workflowId}/run` | — | `{"runId":"…","folder":"<dated-run-folder>"}` |
 | `GET` | `/api/workflows/{workflowId}/export` | — | Workflow JSON with `assets` path map |
 | `POST` | `/api/workflows/import` | Exported workflow JSON | Imported workflow |
 
-A graph is `{"nodes":[...],"edges":[...]}`. Nodes carry `id`, `type`, `position`, `data`; types are `image`, `generate`, `removeBackground`, `note`. Edges are `{"id":"…","source":"…","target":"…"}`. Cycles are rejected. Export files reference local image paths; they do not embed image bytes.
+A graph is `{"nodes":[...],"edges":[...]}`. Nodes carry `id`, `type`, `position`, `data`; types are `image`, `generate`, `removeBackground`, `caption`, `text` (Product information), and `note`. Product information nodes are text inputs that can connect to Generate nodes; notes are annotations only. Cycles are rejected. Export files reference local image paths; they do not embed image bytes.
 
 ## Assets and file browsing
 

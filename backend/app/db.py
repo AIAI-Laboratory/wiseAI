@@ -20,6 +20,9 @@ CREATE INDEX IF NOT EXISTS assets_path ON assets(path);
 CREATE TABLE IF NOT EXISTS workflows (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, graph TEXT NOT NULL, folder TEXT,
   created_at REAL NOT NULL, updated_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS social_concepts (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT NOT NULL, brief TEXT NOT NULL,
+  prompt_template TEXT NOT NULL, settings TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, workflow_id TEXT, name TEXT NOT NULL, graph TEXT NOT NULL,
   folder TEXT NOT NULL, status TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0,
@@ -28,7 +31,7 @@ CREATE INDEX IF NOT EXISTS runs_workflow ON runs(workflow_id, created_at);
 CREATE TABLE IF NOT EXISTS run_nodes (
   run_id TEXT NOT NULL, node_id TEXT NOT NULL, status TEXT NOT NULL, progress REAL NOT NULL DEFAULT 0,
   step INTEGER NOT NULL DEFAULT 0, steps INTEGER NOT NULL DEFAULT 0, outputs TEXT NOT NULL DEFAULT '[]',
-  error TEXT, started_at REAL, finished_at REAL, PRIMARY KEY (run_id, node_id));
+  error TEXT, result TEXT, started_at REAL, finished_at REAL, PRIMARY KEY (run_id, node_id));
 CREATE TABLE IF NOT EXISTS trash (
   id TEXT PRIMARY KEY, original_path TEXT NOT NULL, trash_path TEXT NOT NULL, created_at REAL NOT NULL);
 """
@@ -49,6 +52,9 @@ def init() -> None:
     _conn.execute("PRAGMA journal_mode=WAL")
     _conn.execute("PRAGMA foreign_keys=ON")
     _conn.executescript(SCHEMA)
+    columns = {row["name"] for row in _conn.execute("PRAGMA table_info(run_nodes)")}
+    if "result" not in columns:
+        _conn.execute("ALTER TABLE run_nodes ADD COLUMN result TEXT")
 
 
 def execute(sql: str, params: tuple | dict = ()) -> sqlite3.Cursor:

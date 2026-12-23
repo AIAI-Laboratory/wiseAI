@@ -33,6 +33,8 @@ Open `http://localhost:5173`. `STUDIO_APP_DIR` isolates the development SQLite d
 - Do not make a real CKEY request as a test unless the user explicitly approves the potentially billable call. Use mocked API responses for automated tests.
 - Check both light and dark themes for user-visible UI changes.
 - Update the docs when behavior or configuration changes.
+- After every code change, run the relevant checks, then rebuild/recreate the local app from the current project source with `docker compose up -d --build` and verify with `./studio status`. Do not report deployment as complete unless the container/app status check succeeds.
+- Before any command that can restart/recreate the app (`./studio setup`, `./studio start`, `./studio stop`, or Docker Compose recreation), inspect active runs. If one or more runs are queued or running, warn the user and wait for explicit approval before interrupting them.
 
 ## Where things go
 

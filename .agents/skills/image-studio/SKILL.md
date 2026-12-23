@@ -38,7 +38,9 @@ Run from the repository root:
 
 On first setup, `./studio setup` creates an ignored `.env` from `.env.example` and exits. The user adds `CKEY_API_KEY` to that file locally, then runs setup again. Never ask the user to paste the key into chat or a frontend field. The app status endpoint checks only whether a key is configured; it does not call CKEY.
 
-Before `setup`, `start` or `stop`, check for active runs because restarting the app interrupts work. Do not start a real image request as a health check.
+After every code change, run the relevant checks and rebuild/recreate the local Docker app from the current project source with `docker compose up -d --build`, then verify it with `./studio status` (or the app's local status endpoint). Do not claim the running app contains the change until this succeeds.
+
+Before `setup`, `start`, `stop`, or any Docker operation that recreates/restarts the app, check for active runs; restarting the app interrupts work. If any run is active, do not interrupt it silently: report the active run and ask the user to wait or explicitly approve interruption. Do not start a real image request as a health check.
 
 ## Paid and external requests
 

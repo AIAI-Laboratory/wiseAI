@@ -1,0 +1,189 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from fastapi import HTTPException
+
+from app import api, executor
+from app.executor import GraphError
+
+
+SHOT_IDS = ["banner", "square_1", "square_2", "square_3", "square_4"]
+
+
+def plan_json() -> str:
+    return json.dumps({
+        "concept": "Warm, consistent product campaign",
+        "shots": [
+            {"id": shot_id, "label": f"Shot {index + 1}", "cameraAngle": f"Camera angle {index + 1}", "prompt": f"Different camera angle {index + 1}"}
+            for index, shot_id in enumerate(SHOT_IDS)
+        ],
+        "seo": {
+            "primaryKeyword": "serum dưỡng sáng",
+            "secondaryKeywords": ["tinh chất dưỡng da"],
+            "searchIntent": "Understand the product before buying",
+            "title": "Serum dưỡng sáng: thông tin cần biết",
+            "metaDescription": "Tìm hiểu thành phần serum dưỡng sáng và những điểm cần kiểm tra trước khi mua.",
+            "slug": "serum-duong-sang-thong-tin-can-biet",
+        },
+        "article": "## Thành phần được công bố\n\nNội dung dễ hiểu.",
+        "reviewNotes": ["Verify the full ingredient list."],
+    }, ensure_ascii=False)
+
+
+class CampaignTests(unittest.IsolatedAsyncioTestCase):
+    async def test_campaign_starts_five_fixed_sequential_images_and_content_in_one_folder(self) -> None:
+        folder = Path("/safe/outputs/2025-03-08/run-campaign")
+        body = api.CampaignBody(
+            prompt="Product concept {{PRODUCT_NAME}}; original prompt requested 3:4 and 2 images",
+            productText="Product facts from crawl",
+            images=["asset-product", "asset-kol"],
+            aspect="3:4",
+            size="2k",
+            count=2,
+            folder="/safe/outputs",
+        )
+        captured = {}
+        mocked_plan = AsyncMock(return_value=plan_json())
+
+        def start_run(graph, **kwargs):
+            captured["graph"] = graph
+            captured["kwargs"] = kwargs
+            return {"runId": "run-campaign"}
+
+        with patch.object(api, "require_asset", side_effect=lambda asset_id: {"id": asset_id}), \
+             patch.object(api.content_profiles, "load_profiles", return_value="Reviewed plain Vietnamese SEO profile"), \
+             patch.object(api.ckey_client, "enhance", mocked_plan), \
+             patch.object(api, "run_folder", return_value=str(folder.parent)), \
+             patch.object(api, "dated_run_folder", return_value=folder) as dated_folder, \
+             patch.object(api, "start_run", side_effect=start_run) as mocked_start:
+            response = await api.campaign(body)
+
+        self.assertEqual(response, {"runId": "run-campaign", "folder": str(folder)})
+        self.assertEqual(dated_folder.call_count, 1)
+        self.assertEqual(mocked_start.call_count, 1)
+        self.assertEqual(mocked_plan.await_count, 1)
+        nodes = {node["id"]: node for node in captured["graph"]["nodes"]}
+        self.assertEqual([nodes[shot]["data"]["targetSize"] for shot in SHOT_IDS], ["1920x1080", *(["1080x1080"] * 4)])
+        self.assertEqual([nodes[shot]["data"]["count"] for shot in SHOT_IDS], [1] * 5)
+        self.assertEqual([nodes[shot]["data"]["aspect"] for shot in SHOT_IDS], ["16:9", *(["1:1"] * 4)])
+        self.assertEqual(nodes["square_2"]["data"]["inputs"], ["in1", "in2", "banner", "square_1"])
+        self.assertTrue(nodes["content"]["data"]["prewrittenContent"].startswith("# Serum dưỡng sáng"))
+        self.assertTrue(any(edge["source"] == "square_3" and edge["target"] == "square_4" for edge in captured["graph"]["edges"]))
+        self.assertEqual(captured["kwargs"]["folder"], str(folder))
+
+    async def test_invalid_planner_json_fails_before_creating_a_run(self) -> None:
+        body = api.CampaignBody(prompt="A campaign", productText="Product facts")
+        mocked_plan = AsyncMock(return_value="not a JSON plan")
+        with patch.object(api.content_profiles, "load_profiles", return_value="Profile"), \
+             patch.object(api.ckey_client, "enhance", mocked_plan), \
+             patch.object(api, "start_run") as start_run, \
+             patch.object(api, "dated_run_folder") as dated_folder:
+            with self.assertRaises(HTTPException) as error:
+                await api.campaign(body)
+
+        self.assertEqual(error.exception.status_code, 502)
+        start_run.assert_not_called()
+        dated_folder.assert_not_called()
+
+    def test_campaign_content_receives_every_generated_image(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [Path(tmp) / "banner.png", Path(tmp) / "square.png"]
+            for path in paths:
+                path.write_bytes(b"image")
+            assets = {
+                asset_id: {"id": asset_id, "path": str(path)}
+                for asset_id, path in zip(("banner", "square"), paths)
+            }
+            graph = {
+                "nodes": [
+                    {"id": "gen", "type": "generate", "data": {}},
+                    {"id": "content", "type": "caption", "data": {"campaignContent": True, "inputs": ["gen"]}},
+                ],
+                "edges": [{"source": "gen", "target": "content"}],
+            }
+            content_node = graph["nodes"][1]
+            with patch.object(executor.db, "one", side_effect=[
+                {"graph": json.dumps(graph)},
+                {"outputs": json.dumps(["banner", "square"])},
+            ]), patch.object(executor.db, "get_asset", side_effect=assets.get):
+                inputs = executor.executor._input_assets("run-campaign", content_node, graph["edges"], all_outputs=True)
+
+        self.assertEqual([Path(asset["path"]).name for asset in inputs], ["banner.png", "square.png"])
+
+    def test_campaign_files_include_relative_image_references_and_shot_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "2025-03-08" / "run-campaign"
+            images = [
+                {"path": str(folder / "banner.png"), "width": 1920, "height": 1080,
+                 "meta": {"campaignShotId": "banner", "campaignShotLabel": "Wide hero", "campaignCameraAngle": "low hero"}},
+                {"path": str(folder / "square.png"), "width": 1080, "height": 1080,
+                 "meta": {"campaignShotId": "square_1", "campaignShotLabel": "Front three-quarter", "campaignCameraAngle": "eye level"}},
+            ]
+            article = "# SEO title\n\nMeta description and useful article body."
+            content_file, manifest_file = executor.save_campaign_files(folder, article, images, "blog")
+            content = content_file.read_text(encoding="utf-8")
+            manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+
+        self.assertIn(article, content)
+        self.assertIn("![Wide hero — low hero](./banner.png)", content)
+        self.assertIn("![Front three-quarter — eye level](./square.png)", content)
+        self.assertEqual([row["file"] for row in manifest["images"]], ["banner.png", "square.png"])
+        self.assertEqual(manifest["images"][0]["shotId"], "banner")
+        self.assertEqual(manifest["images"][0]["cameraAngle"], "low hero")
+        self.assertEqual(manifest["format"], "blog")
+
+    async def test_campaign_finalizer_saves_preplanned_article_without_an_extra_model_call(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "run-campaign"
+            folder.mkdir()
+            image_path = folder / "product.png"
+            image_path.write_bytes(b"image")
+            graph = {
+                "nodes": [
+                    {"id": "banner", "type": "generate", "data": {}},
+                    {"id": "content", "type": "caption", "data": {
+                        "prompt": "Save the prewritten SEO article.",
+                        "product": "Product facts", "platform": "general", "contentFormat": "blog",
+                        "campaignContent": True, "prewrittenContent": "# SEO title\n\n## Article\nUseful content.",
+                    }},
+                ],
+                "edges": [{"source": "banner", "target": "content"}],
+            }
+            run = {"graph": json.dumps(graph), "folder": str(folder)}
+            asset = {"path": str(image_path), "width": 1920, "height": 1080,
+                     "meta": {"campaignShotId": "banner", "campaignShotLabel": "Wide hero", "campaignCameraAngle": "low hero"}}
+            mocked_enhance = AsyncMock()
+
+            with patch.object(executor.db, "one", return_value=run), \
+                 patch.object(executor.executor, "_input_assets", return_value=[asset]), \
+                 patch.object(executor, "save_folder", side_effect=Path), \
+                 patch.object(executor.ckey_client, "enhance", mocked_enhance), \
+                 patch.object(executor.db, "execute"), \
+                 patch.object(executor.executor, "_set_node") as set_node, \
+                 patch.object(executor.executor, "publish_run"):
+                await executor.executor._execute("run-campaign", "content")
+
+            self.assertIn("# SEO title", (folder / "content.md").read_text(encoding="utf-8"))
+            self.assertTrue((folder / "images.json").is_file())
+            self.assertIn("![Wide hero — low hero](./product.png)", (folder / "content.md").read_text(encoding="utf-8"))
+            mocked_enhance.assert_not_awaited()
+            self.assertEqual(set_node.call_args.kwargs["result"], "# SEO title\n\n## Article\nUseful content.")
+
+    async def test_missing_preplanned_article_fails_without_calling_provider(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            graph = {"nodes": [{"id": "content", "type": "caption", "data": {
+                "prompt": "Save article", "product": "facts", "platform": "general", "campaignContent": True,
+            }}], "edges": []}
+            with patch.object(executor.db, "one", return_value={"graph": json.dumps(graph), "folder": tmp}), \
+                 patch.object(executor, "save_folder", side_effect=Path), \
+                 patch.object(executor.ckey_client, "enhance", new_callable=AsyncMock) as enhance:
+                with self.assertRaisesRegex(GraphError, "no SEO article"):
+                    await executor.executor._execute("run-campaign", "content")
+            enhance.assert_not_awaited()
+
+
+if __name__ == "__main__":
+    unittest.main()

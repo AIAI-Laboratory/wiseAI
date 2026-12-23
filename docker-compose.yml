@@ -18,7 +18,9 @@ services:
       CKEY_IMAGE_EDIT_MODEL: ${CKEY_IMAGE_EDIT_MODEL:-}
       CKEY_IMAGE_EDIT_MULTI_IMAGE: ${CKEY_IMAGE_EDIT_MULTI_IMAGE:-false}
       CKEY_TEXT_MODEL: ${CKEY_TEXT_MODEL:-gpt-5.5}
-      TZ: ${TZ:-UTC}
+      TZ: Asia/Ho_Chi_Minh
     volumes:
       # The app saves to the same paths the user sees on the host.
       - ${HOME}:${HOME}
+      # Reviewed content profiles are read live so additions take effect without rebuilding.
+      - ./data/content-profiles:/srv/data/content-profiles:ro

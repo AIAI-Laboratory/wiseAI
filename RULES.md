@@ -9,7 +9,8 @@
 ## App lifecycle and data safety
 
 - Use `./studio` for setup, start, stop, status, logs and open. `./studio logs` follows output and does not exit.
-- Check for active runs before `setup`, `start` or `stop`; restarting the app interrupts work.
+- After every code change, run the relevant checks and rebuild/recreate the local Docker app from the current project source with `docker compose up -d --build`, then verify it with `./studio status` (or the app's local status endpoint). Do not claim the running app contains the change until this succeeds.
+- Before `setup`, `start`, `stop`, or any Docker operation that recreates/restarts the app, check for active runs; restarting the app interrupts work. If any run is active, do not interrupt it silently: report the active run and ask the user to wait or explicitly approve interruption.
 - Preserve the user's database, uploads, generated images, folders and runtime data. Never delete user files or model directories unless the user has explicitly authorized the exact paths to remove.
 - New generated images must be saved under this repository's ignored `outputs/` folder by default. Do not save new project images in home folders, `/tmp` or other paths unless the user explicitly asks.
 - This app does not use local model files. Do not install model weights or GPU services as part of ordinary setup.

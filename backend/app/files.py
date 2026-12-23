@@ -36,6 +36,9 @@ def is_allowed(p: Path) -> bool:
     """Home (except ~/Library and hidden folders) and mounted volumes; the app's own data can always be read."""
     if _app_data(p):
         return True
+    kol_dir = config.DEFAULT_KOL_DIR.resolve()
+    if kol_dir.is_dir() and (p == kol_dir or kol_dir in p.parents):
+        return True
     home = config.HOME.resolve()
     if p == home or home in p.parents:
         parts = p.relative_to(home).parts
@@ -242,7 +245,14 @@ def unique_path(target: Path, separator: str = "-") -> Path:
     return candidate
 
 
-def save_result(src: Path | bytes, folder: Path, filename: str, meta: dict, keep_alpha: bool) -> tuple[Path, int, int, bool]:
+def save_result(
+    src: Path | bytes,
+    folder: Path,
+    filename: str,
+    meta: dict,
+    keep_alpha: bool,
+    target_size: tuple[int, int] | None = None,
+) -> tuple[Path, int, int, bool]:
     """Writes an API image as PNG with settings in a 'studio' text chunk; alpha is kept only when meaningful."""
     try:
         folder.mkdir(parents=True, exist_ok=True)
@@ -253,6 +263,8 @@ def save_result(src: Path | bytes, folder: Path, filename: str, meta: dict, keep
         im.load()
         alpha = keep_alpha and _has_alpha(im)
         out = im.convert("RGBA") if alpha else (_flatten(im) if im.mode in ("RGBA", "LA", "P") else im.convert("RGB"))
+        if target_size and target_size[0] > 0 and target_size[1] > 0:
+            out = ImageOps.fit(out, target_size, Image.Resampling.LANCZOS)
         meta = {**meta, "width": out.width, "height": out.height}
         info = PngInfo()
         info.add_text("studio", json.dumps(meta))

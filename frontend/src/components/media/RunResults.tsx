@@ -43,6 +43,12 @@ export function generateData(run: RunDetail | undefined): GenerateNodeData | nul
   return node ? (node.data as GenerateNodeData) : null;
 }
 
+function isFixedCampaign(run: RunDetail | undefined): boolean {
+  return Boolean(run?.graph.nodes.some(
+    (node) => node.type === "generate" && "campaignShotId" in node.data && node.data.campaignShotId === "banner",
+  ));
+}
+
 /** Input images of a Create run in their numbered order (image 1, image 2, …). */
 export function runInputs(run: RunDetail | undefined): OutputImage[] {
   if (!run) return [];
@@ -60,6 +66,7 @@ export function settingsSummary(run: RunDetail | undefined): string {
   if (workNodeId(run) === "cut") return "Remove background";
   const g = generateData(run);
   if (!g) return "";
+  if (isFixedCampaign(run)) return "1 banner 1920×1080 · 4 square 1080×1080 · sequential";
   const hasInputs = runInputs(run).length > 0;
   const aspect = g.aspect === "auto" ? (hasInputs ? "Matches image 1" : "1:1") : g.aspect;
   return [
@@ -76,6 +83,7 @@ export function settingsSummary(run: RunDetail | undefined): string {
 
 export interface Slot {
   key: string;
+  index: number;
   state: NodeStatus;
   output?: OutputImage;
   step: number;
@@ -88,25 +96,26 @@ export function runSlots(summary: RunSummary, detail: RunDetail | undefined): Sl
   const nodeId = workNodeId(detail);
   const node: Partial<NodeState> | undefined = detail?.nodes[nodeId];
   const outputs = node?.outputs?.length ? node.outputs : summary.outputs;
-  const expected = nodeId === "cut" ? 1 : generateData(detail)?.count ?? 1;
+  const expected = nodeId === "cut" ? 1 : isFixedCampaign(detail) ? 5 : generateData(detail)?.count ?? 1;
   const count = Math.max(expected, outputs.length, 1);
   const slots: Slot[] = [];
   for (let k = 0; k < count; k++) {
     const key = `${summary.id}-${k}`;
     if (k < outputs.length) {
-      slots.push({ key, state: "done", output: outputs[k], step: 0, steps: 0, error: null });
+      slots.push({ key, index: k, state: "done", output: outputs[k], step: 0, steps: 0, error: null });
       continue;
     }
     if (isActive(summary.status)) {
       const running = summary.status === "running" && k === outputs.length && (node?.status ?? "running") === "running";
       const step = node?.step ?? summary.current?.step ?? 0;
       const steps = node?.steps ?? summary.current?.steps ?? 0;
-      slots.push({ key, state: running ? "running" : node?.status === "waiting" ? "waiting" : "queued", step, steps, error: null });
+      slots.push({ key, index: k, state: running ? "running" : node?.status === "waiting" ? "waiting" : "queued", step, steps, error: null });
       continue;
     }
     const failed = node?.status === "failed" || summary.status === "failed";
     slots.push({
       key,
+      index: k,
       state: failed ? "failed" : summary.status === "canceled" ? "canceled" : "skipped",
       step: 0,
       steps: 0,
@@ -133,7 +142,8 @@ export function runStatusText(summary: RunSummary, detail: RunDetail | undefined
 }
 
 /** Expected width / height before an image exists. */
-export function expectedRatio(detail: RunDetail | undefined, firstInputRatio: number | undefined): number {
+export function expectedRatio(detail: RunDetail | undefined, firstInputRatio: number | undefined, slotIndex = 0): number {
+  if (isFixedCampaign(detail)) return slotIndex === 0 ? 16 / 9 : 1;
   const g = generateData(detail);
   if (g && g.aspect !== "auto") return RATIO[g.aspect] ?? 1;
   if (runInputs(detail).length) return firstInputRatio ?? 1;
@@ -348,7 +358,6 @@ interface ResultRowProps {
 /** The images of one run in a justified row (placeholders for the ones still coming). */
 export function ResultRow({ summary, detail, maxHeight, trashed, onOpen, cardActions }: ResultRowProps) {
   const inputRatio = useImageRatio(runInputs(detail)[0]?.thumb);
-  const ratio = expectedRatio(detail, inputRatio);
   const nodeId = workNodeId(detail);
   const slots = runSlots(summary, detail).filter((sl) => !sl.output || !trashed.has(sl.output.path));
   if (!slots.length) return null;
@@ -360,7 +369,7 @@ export function ResultRow({ summary, detail, maxHeight, trashed, onOpen, cardAct
           runId={summary.id}
           nodeId={nodeId}
           slot={slot}
-          ratio={ratio}
+          ratio={expectedRatio(detail, inputRatio, slot.index)}
           maxHeight={maxHeight}
           onOpen={slot.output ? () => onOpen(slot.output!) : undefined}
           actions={slot.output ? cardActions(slot.output) : undefined}
@@ -385,7 +394,8 @@ export function RunGroup({ headerActions, ...row }: RunGroupProps) {
   const { summary, detail, trashed } = row;
   const nodeId = workNodeId(detail);
   const status = runStatusText(summary, detail);
-  const prompt = nodeId === "cut" ? "Remove background" : generateData(detail)?.prompt ?? summary.name;
+  const generated = generateData(detail);
+  const prompt = nodeId === "cut" ? "Remove background" : generated?.campaignBrief ?? generated?.prompt ?? summary.name;
   if (allTrashed(summary, detail, trashed)) return null;
   return (
     <section className={s.group}>

@@ -2,7 +2,7 @@
 import "@xyflow/react/dist/style.css";
 import { createContext, memo, useContext, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Handle, NodeResizer, Position, useNodes, type NodeProps } from "@xyflow/react";
-import { AlertCircle, Check, Clock, ImagePlus, Scissors, Sparkles, StickyNote, Wand2 } from "lucide-react";
+import { AlertCircle, Check, Clock, Copy, ImagePlus, MessageSquareText, Scissors, Sparkles, StickyNote, Type, Wand2 } from "lucide-react";
 import type { Asset, NodeState, NoteColor } from "../lib/api";
 import { usePreview } from "../lib/events";
 import { uploadImages } from "../components/composer/ImageStrip";
@@ -10,7 +10,7 @@ import { stepLabel } from "../components/media/ImageCard";
 import { Lightbox } from "../components/media/Lightbox";
 import { ProgressRing, Spinner, cx, toast } from "../components/ui";
 import { rememberAsset, useAsset } from "./assets";
-import { IMAGE_CHROME, NOTE_COLORS, imageBoxSize, nodeTitle, type GenerateFlowNode, type ImageFlowNode, type NoteFlowNode, type RemoveBgFlowNode } from "./graph";
+import { IMAGE_CHROME, NOTE_COLORS, imageBoxSize, nodeTitle, type CaptionFlowNode, type GenerateFlowNode, type ImageFlowNode, type NoteFlowNode, type RemoveBgFlowNode, type TextFlowNode } from "./graph";
 import s from "./flow.module.css";
 
 export interface FlowContextValue {
@@ -23,6 +23,7 @@ export interface FlowContextValue {
   onImageAsset?: (nodeId: string, asset: Asset) => void;
   onOpenOutputs?: (nodeId: string) => void;
   onNoteChange?: (nodeId: string, patch: { text?: string; color?: NoteColor }) => void;
+  onTextChange?: (nodeId: string, text: string) => void;
 }
 
 export const FlowContext = createContext<FlowContextValue>({ readOnly: false, runId: null, states: null, showAllStates: false });
@@ -197,7 +198,7 @@ export const ImageNode = memo(function ImageNode({ id, data, selected }: NodePro
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const [viewing, setViewing] = useState(false);
-  const editable = !ctx.readOnly && !!ctx.onImageAsset;
+  const editable = !ctx.readOnly && !!ctx.onImageAsset && !data.locked;
   const box = asset ? imageBoxSize(asset.width, asset.height) : null;
 
   async function accept(files: FileList | File[]) {
@@ -305,6 +306,8 @@ function aspectLabel(data: GenerateFlowNode["data"]): string {
 
 export const GenerateNode = memo(function GenerateNode({ id, data, selected }: NodeProps<GenerateFlowNode>) {
   const { state, preview } = useNodeRun(id);
+  const nodes = useNodes();
+  const imageCount = data.inputs.filter((input) => nodes.find((node) => node.id === input)?.type !== "text").length;
   return (
     <NodeCard id={id} type="generate" selected={selected} icon={<Sparkles size={15} />} input output state={state}>
       {data.prompt.trim() ? (
@@ -324,7 +327,7 @@ export const GenerateNode = memo(function GenerateNode({ id, data, selected }: N
             <Wand2 size={11} /> Auto-improve
           </span>
         )}
-        {data.inputs.length > 0 && <span className={s.mini}>{data.inputs.length === 1 ? "1 image" : `${data.inputs.length} images`}</span>}
+        {imageCount > 0 && <span className={s.mini}>{imageCount === 1 ? "1 image" : `${imageCount} images`}</span>}
       </div>
       <Result id={id} state={state} preview={preview} emptyHint="The result appears here" />
     </NodeCard>
@@ -332,11 +335,103 @@ export const GenerateNode = memo(function GenerateNode({ id, data, selected }: N
 });
 
 // ---------- Remove background ----------
+export const CaptionNode = memo(function CaptionNode({ id, data, selected }: NodeProps<CaptionFlowNode>) {
+  const { state } = useNodeRun(id);
+  const [copied, setCopied] = useState(false);
+
+  async function copyResult(e: React.MouseEvent) {
+    e.stopPropagation();
+    if (!state?.result) return;
+    try {
+      await navigator.clipboard.writeText(state.result);
+      setCopied(true);
+      toast("Caption copied");
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast("Couldn't copy caption", { tone: "error" });
+    }
+  }
+
+  return (
+    <NodeCard id={id} type="caption" selected={selected} icon={<MessageSquareText size={15} />} input state={state}>
+      {data.prompt.trim() ? (
+        <p className={s.prompt}>{data.prompt}</p>
+      ) : (
+        <p className={cx(s.prompt, s.promptMissing)}>
+          <AlertCircle size={14} /> Add instructions
+        </p>
+      )}
+      <div className={s.miniChips}>
+        <span className={s.mini}>{data.platform}</span>
+        {data.product.trim() && <span className={s.mini}>Brief</span>}
+        {data.inputs.length > 0 && <span className={s.mini}>{data.inputs.length === 1 ? "1 image" : `${data.inputs.length} images`}</span>}
+      </div>
+      {state?.status === "running" ? (
+        <div className={cx(s.result, s.resultEmpty)}>
+          <ProgressRing size={18} stroke={2.5} />
+          <span>Drafting caption…</span>
+        </div>
+      ) : state?.status === "failed" ? (
+        <div className={cx(s.result, s.resultError)} title={state.error ?? undefined}>
+          <AlertCircle size={16} />
+          <span>{state.error || "This step failed."}</span>
+        </div>
+      ) : state?.result ? (
+        <div className={cx(s.captionBox, "nodrag")}>
+          <div className={cx(s.captionText, "nowheel")}>{state.result}</div>
+          <button type="button" className={s.captionCopy} onClick={copyResult} title="Copy caption">
+            {copied ? <Check size={12} /> : <Copy size={12} />}
+            <span>{copied ? "Copied" : "Copy"}</span>
+          </button>
+        </div>
+      ) : (
+        <div className={cx(s.result, s.resultEmpty)}>
+          {(state?.status === "queued" || state?.status === "waiting") && <Clock size={15} />}
+          <span>
+            {state?.status === "skipped"
+              ? "Skipped — an input failed"
+              : state?.status === "canceled"
+                ? "Canceled"
+                : state?.status === "queued"
+                  ? "In queue"
+                  : state?.status === "waiting"
+                    ? "Waiting for inputs"
+                    : "Caption appears here after the run"}
+          </span>
+        </div>
+      )}
+    </NodeCard>
+  );
+});
+
 export const RemoveBackgroundNode = memo(function RemoveBackgroundNode({ id, selected }: NodeProps<RemoveBgFlowNode>) {
   const { state, preview } = useNodeRun(id);
   return (
     <NodeCard id={id} type="removeBackground" selected={selected} icon={<Scissors size={15} />} input output state={state}>
       <Result id={id} state={state} preview={preview} emptyHint="Cuts out the subject into a transparent PNG" />
+    </NodeCard>
+  );
+});
+
+// ---------- Product information ----------
+export const TextNode = memo(function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
+  const ctx = useContext(FlowContext);
+  const editable = !ctx.readOnly && !!ctx.onTextChange;
+  return (
+    <NodeCard id={id} type="text" selected={selected} icon={<Type size={15} />} output>
+      {editable ? (
+        <textarea
+          className={cx(s.productText, "nodrag", "nowheel")}
+          value={data.text}
+          placeholder="Paste raw product information here…"
+          aria-label="Raw product information"
+          maxLength={32000}
+          onChange={(event) => ctx.onTextChange?.(id, event.target.value)}
+        />
+      ) : (
+        <p className={cx(s.productText, s.productTextRead)}>{data.text || "No product information"}</p>
+      )}
+      <span className={s.productTextHint}>Raw crawl text · used as context, not verified claims</span>
     </NodeCard>
   );
 });
@@ -399,5 +494,7 @@ export const nodeTypes = {
   image: ImageNode,
   generate: GenerateNode,
   removeBackground: RemoveBackgroundNode,
+  caption: CaptionNode,
+  text: TextNode,
   note: NoteNode,
 };

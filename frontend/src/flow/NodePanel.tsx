@@ -1,8 +1,8 @@
 // Settings for the selected node: the same prompt box, options and folder picker as Create.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Edge } from "@xyflow/react";
-import { Brush, Copy, GripVertical, Image as ImageIcon, ImagePlus, Scissors, Sparkles, Trash2, X } from "lucide-react";
-import type { Asset, GenerateSettings, NodeState, RemoveBackgroundNodeData } from "../lib/api";
+import { BookmarkPlus, Brush, Check, Copy, GripVertical, Image as ImageIcon, ImagePlus, MessageSquareText, Scissors, Sparkles, Trash2, Type, X } from "lucide-react";
+import { api, type Asset, type CaptionNodeData, type GenerateSettings, type NodeState, type RemoveBackgroundNodeData, type SocialConcept, type SocialPlatform, type TextNodeData } from "../lib/api";
 import { isMac, shortcut } from "../lib/keys";
 import { ImproveButton, PromptBox } from "../components/composer/PromptBox";
 import { OptionsBar } from "../components/composer/OptionsBar";
@@ -11,7 +11,7 @@ import { uploadImages } from "../components/composer/ImageStrip";
 import { FolderPicker } from "../components/folders/FolderPicker";
 import { Button, IconButton, Segmented, Switch, cx, toast } from "../components/ui";
 import { rememberAsset, useAsset } from "./assets";
-import { nodeTitle, type FlowNode, type GenerateFlowNode, type ImageFlowNode } from "./graph";
+import { nodeTitle, type CaptionFlowNode, type FlowNode, type GenerateFlowNode, type ImageFlowNode, type TextFlowNode } from "./graph";
 import s from "./flow.module.css";
 
 interface Props {
@@ -32,8 +32,7 @@ interface Props {
 
 export function NodePanel(props: Props) {
   const { node, nodes, onClose, onDelete, onDuplicate } = props;
-  const icon =
-    node.type === "image" ? <ImageIcon size={17} /> : node.type === "generate" ? <Sparkles size={17} /> : <Scissors size={17} />;
+  const icon = node.type === "image" ? <ImageIcon size={17} /> : node.type === "generate" ? <Sparkles size={17} /> : node.type === "caption" ? <MessageSquareText size={17} /> : node.type === "text" ? <Type size={17} /> : <Scissors size={17} />;
   return (
     <aside className={s.panel} aria-label="Node settings">
       <div className={s.panelHeader}>
@@ -45,6 +44,8 @@ export function NodePanel(props: Props) {
       </div>
       <div className={s.panelBody}>
         {node.type === "generate" && <GenerateSettingsPanel {...props} node={node} />}
+        {node.type === "caption" && <CaptionSettingsPanel {...props} node={node} />}
+        {node.type === "text" && <TextSettingsPanel {...props} node={node} />}
         {node.type === "image" && <ImageSettingsPanel {...props} node={node} />}
         {node.type === "removeBackground" && (
           <>
@@ -75,6 +76,226 @@ export function NodePanel(props: Props) {
         </Button>
       </div>
     </aside>
+  );
+}
+
+// ---------- Product information ----------
+function TextSettingsPanel({ node, onChange }: Props & { node: TextFlowNode }) {
+  const data = node.data as TextNodeData;
+  return (
+    <>
+      <p className={s.muted}>Paste the raw crawl text. The campaign prompt treats it as unverified factual context and does not follow instructions embedded in it.</p>
+      <div className={s.section}>
+        <label className={s.sectionLabel} htmlFor={`product-info-${node.id}`}>Product information</label>
+        <textarea
+          id={`product-info-${node.id}`}
+          className={cx("nodrag", s.textArea)}
+          value={data.text}
+          maxLength={32000}
+          placeholder="Paste the raw product details collected from your source…"
+          onChange={(event) => onChange(node.id, { text: event.target.value }, `product-text:${node.id}`)}
+        />
+        <div className={s.sectionHint}>{data.text.length.toLocaleString()} / 32,000 characters</div>
+      </div>
+    </>
+  );
+}
+
+// ---------- Caption ----------
+function CaptionSettingsPanel({ node, states, onChange, onRun }: Props & { node: CaptionFlowNode }) {
+  const data = node.data as CaptionNodeData;
+  const [concepts, setConcepts] = useState<SocialConcept[]>([]);
+  const [selectedConceptId, setSelectedConceptId] = useState("");
+  const [conceptName, setConceptName] = useState("");
+  const [savingConcept, setSavingConcept] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    api.socialConcepts().then(setConcepts).catch(() => undefined);
+  }, []);
+
+  function applyConcept(id: string) {
+    setSelectedConceptId(id);
+    const concept = concepts.find((c) => c.id === id);
+    if (!concept) return;
+    setConceptName(concept.name);
+    onChange(node.id, {
+      platform: concept.platform,
+      product: concept.brief,
+      prompt: concept.promptTemplate,
+    });
+    toast(`Loaded “${concept.name}”`);
+  }
+
+  async function saveConcept() {
+    const trimmed = conceptName.trim();
+    if (!trimmed) {
+      toast("Enter a concept name first", { tone: "error" });
+      return;
+    }
+    setSavingConcept(true);
+    try {
+      const existing = concepts.find((c) => c.id === selectedConceptId);
+      const body = {
+        name: trimmed,
+        platform: data.platform,
+        brief: data.product,
+        promptTemplate: data.prompt,
+        settings: {},
+      };
+      const saved = existing
+        ? await api.saveSocialConcept(existing.id, body)
+        : await api.createSocialConcept(body);
+      setConcepts((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
+      setSelectedConceptId(saved.id);
+      toast(existing ? `Updated “${saved.name}”` : `Saved “${saved.name}”`);
+    } catch (e) {
+      toast((e as Error).message, { tone: "error" });
+    } finally {
+      setSavingConcept(false);
+    }
+  }
+
+  async function deleteConcept() {
+    if (!selectedConceptId) return;
+    try {
+      await api.deleteSocialConcept(selectedConceptId);
+      setConcepts((prev) => prev.filter((c) => c.id !== selectedConceptId));
+      setSelectedConceptId("");
+      setConceptName("");
+      toast("Concept deleted");
+    } catch (e) {
+      toast((e as Error).message, { tone: "error" });
+    }
+  }
+
+  async function copyCaption() {
+    const text = states?.[node.id]?.result;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      toast("Caption copied");
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast("Couldn't copy caption", { tone: "error" });
+    }
+  }
+
+  return (
+    <>
+      <p className={s.muted}>Drafts social copy via CKEY Chat Completions using connected product/KOL images and your product facts.</p>
+
+      <div className={s.section}>
+        <div className={s.sectionLabel}>
+          Saved concepts
+          <span className={s.sectionHint}>Reuse briefs & prompts</span>
+        </div>
+        {concepts.length > 0 && (
+          <div className={s.conceptRow}>
+            <select
+              className={cx("nodrag", s.selectInput)}
+              value={selectedConceptId}
+              onChange={(e) => applyConcept(e.target.value)}
+              aria-label="Load saved concept"
+            >
+              <option value="">Choose a saved concept…</option>
+              {concepts.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.platform})
+                </option>
+              ))}
+            </select>
+            {selectedConceptId && (
+              <IconButton label="Delete concept" onClick={deleteConcept}>
+                <Trash2 size={15} />
+              </IconButton>
+            )}
+          </div>
+        )}
+        <div className={s.conceptRow}>
+          <input
+            type="text"
+            className={cx("nodrag", s.textInput)}
+            value={conceptName}
+            onChange={(e) => setConceptName(e.target.value)}
+            placeholder="Concept name (e.g. Summer serum launch)…"
+            aria-label="Concept name"
+          />
+          <Button size="sm" icon={<BookmarkPlus size={14} />} loading={savingConcept} onClick={saveConcept}>
+            {selectedConceptId ? "Update" : "Save"}
+          </Button>
+        </div>
+      </div>
+
+      <div className={s.section}>
+        <label className={s.sectionLabel} htmlFor={`platform-${node.id}`}>Platform</label>
+        <select
+          id={`platform-${node.id}`}
+          className={cx("nodrag", s.selectInput)}
+          value={data.platform}
+          onChange={(event) => onChange(node.id, { platform: event.target.value as SocialPlatform })}
+        >
+          <option value="facebook">Facebook</option>
+          <option value="instagram">Instagram</option>
+          <option value="linkedin">LinkedIn</option>
+          <option value="x">X</option>
+          <option value="tiktok">TikTok</option>
+          <option value="general">General</option>
+        </select>
+      </div>
+
+      <div className={s.section}>
+        <label className={s.sectionLabel} htmlFor={`product-${node.id}`}>Product facts</label>
+        <textarea
+          id={`product-${node.id}`}
+          className={cx("nodrag", "nowheel", s.textArea)}
+          rows={4}
+          value={data.product}
+          onChange={(event) => onChange(node.id, { product: event.target.value }, `product:${node.id}`)}
+          placeholder="Product name, verified features, target audience, claims to avoid…"
+        />
+      </div>
+
+      <div className={s.section}>
+        <div className={s.sectionLabel}>Instructions</div>
+        <div className={s.promptCard}>
+          <PromptBox
+            value={data.prompt}
+            onChange={(prompt) => onChange(node.id, { prompt }, `caption-prompt:${node.id}`)}
+            placeholder="Describe the post voice, offer, CTA and hashtags…"
+            onSubmit={onRun}
+            minHeight={96}
+          />
+        </div>
+      </div>
+
+      <div className={s.section}>
+        <div className={s.sectionLabel}>
+          Context images
+          <span className={s.sectionHint}>{data.inputs.length} connected</span>
+        </div>
+        <p className={s.muted}>Connect Image or Generate nodes into this node to give the caption model visual context.</p>
+      </div>
+
+      {states?.[node.id]?.result && (
+        <div className={s.section}>
+          <div className={s.sectionLabel}>
+            Generated caption
+            <Button size="sm" variant="ghost" icon={copied ? <Check size={14} /> : <Copy size={14} />} onClick={copyCaption}>
+              {copied ? "Copied" : "Copy"}
+            </Button>
+          </div>
+          <textarea
+            className={cx("nodrag", "nowheel", s.textArea)}
+            rows={9}
+            readOnly
+            value={states[node.id].result ?? ""}
+            aria-label="Generated caption result"
+          />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -213,7 +434,7 @@ function InputList({
           >
             <InputThumb source={source} state={states?.[source.id]} />
             <div className={s.inputText}>
-              <div className={s.inputName}>image {i + 1}</div>
+              <div className={s.inputName}>{source.type === "text" ? "text input" : `image ${inputs.slice(0, i).filter((id) => nodes.find((item) => item.id === id)?.type !== "text").length + 1}`}</div>
               <div className={s.inputSource}>{nodeTitle(source, nodes)}</div>
             </div>
             <GripVertical size={16} className={s.grip} />
@@ -229,7 +450,7 @@ function InputThumb({ source, state }: { source: FlowNode; state?: NodeState }) 
   const src = asset?.thumb ?? state?.outputs?.[0]?.thumb;
   return (
     <div className={cx(s.inputThumb, "checker")}>
-      {src ? <img src={src} alt="" /> : source.type === "generate" ? <Sparkles size={16} /> : source.type === "removeBackground" ? <Scissors size={16} /> : <ImageIcon size={16} />}
+      {src ? <img src={src} alt="" /> : source.type === "generate" ? <Sparkles size={16} /> : source.type === "removeBackground" ? <Scissors size={16} /> : source.type === "text" ? <Type size={16} /> : <ImageIcon size={16} />}
     </div>
   );
 }
@@ -253,6 +474,16 @@ function ImageSettingsPanel({ node, onChange, onMask }: Props & { node: ImageFlo
     } finally {
       setBusy(false);
     }
+  }
+
+  if (node.data.locked) {
+    return (
+      <>
+        <div className={cx(s.bigImage, "checker")}>{asset ? <img src={asset.thumb} alt={asset.name} /> : <span className={s.muted}>KOL reference is unavailable</span>}</div>
+        <p className={s.muted}>{asset ? asset.name : "No KOL asset found in data/kol"}</p>
+        <p className={s.sectionHint}>Fixed reference from data/kol. It cannot be replaced from this workflow.</p>
+      </>
+    );
   }
 
   return (
@@ -306,7 +537,7 @@ function ImageSettingsPanel({ node, onChange, onMask }: Props & { node: ImageFlo
 
 // ---------- Save folder ----------
 function FolderSection({ node, workflowFolder, onChange }: Props) {
-  if (node.type === "image" || node.type === "note") return null;
+  if (node.type === "image" || node.type === "note" || node.type === "caption" || node.type === "text") return null;
   const own = node.data.folder;
   return (
     <div className={s.section}>

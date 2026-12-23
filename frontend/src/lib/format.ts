@@ -1,3 +1,5 @@
+const APP_TIME_ZONE = "Asia/Ho_Chi_Minh";
+
 export function timeAgo(seconds: number | null | undefined): string {
   if (!seconds) return "";
   const diff = Date.now() / 1000 - seconds;
@@ -5,7 +7,7 @@ export function timeAgo(seconds: number | null | undefined): string {
   if (diff < 3600) return `${Math.round(diff / 60)} min ago`;
   if (diff < 86400) return `${Math.round(diff / 3600)} h ago`;
   if (diff < 86400 * 7) return `${Math.round(diff / 86400)} d ago`;
-  return new Date(seconds * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return new Date(seconds * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: APP_TIME_ZONE });
 }
 
 export function duration(seconds: number): string {

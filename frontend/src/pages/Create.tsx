@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Download, ImagePlus, Mountain, Pencil, Scissors, Sparkles, Square, Sticker, Trash2, Type, X } from "lucide-react";
+import { Copy, Download, ImagePlus, Mountain, Pencil, Scissors, Sparkles, Square, Sticker, Trash2, Type, X } from "lucide-react";
 import {
   api,
   defaultSettings,
@@ -11,7 +11,7 @@ import {
 } from "../lib/api";
 import { useLive } from "../lib/events";
 import { takeHandoff, useHandoff } from "../lib/handoff";
-import { isMod, shortcut } from "../lib/keys";
+import { inTextField, isMod, shortcut } from "../lib/keys";
 import { load, save } from "../lib/prefs";
 import { ImageStrip, MAX_IMAGES, useImageDrop } from "../components/composer/ImageStrip";
 import { OptionsBar } from "../components/composer/OptionsBar";
@@ -31,7 +31,7 @@ import {
   useTrash,
   workNodeId,
 } from "../components/media/RunResults";
-import { Button, Chip, IconButton, toast } from "../components/ui";
+import { Button, Chip, IconButton, textareaClass, toast } from "../components/ui";
 import s from "./create.module.css";
 
 interface CreatePrefs {
@@ -83,6 +83,7 @@ export function Create() {
   const [images, setImages] = useState<Asset[]>([]);
   const [settings, setSettings] = useState<GenerateSettings>(initial.settings);
   const [folder, setFolder] = useState<string | null>(initial.folder);
+  const [productText, setProductText] = useState("");
   const [improving, setImproving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [generated, setGenerated] = useState(0);
@@ -139,31 +140,67 @@ export function Create() {
     [runsMap],
   );
   const details = useRunDetails(runs);
+  const latestCampaign = runs.find((run) =>
+    details[run.id]?.graph.nodes.some(
+      (node) => node.type === "caption" && "campaignContent" in node.data && node.data.campaignContent
+        && "product" in node.data && node.data.product === productText.trim(),
+    ),
+  );
+  const latestCampaignDetail = latestCampaign ? details[latestCampaign.id] : undefined;
+  const campaignContentNode = latestCampaignDetail?.graph.nodes.find(
+    (node) => node.type === "caption" && "campaignContent" in node.data && node.data.campaignContent,
+  );
+  const campaignText = campaignContentNode
+    ? latestCampaignDetail?.nodes[campaignContentNode.id]?.result?.trim() ?? ""
+    : "";
   const { trashed, trash } = useTrash();
 
   const hasImages = images.length > 0;
+  const hasCampaignContent = productText.trim().length > 0;
+  const campaignReferenceLimit = 8;
+  const tooManyCampaignReferences = hasCampaignContent && images.length > campaignReferenceLimit;
   const canGenerate = prompt.trim().length > 0 && !improving;
 
   const generate = async () => {
     if (!canGenerate || submitting) return;
     setSubmitting(true);
     try {
-      const { runId } = await api.create({ ...settings, prompt: prompt.trim(), images: images.map((i) => i.id), folder });
+      const request = {
+        ...settings,
+        prompt: prompt.trim(),
+        images: images.map((image) => image.id),
+        folder,
+      };
+      const productFacts = productText.trim();
+      const result = productFacts
+        ? await api.campaign({ ...request, productText: productFacts })
+        : await api.create(request);
       setGenerated((n) => n + 1);
-      await primeRun(runId);
+      toast(`${productFacts ? "Campaign" : "Run"} folder: ${result.folder.split("/").slice(-2).join("/")}`);
+      await primeRun(result.runId);
     } catch (e) {
       errorToast(e);
     } finally {
       setSubmitting(false);
     }
   };
+  async function copyProductText() {
+    if (!campaignText) return;
+    try {
+      await navigator.clipboard.writeText(campaignText);
+      toast("Campaign content copied");
+    } catch {
+      toast("Couldn't copy campaign content", { tone: "error" });
+    }
+  }
+
   const generateRef = useRef(generate);
   generateRef.current = generate;
 
   // ⌘↵ or Ctrl+Enter anywhere on the page (the prompt box handles it itself and marks the event handled).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || !isMod(e) || e.defaultPrevented) return;
+      if (e.key !== "Enter" || !isMod(e) || e.defaultPrevented || inTextField(e)) return;
       if (document.querySelector('[aria-modal="true"]')) return;
       e.preventDefault();
       void generateRef.current();
@@ -176,9 +213,9 @@ export function Create() {
     const first = images[0];
     if (!first) return;
     try {
-      const { runId } = await api.removeBackground(first.id, folder, settings.quality);
+      const { runId, folder: runFolder } = await api.removeBackground(first.id, folder, settings.quality);
       await primeRun(runId);
-      toast("Removing the background of image 1");
+      toast(`Removing background · ${runFolder.split("/").slice(-2).join("/")}`);
     } catch (e) {
       errorToast(e);
     }
@@ -290,7 +327,9 @@ export function Create() {
           <PromptBox
             value={prompt}
             onChange={setPrompt}
-            placeholder={hasImages ? "Describe the change — e.g. put image 2 on the table in image 1" : "Describe an image…"}
+            placeholder={hasCampaignContent
+              ? "Campaign concept. Optional tags: {{PRODUCT_NAME}}, {{COLOR}}, {{MATERIAL}}, {{KEY_FEATURES}}, {{TARGET_AUDIENCE}}. Campaign sizes are fixed."
+              : hasImages ? "Describe the change — e.g. put image 2 on the table in image 1" : "Describe an image…"}
             onSubmit={generate}
             readOnly={improving}
             autoFocus
@@ -309,7 +348,13 @@ export function Create() {
               />
             </div>
             <div className={s.barRight}>
-              <OptionsBar value={settings} onChange={setSettings} hasImages={hasImages} />
+              {hasCampaignContent ? (
+                <Chip title="Fixed sequential output: one 1920×1080 banner, then four 1080×1080 square shots">
+                  Banner + 4 square
+                </Chip>
+              ) : (
+                <OptionsBar value={settings} onChange={setSettings} hasImages={hasImages} />
+              )}
               <Button
                 variant="primary"
                 className={s.generate}
@@ -317,9 +362,10 @@ export function Create() {
                 shortcut={shortcut("Enter")}
                 onClick={generate}
                 loading={submitting}
-                disabled={!canGenerate}
+                disabled={!canGenerate || tooManyCampaignReferences}
+                title={hasCampaignContent ? "Plans the SEO copy, then makes five sequential images. CKEY calls may incur charges." : undefined}
               >
-                Generate
+                {hasCampaignContent ? "Run campaign" : "Generate"}
               </Button>
             </div>
           </div>
@@ -346,6 +392,44 @@ export function Create() {
             </div>
           )}
         </div>
+
+        <section className={s.composer} aria-labelledby="product-copy-title">
+          <div className={s.resultsHead}>
+            <div>
+              <h2 id="product-copy-title" className={s.sectionTitle}>Content</h2>
+            </div>
+            {hasCampaignContent && <span className={s.welcomeText}>SEO · clear Vietnamese</span>}
+          </div>
+          <textarea
+            className={textareaClass}
+            rows={5}
+            value={productText}
+            maxLength={32000}
+            onChange={(event) => setProductText(event.target.value)}
+            placeholder="Paste product name, features, materials, ingredients, and other crawled details…"
+            aria-label="Raw product information"
+          />
+          <div className={s.bar}>
+            <div className={s.barLeft}>
+              <span className={s.welcomeText}>{productText.length.toLocaleString()} / 32,000 characters</span>
+            </div>
+          </div>
+          {tooManyCampaignReferences && (
+            <p className={s.welcomeText}>A campaign supports up to 8 reference images so the generated angles can stay consistent.</p>
+          )}
+          {latestCampaign && isActive(latestCampaign.status) && (
+            <p className={s.welcomeText}>Campaign running — images and content will be saved together.</p>
+          )}
+          {campaignText && (
+            <div>
+              <div className={s.resultsHead}>
+                <span className={s.welcomeText}>Saved in {latestCampaignDetail?.folder.split("/").slice(-2).join("/")}</span>
+                <Button size="sm" variant="ghost" icon={<Copy size={14} />} onClick={copyProductText}>Copy</Button>
+              </div>
+              <textarea className={textareaClass} rows={6} readOnly value={campaignText} aria-label="Generated campaign content" />
+            </div>
+          )}
+        </section>
 
         {runs.length ? (
           <div className={s.results}>

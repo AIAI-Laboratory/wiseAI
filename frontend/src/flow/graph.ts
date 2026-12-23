@@ -2,6 +2,7 @@
 import type { Edge, Node, XYPosition } from "@xyflow/react";
 import {
   defaultSettings,
+  type CaptionNodeData,
   type GenerateNodeData,
   type Graph,
   type GraphEdge,
@@ -11,6 +12,7 @@ import {
   type NodeType,
   type NoteColor,
   type NoteNodeData,
+  type TextNodeData,
   type RemoveBackgroundNodeData,
   type RunStatus,
 } from "../lib/api";
@@ -21,13 +23,15 @@ export type NoteData = NoteNodeData & { width?: number; height?: number };
 export type ImageFlowNode = Node<Data<ImageNodeData>, "image">;
 export type GenerateFlowNode = Node<Data<GenerateNodeData>, "generate">;
 export type RemoveBgFlowNode = Node<Data<RemoveBackgroundNodeData>, "removeBackground">;
+export type CaptionFlowNode = Node<Data<CaptionNodeData>, "caption">;
+export type TextFlowNode = Node<Data<TextNodeData>, "text">;
 export type NoteFlowNode = Node<Data<NoteData>, "note">;
-export type FlowNode = ImageFlowNode | GenerateFlowNode | RemoveBgFlowNode | NoteFlowNode;
+export type FlowNode = ImageFlowNode | GenerateFlowNode | RemoveBgFlowNode | CaptionFlowNode | TextFlowNode | NoteFlowNode;
 
 export const MAX_INPUTS = 10;
 export const NODE_WIDTH = 248;
 /** Card heights before React Flow has measured them. An Image card with a picture follows `imageCardSize` instead. */
-const NODE_HEIGHT: Record<NodeType, number> = { image: 236, generate: 292, removeBackground: 214, note: 160 };
+const NODE_HEIGHT: Record<NodeType, number> = { image: 236, generate: 292, removeBackground: 214, caption: 220, text: 190, note: 160 };
 
 /** An Image card's picture box when it has no picture yet; the card adds IMAGE_CHROME around the box. */
 const IMAGE_BOX = { width: 224, height: 156 };
@@ -57,6 +61,8 @@ export const TYPE_LABEL: Record<NodeType, string> = {
   image: "Image",
   generate: "Generate",
   removeBackground: "Remove background",
+  caption: "Caption",
+  text: "Product information",
   note: "Note",
 };
 
@@ -65,7 +71,9 @@ export const newId = (prefix = "n") => `${prefix}${crypto.randomUUID().replace(/
 export function defaultData(type: NodeType): FlowNode["data"] {
   if (type === "image") return { asset: null };
   if (type === "removeBackground") return { folder: null };
+  if (type === "caption") return { prompt: "Write a Facebook post caption in Vietnamese. Use only verified product facts, a friendly call to action and 3-5 relevant hashtags.", product: "", platform: "facebook", inputs: [] };
   if (type === "note") return { text: "", color: "yellow", ...NOTE_SIZE };
+  if (type === "text") return { text: "", label: "Product information (raw crawl)" };
   return { ...defaultSettings, prompt: "", inputs: [], autoImprove: false, folder: null };
 }
 
@@ -114,12 +122,12 @@ export function fromFlow(nodes: FlowNode[], edges: Edge[]): Graph {
 export function syncInputs(nodes: FlowNode[], edges: Edge[]): FlowNode[] {
   const ids = new Set(nodes.map((n) => n.id));
   return nodes.map((n) => {
-    if (n.type !== "generate") return n;
+    if (n.type !== "generate" && n.type !== "caption") return n;
     const connected = edges.filter((e) => e.target === n.id && ids.has(e.source)).map((e) => e.source);
     const kept = n.data.inputs.filter((i) => connected.includes(i));
     const inputs = [...kept, ...connected.filter((c) => !kept.includes(c))];
     if (inputs.length === n.data.inputs.length && inputs.every((v, i) => v === n.data.inputs[i])) return n;
-    return { ...n, data: { ...n.data, inputs } };
+    return n.type === "generate" ? { ...n, data: { ...n.data, inputs } } : { ...n, data: { ...n.data, inputs } };
   });
 }
 
@@ -150,11 +158,13 @@ export function connectionProblem(source: string, target: string, nodes: FlowNod
   const t = nodes.find((n) => n.id === target);
   if (!s || !t) return "That node no longer exists";
   if (s.type === "note" || t.type === "note") return "Notes don't connect to anything";
-  if (t.type === "image") return "Images have no input — connect from an image into Generate or Remove background";
+  if (t.type === "text") return "Text nodes are inputs — connect them to Generate";
+  if (s.type === "text" && t.type !== "generate") return "Product information connects to Generate nodes";
+  if (t.type === "image") return "Images have no input — connect from an image into Generate, Caption or Remove background";
   if (edges.some((e) => e.source === source && e.target === target)) return "Already connected";
-  const incoming = edges.filter((e) => e.target === target).length;
+  const incoming = edges.filter((e) => e.target === target && nodes.find((n) => n.id === e.source)?.type !== "text").length;
   if (t.type === "removeBackground" && incoming >= 1) return "Remove background takes one image — remove its connection first";
-  if (t.type === "generate" && incoming >= MAX_INPUTS) return `Generate takes up to ${MAX_INPUTS} images`;
+  if ((t.type === "generate" || t.type === "caption") && incoming >= MAX_INPUTS) return `${TYPE_LABEL[t.type]} takes up to ${MAX_INPUTS} images`;
   if (wouldCycle(source, target, edges)) return "That would make a loop";
   return null;
 }
@@ -178,12 +188,22 @@ export function nodeTitle(node: { id: string; type?: string }, nodes: { id: stri
 
 /** First problem that would stop a run, with the node to select. Notes are ignored. */
 export function validate(nodes: FlowNode[], edges: Edge[]): { nodeId: string | null; message: string } | null {
-  if (!nodes.some((n) => n.type === "generate" || n.type === "removeBackground"))
-    return { nodeId: null, message: "Add a Generate node — it makes the images" };
+  if (!nodes.some((n) => n.type === "generate" || n.type === "removeBackground" || n.type === "caption"))
+    return { nodeId: null, message: "Add a Generate or Caption node to run this workflow" };
   for (const n of nodes) {
     const title = nodeTitle(n, nodes);
     if (n.type === "image" && !n.data.asset) return { nodeId: n.id, message: `Choose a picture for ${title}` };
     if (n.type === "generate" && !n.data.prompt.trim()) return { nodeId: n.id, message: `Write a prompt for ${title}` };
+    if (n.type === "generate" && n.data.socialCampaign) {
+      const sources = edges.filter((edge) => edge.target === n.id).map((edge) => nodes.find((source) => source.id === edge.source)).filter(Boolean);
+      if (!sources.some((source) => source?.type === "text" && source.data.text.trim()))
+        return { nodeId: sources.find((source) => source?.type === "text")?.id ?? n.id, message: "Paste raw product information into the Product information node" };
+      if (!sources.some((source) => source?.type === "image" && source.data.role !== "kol"))
+        return { nodeId: n.id, message: `Connect at least one product image to ${title}` };
+      if (!sources.some((source) => source?.type === "image" && source.data.role === "kol" && source.data.locked))
+        return { nodeId: n.id, message: `Connect the fixed KOL reference to ${title}` };
+    }
+    if (n.type === "caption" && !n.data.prompt.trim()) return { nodeId: n.id, message: `Write instructions for ${title}` };
     if (n.type === "removeBackground" && !edges.some((e) => e.target === n.id))
       return { nodeId: n.id, message: `Connect an image to ${title}` };
   }
@@ -217,7 +237,7 @@ export function runProgress(run: { graph: Graph; nodes: Record<string, NodeState
   if (run.status === "done") return 1;
   let finished = 0;
   for (const n of run.graph.nodes) {
-    if (n.type !== "generate" && n.type !== "removeBackground") continue;
+    if (n.type !== "generate" && n.type !== "removeBackground" && n.type !== "caption") continue;
     const units = n.type === "generate" ? Math.max(1, (n.data as GenerateNodeData).count || 1) : 1;
     const state = run.nodes[n.id];
     if (state?.status === "done") finished += units;
@@ -311,7 +331,7 @@ export function pasteNodes(clip: { nodes: GraphNode[]; edges: GraphEdge[] }, at:
   const minY = Math.min(...known.map((n) => n.position.y));
   const nodes = known.map((n) => {
     const data = structuredClone(n.data) as FlowNode["data"] & { inputs?: string[] };
-    if (n.type === "generate" && Array.isArray(data.inputs)) data.inputs = data.inputs.filter((i) => idMap.has(i)).map((i) => idMap.get(i)!);
+    if ((n.type === "generate" || n.type === "caption") && Array.isArray(data.inputs)) data.inputs = data.inputs.filter((i) => idMap.has(i)).map((i) => idMap.get(i)!);
     return withSize({
       id: idMap.get(n.id)!,
       type: n.type,

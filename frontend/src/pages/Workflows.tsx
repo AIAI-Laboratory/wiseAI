@@ -7,6 +7,7 @@ import {
   FileInput,
   FileUp,
   Layers,
+  Megaphone,
   MoreHorizontal,
   Pencil,
   Play,
@@ -23,11 +24,12 @@ import { Button, Empty, IconButton, Menu, Modal, Popover, ProgressRing, Spinner,
 import { copyWorkflow, exportWorkflowFile, isWorkflowExport, jsonFileIn, readWorkflowFile } from "../flow/transfer";
 import s from "./workflows.module.css";
 
-type Starter = "blank" | "combine" | "cutout";
+type Starter = "blank" | "combine" | "cutout" | "social";
 
 const STARTERS: { key: Starter; title: string; text: string; icon: typeof Plus }[] = [
   { key: "combine", title: "Combine two images", text: "Two images and a prompt make a new image.", icon: Layers },
   { key: "cutout", title: "Cut out and place", text: "Cut a subject out, then place it in a new scene.", icon: Scissors },
+  { key: "social", title: "Social campaign", text: "Use the fixed KOL, raw product details and product photos to create one banner and four square ads.", icon: Megaphone },
   { key: "blank", title: "Blank", text: "Start from an empty canvas.", icon: Plus },
 ];
 
@@ -232,7 +234,7 @@ export function Workflows() {
         <Empty
           icon={<WorkflowIcon size={24} />}
           title="No workflows yet"
-          text="A workflow connects images and Generate steps, so one result can feed the next. Start from one of these:"
+          text="A workflow connects images and Generate steps, so one result can feed the next. Try the Social campaign starter for a Facebook banner and four square-image variations."
           action={
             <div className={s.emptyStarters}>
               {STARTERS.map(({ key, title, icon: Icon }) => (

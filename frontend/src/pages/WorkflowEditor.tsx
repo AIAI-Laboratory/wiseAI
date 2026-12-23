@@ -22,12 +22,14 @@ import {
   Copy,
   FileDown,
   ImagePlus,
+  MessageSquareText,
   MoreHorizontal,
   Play,
   Redo2,
   Scissors,
   Sparkles,
   StickyNote,
+  Type,
   Undo2,
 } from "lucide-react";
 import { api, type Asset, type GraphEdge, type GraphNode, type NodeType, type NoteColor, type Workflow } from "../lib/api";
@@ -274,6 +276,10 @@ function Editor({ workflow }: { workflow: Workflow }) {
       updateData(nodeId, patch, patch.text !== undefined ? `note-text:${nodeId}` : undefined),
     [updateData],
   );
+  const setProductText = useCallback(
+    (nodeId: string, text: string) => updateData(nodeId, { text }, `product-text:${nodeId}`),
+    [updateData],
+  );
   const ctx = useMemo<FlowContextValue>(
     () => ({
       readOnly: false,
@@ -283,15 +289,19 @@ function Editor({ workflow }: { workflow: Workflow }) {
       onImageAsset: setImageAsset,
       onOpenOutputs: (nodeId) => setLightbox({ nodeId, index: 0 }),
       onNoteChange: setNote,
+      onTextChange: setProductText,
     }),
-    [latest?.id, states, setImageAsset, setNote],
+    [latest?.id, states, setImageAsset, setNote, setProductText],
   );
 
   const displayEdges = useMemo<Edge[]>(() => {
     const byId = new Map(g.nodes.map((n) => [n.id, n]));
     return g.edges.map((e) => {
       const target = byId.get(e.target);
-      const index = target?.type === "generate" ? target.data.inputs.indexOf(e.source) : -1;
+      const inputNodes = target?.type === "generate" || target?.type === "caption"
+        ? target.data.inputs.filter((id) => g.nodes.find((node) => node.id === id)?.type !== "text")
+        : [];
+      const index = inputNodes.indexOf(e.source);
       return {
         ...e,
         label: index >= 0 ? String(index + 1) : undefined,
@@ -378,7 +388,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
     // Space pans the canvas; a toolbar button left focused would be pressed again by it.
     (document.activeElement as HTMLElement | null)?.blur();
     const selected = nodesRef.current.filter((n) => n.selected);
-    if ((type === "generate" || type === "removeBackground") && selected.length === 1 && selected[0].type !== "note") {
+    if ((type === "generate" || type === "removeBackground" || type === "caption") && selected.length === 1 && selected[0].type !== "note") {
       // Continue from the selected node: to its right, on the same row when there is room.
       const from = selected[0];
       const pos = freeSpot({ x: from.position.x + nodeSize(from).width + 90, y: from.position.y }, type, nodesRef.current);
@@ -803,8 +813,14 @@ function Editor({ workflow }: { workflow: Workflow }) {
             <Button size="sm" variant="ghost" icon={<Sparkles size={16} />} onClick={() => addFromToolbar("generate")}>
               Generate
             </Button>
+            <Button size="sm" variant="ghost" icon={<MessageSquareText size={16} />} onClick={() => addFromToolbar("caption")}>
+              Caption
+            </Button>
             <Button size="sm" variant="ghost" icon={<Scissors size={16} />} onClick={() => addFromToolbar("removeBackground")}>
               Remove background
+            </Button>
+            <Button size="sm" variant="ghost" icon={<Type size={16} />} onClick={() => addFromToolbar("text")}>
+              Product text
             </Button>
             <Button size="sm" variant="ghost" icon={<StickyNote size={16} />} onClick={() => addFromToolbar("note")}>
               Note

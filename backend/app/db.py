@@ -17,17 +17,10 @@ CREATE TABLE IF NOT EXISTS assets (
   id TEXT PRIMARY KEY, path TEXT NOT NULL, kind TEXT NOT NULL, width INTEGER, height INTEGER,
   has_alpha INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL, meta TEXT);
 CREATE INDEX IF NOT EXISTS assets_path ON assets(path);
-CREATE TABLE IF NOT EXISTS workflows (
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, graph TEXT NOT NULL, folder TEXT,
-  created_at REAL NOT NULL, updated_at REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS social_concepts (
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT NOT NULL, brief TEXT NOT NULL,
-  prompt_template TEXT NOT NULL, settings TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS runs (
-  id TEXT PRIMARY KEY, kind TEXT NOT NULL, workflow_id TEXT, name TEXT NOT NULL, graph TEXT NOT NULL,
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, graph TEXT NOT NULL,
   folder TEXT NOT NULL, status TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0,
   created_at REAL NOT NULL, started_at REAL, finished_at REAL, error TEXT);
-CREATE INDEX IF NOT EXISTS runs_workflow ON runs(workflow_id, created_at);
 CREATE TABLE IF NOT EXISTS run_nodes (
   run_id TEXT NOT NULL, node_id TEXT NOT NULL, status TEXT NOT NULL, progress REAL NOT NULL DEFAULT 0,
   step INTEGER NOT NULL DEFAULT 0, steps INTEGER NOT NULL DEFAULT 0, outputs TEXT NOT NULL DEFAULT '[]',
@@ -52,9 +45,22 @@ def init() -> None:
     _conn.execute("PRAGMA journal_mode=WAL")
     _conn.execute("PRAGMA foreign_keys=ON")
     _conn.executescript(SCHEMA)
+    _remove_empty_legacy_workflow_data()
     columns = {row["name"] for row in _conn.execute("PRAGMA table_info(run_nodes)")}
     if "result" not in columns:
         _conn.execute("ALTER TABLE run_nodes ADD COLUMN result TEXT")
+
+
+def _remove_empty_legacy_workflow_data() -> None:
+    assert _conn is not None
+    tables = {row["name"] for row in _conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    for table in ("workflows", "social_concepts"):
+        if table in tables and _conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0:
+            _conn.execute(f"DROP TABLE {table}")
+    columns = {row["name"] for row in _conn.execute("PRAGMA table_info(runs)")}
+    if "workflow_id" in columns and _conn.execute("SELECT COUNT(*) FROM runs WHERE workflow_id IS NOT NULL").fetchone()[0] == 0:
+        _conn.execute("DROP INDEX IF EXISTS runs_workflow")
+        _conn.execute("ALTER TABLE runs DROP COLUMN workflow_id")
 
 
 def execute(sql: str, params: tuple | dict = ()) -> sqlite3.Cursor:

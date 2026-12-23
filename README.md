@@ -6,7 +6,7 @@
 
 <p align="center">
   A local image studio powered by CKEY's OpenAI-compatible API.<br>
-  Create and edit images, improve prompts, and chain generations on a workflow canvas.<br>
+  Create and edit images, improve prompts, and run product campaigns in one folder.<br>
   Your app, database and saved files stay on your computer; prompts and selected input images go to CKEY.
 </p>
 
@@ -20,18 +20,13 @@
   Provider usage may be billed to your CKEY account; setup makes no provider calls.
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
-  <img alt="Image Studio workflow canvas with image inputs connected to generation steps" src="docs/images/hero-light.webp">
-</picture>
-
 ## What it does
 
 - **Create and edit images.** Text-to-image is verified for the current CKEY account. Reference-image edits and background removal require CKEY `/images/edits` model access, which is not yet verified. Multi-image edits are disabled by default.
 - **Choose composition and quality.** Pick an aspect ratio, 1K or 2K output, and 1–4 variations.
 - **Transparent PNGs and cutouts.** Request transparency or remove the background from an image.
 - **Improve prompts.** Use a CKEY chat model to rewrite a prompt, optionally with reference images.
-- **Chain steps on a canvas.** Connect Image, Generate and Remove background nodes and run the workflow.
+- **Create product campaigns.** Generate a Vietnamese SEO article, one banner and four square images in a single run folder; review crawl-derived facts before publishing.
 - **Run in the background.** Follow runs in Activity, retry failed work, and save results as normal PNG files.
 - **Keep your files locally.** Generated PNGs are written to the project `outputs/` folder by default with prompt and settings metadata.
 
@@ -71,7 +66,7 @@ flowchart LR
     A -- "PNG files + metadata" --> F["Folders on your computer"]
 ```
 
-The backend runs workflow graphs and stores runs, workflows and asset records in SQLite. CKEY's OpenAI-compatible Images endpoints create or edit images; Chat Completions improves prompts. See [CKEY endpoint and payload details](docs/provider-ckey.md). The browser never receives the API key. Image generation progress is indeterminate while an API request is running; the provider does not expose the local sampler-step counter used by the original engine.
+The backend orchestrates image runs and stores run snapshots and asset records in SQLite. CKEY's OpenAI-compatible Images endpoints create or edit images; Chat Completions plans campaigns and improves prompts. See [CKEY endpoint and payload details](docs/provider-ckey.md). The browser never receives the API key. Image generation progress is indeterminate while an API request is running; the provider does not expose the local sampler-step counter used by the original engine.
 
 ## Data and privacy
 
@@ -89,7 +84,7 @@ The backend runs workflow graphs and stores runs, workflows and asset records in
 | [CKEY provider contract](docs/provider-ckey.md) | Exact server-side provider routes, payloads, responses and model limits |
 | [Test/change models](docs/ckey-model-test.md) | Probe configured or alternate CKEY model IDs safely |
 | [Product guide](docs/product.md) | Screens, settings and keyboard shortcuts |
-| [Architecture](docs/architecture.md) | Provider integration, graph execution, data folders and security |
+| [Architecture](docs/architecture.md) | Provider integration, run execution, data folders and security |
 | [API reference](docs/api.md) | Complete local HTTP routes, request fields and live events |
 | [Contributing](CONTRIBUTING.md) | Running from source and checks |
 | [AI coding agents](AGENTS.md) | Agent entry point and project documentation |

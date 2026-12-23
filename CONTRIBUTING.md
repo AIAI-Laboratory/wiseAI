@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping with Image Studio. Read [the architecture overview](docs/architecture.md) first. This project keeps the local UI, storage and workflow runner and uses CKEY's OpenAI-compatible API for image generation and text prompt improvement.
+Thanks for helping with Image Studio. Read [the architecture overview](docs/architecture.md) first. This project keeps the UI, storage and run executor local and uses CKEY's OpenAI-compatible API for image generation and text prompt improvement.
 
 ## Run from source
 
@@ -41,11 +41,10 @@ Open `http://localhost:5173`. `STUDIO_APP_DIR` isolates the development SQLite d
 | To change | Edit |
 |---|---|
 | A screen | `frontend/src/pages/` |
-| Workflow canvas | `frontend/src/flow/` |
 | Prompt composer and settings | `frontend/src/components/composer/` |
 | Shared API types and client | `frontend/src/lib/api.ts` |
 | HTTP route or request validation | `backend/app/api.py` |
-| Workflow scheduling, run persistence or cancellation | `backend/app/executor.py` |
+| Run scheduling, persistence or cancellation | `backend/app/executor.py` |
 | CKEY Images/Chat Completions request mapping and transport | `backend/app/ckey_api.py` and `backend/app/image_requests.py` |
 | File access, image normalization, PNG metadata or trash | `backend/app/files.py` |
 | Project defaults | `.env.example`, `backend/app/config.py` and `docker-compose.yml` |

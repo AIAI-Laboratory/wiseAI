@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
-import { Activity, Check, Images, Monitor, Moon, Sparkles, Sun, Workflow } from "lucide-react";
+import { Activity, Check, Images, Monitor, Moon, Sparkles, Sun } from "lucide-react";
 import { api, type Status } from "../lib/api";
 import { useActiveCount, useLive } from "../lib/events";
 import { applyTheme, loadTheme, type Theme } from "../lib/prefs";
@@ -9,7 +9,6 @@ import s from "./Shell.module.css";
 
 const NAV = [
   { to: "/", label: "Create", icon: Sparkles, end: true },
-  { to: "/workflows", label: "Workflows", icon: Workflow, end: false },
   { to: "/activity", label: "Activity", icon: Activity, end: false },
   { to: "/library", label: "Library", icon: Images, end: false },
 ];

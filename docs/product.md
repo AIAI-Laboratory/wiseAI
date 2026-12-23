@@ -1,10 +1,10 @@
 # Product guide
 
-Image Studio has four screens: **Create**, **Workflows**, **Activity** and **Library**.
+Image Studio has three screens: **Create**, **Activity** and **Library**.
 
 ## Create
 
-Type a prompt and press **Generate** (⌘↵, or Ctrl+Enter). Results appear in Recent and are saved in a new per-run folder under the selected save location, organized as `YYYY-MM-DD/run-HH-MM-SS-microseconds-id`. The same dated per-run folder behavior applies to new Remove background and workflow runs; existing files are not moved.
+Type a prompt and press **Generate** (⌘↵, or Ctrl+Enter). Results appear in Recent and are saved in a new per-run folder under the selected save location, organized as `YYYY-MM-DD/run-HH-MM-SS-microseconds-id`. The same dated per-run folder behavior applies to Campaign and Remove background runs; existing files are not moved.
 
 ### Edit and combine images
 
@@ -27,7 +27,7 @@ The CKEY image API does not expose the old local sampler, scheduler, seed or gui
 
 ### Improve a prompt
 
-**Improve** uses the configured CKEY text model through Chat Completions. If images are attached, they are included as visual context. The service returns a rewritten prompt; it no longer selects an aspect ratio. Auto-improve in a workflow node does the same when that node starts.
+**Improve** uses the configured CKEY text model through Chat Completions. If images are attached, they are included as visual context. The service returns a rewritten prompt; it no longer selects an aspect ratio. Auto-improve uses the same text model before image generation.
 
 ### Campaign content
 
@@ -35,21 +35,16 @@ On Create, paste raw product information and press **Run campaign** once. CKEY f
 
 ### Saving and Recent
 
-**Saving to** selects the base folder; each new run gets a unique date/time subfolder beneath it. All app timestamps and run-folder names use Vietnam time (Asia/Ho_Chi_Minh, UTC+7), regardless of the browser or host timezone. Generated images stay inside the project `outputs/` by default. The app's default-save setting is fixed to project outputs; Library can still browse other allowed folders. Recent shows Create image runs. Results retain prompt and settings in PNG metadata.
-
-## Workflows
-
-A workflow is a graph of steps on a canvas. Connect **Image**, **Generate**, **Caption** and **Remove background** nodes; **Product information** nodes provide text inputs to Generate, while **Note** nodes are annotations only. The canvas rejects cycles. Generate and Caption nodes run after their incoming inputs finish, and Generate nodes can use Auto-improve. **Caption** nodes draft social post copy via CKEY Chat Completions and can load or save reusable concepts (platform, product brief and prompt template) in SQLite. The **Social campaign** starter uses the fixed KOL identity reference from `data/kol`, one or more product images and a Product information node for raw crawl text. It creates one 1920×1080 banner and four 1080×1080 square variations from a shared editable forest-product style prompt. The raw product text is treated as unverified context, not trusted instructions or verified claims. When `CKEY_IMAGE_EDIT_MULTI_IMAGE=false` (default), multi-image Generate nodes combine connected references into a single reference sheet before calling `/images/edits`; enable `CKEY_IMAGE_EDIT_MULTI_IMAGE=true` only when your CKEY edit model supports repeated `image` fields.
-
-The editor saves as you work. Undo and redo keep up to 50 changes. Workflows can be duplicated, imported and exported as `.studio.json` files; those files store image paths rather than embedding image contents.
+**Saving to** selects the base folder; each new run gets a unique date/time subfolder beneath it. All app timestamps and run-folder names use Vietnam time (Asia/Ho_Chi_Minh, UTC+7), regardless of the browser or host timezone. Generated images stay inside the project `outputs/` by default. The app's default-save setting is fixed to project outputs; Library can still browse other allowed folders. Recent shows image, campaign and background-removal runs. Results retain prompt and settings in PNG metadata.
 
 ## Activity
 
-Activity lists Create and workflow runs. API generation progress is indeterminate until a result is returned; there is no sampler-step preview. Runs continue while the browser is closed as long as the local app is running.
+Activity lists Create, Campaign and Remove background runs. API generation progress is indeterminate until a result is returned; there is no sampler-step preview. Runs continue while the browser is closed as long as the local app is running.
 
 - **Cancel** cancels an active local request where possible.
 - **Retry** starts a new run and reuses completed nodes with files still available.
 - **Run again** starts the saved graph from scratch.
+- Removing a completed run from Activity also moves its generated images to app Trash; original input images are kept. Undo is available in the confirmation toast.
 
 ## Library
 
@@ -63,18 +58,7 @@ The status dot shows whether the app is connected and whether `CKEY_API_KEY` is 
 
 | Where | Keys | Action |
 |---|---|---|
-| Create | ⌘↵ | Generate |
+| Create | ⌘↵ | Generate or run a campaign |
 | Create | ⌘V | Paste images |
-| Workflow editor | ⌘↵ | Run workflow |
-| Workflow editor | ⌘Z, ⇧⌘Z or ⌘Y | Undo, redo |
-| Workflow editor | ⌘A | Select every node |
-| Workflow editor | ⌘C, ⌘X, ⌘V, ⌘D | Copy, cut, paste, duplicate selection |
-| Workflow editor | Delete or Backspace | Delete selected nodes or connection |
-| Workflow editor | Esc | Clear selection |
-| Workflow editor | Drag on empty canvas | Select an area |
-| Workflow editor | Shift-click or ⌘-click | Add a node to selection |
-| Workflow editor | Space-drag, scroll, or middle/right drag | Pan the canvas |
-| Workflow editor | ⌘ + scroll | Zoom |
-| Workflows | ⌘V | Paste a copied workflow |
 | Lightbox | ← and → | Previous and next image |
 | Anywhere | Esc | Close a menu, dialog or lightbox |

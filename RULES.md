@@ -2,7 +2,7 @@
 
 ## Scope
 
-- The application is local-first for UI, workflow state and saved files. Image generation/editing and prompt improvement use CKEY's OpenAI-compatible gateway. Do not reintroduce ComfyUI, local model downloads or local inference without an explicit product decision.
+- The application is local-first for UI, run state and saved files. Image generation/editing and prompt improvement use CKEY's OpenAI-compatible gateway. Do not reintroduce ComfyUI, local model downloads or local inference without an explicit product decision.
 - Keep the API key server-side in the ignored `.env` file or backend environment. Never put credentials in frontend code, tracked files, logs, screenshots or tool output.
 - Prompts and selected reference images are sent to CKEY for generation, editing, Improve and Auto-improve. Requests may incur charges. Do not make real provider calls during implementation or verification unless the user explicitly approves the call.
 

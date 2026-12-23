@@ -12,7 +12,6 @@ WORKDIR /srv
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
-COPY data/kol ./data/kol
 COPY data/content-profiles ./data/content-profiles
 COPY --from=web /web/dist ./static
 EXPOSE 4747

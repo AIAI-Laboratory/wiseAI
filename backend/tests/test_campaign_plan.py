@@ -89,10 +89,9 @@ class CampaignPlanTests(unittest.TestCase):
     def test_graph_is_fixed_size_sequential_and_references_the_same_campaign(self) -> None:
         plan = campaign.parse_plan(json.dumps(valid_plan(), ensure_ascii=False))
         graph = campaign.build_campaign_graph(
-            ["asset-product", "asset-kol"],
+            ["asset-product", "asset-detail"],
             plan,
             visual_prompt="Concept with {{PRODUCT_NAME}}",
-            product_text="Product facts",
             quality="best",
             avoid="No clutter",
         )

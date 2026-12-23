@@ -258,7 +258,7 @@
 .toaster {
   position: fixed;
   left: 50%;
-  /* Above the canvas toolbar, which sits at the bottom of the workflow editor. */
+  /* Keep toasts above the app's bottom navigation. */
   bottom: 92px;
   z-index: 70;
   display: flex;

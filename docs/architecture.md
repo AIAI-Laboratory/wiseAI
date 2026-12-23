@@ -9,7 +9,7 @@ flowchart LR
     UI["Browser<br/>React + TypeScript"] -->|"HTTP /api"| API
     API -.->|"server-sent events"| UI
     subgraph Local["Local computer · Docker app on 127.0.0.1:4747"]
-      API["FastAPI server"] --> EX["Workflow executor"]
+      API["FastAPI server"] --> EX["Run-graph executor"]
       EX --> DB[("SQLite")]
       EX --> FILES["User folders and local app data"]
     end
@@ -17,11 +17,9 @@ flowchart LR
 ```
 
 - **Web app** (`frontend/`): React single-page app. Vite builds static files that FastAPI serves.
-- **API server** (`backend/app/`): FastAPI routes, SQLite persistence, path validation and workflow scheduling.
+- **API server** (`backend/app/`): FastAPI routes, SQLite persistence, path validation and run scheduling.
 - **CKEY adapter** (`backend/app/ckey_api.py`): server-side image and chat requests. The key is read from the container environment and never returned to the browser. Request details and limits are maintained in [Provider: CKEY](provider-ckey.md).
 - **Image request mapper** (`backend/app/image_requests.py`): deterministic size, quality and prompt-field mapping.
-- **Workflow canvas** (`frontend/src/flow/`): graph editor with Image, Product information, Generate, Caption, Remove background and Note node types. The Social campaign starter combines a fixed KOL identity reference, product photos and raw product facts to generate one banner and four square images.
-- **Social concepts** (`backend/app/api.py`, `backend/app/db.py`): reusable campaign briefs and caption prompt templates stored in SQLite; reference images remain ordinary assets.
 
 There is no local model engine, ComfyUI service, model download or GPU requirement.
 
@@ -31,7 +29,7 @@ When application code changes, run the focused frontend/backend checks first, th
 
 ## Provider request flow
 
-Every Create request or workflow execution creates a persisted run with a snapshot of its graph. A campaign first loads reviewed writing profiles from `data/content-profiles/*.profile.md` and asks CKEY for a validated SEO article plus five shot prompts; only then does it persist the run graph. Invalid planner output fails before a run folder is created.
+Every Create or Campaign request creates a persisted run with a snapshot of its internal execution graph. A campaign first loads reviewed writing profiles from `data/content-profiles/*.profile.md` and asks CKEY for a validated SEO article plus five shot prompts; only then does it persist the run graph. Invalid planner output fails before a run folder is created.
 
 1. The API validates settings and input assets, stores the run and queues ready graph nodes.
 2. The executor starts a Generate or Remove background node after all its inputs complete.
@@ -43,12 +41,12 @@ Every Create request or workflow execution creates a persisted run with a snapsh
 
 Image request progress is indeterminate. The provider does not expose a local sampler-step counter. A run can still be queued, canceled, retried, resumed from completed nodes and inspected node by node.
 
-## Graph semantics
+## Run-graph semantics
 
 - Generate nodes may have up to 10 ordered image inputs and request 1–4 variations.
 - A Remove background node takes one input and asks the configured image model for a transparent PNG.
 - A node becomes runnable when its inputs are done. Failed or canceled dependencies skip downstream nodes; independent branches can finish.
-- A run stores its own graph snapshot. Later workflow edits do not change prior runs.
+- Each run stores its own graph snapshot; later runs do not change prior run history.
 - Retry reuses completed nodes whose output files still exist. Run again starts fresh.
 
 ## Data and files
@@ -58,14 +56,14 @@ The established runtime path remains `~/Library/Application Support/ImageStudio`
 ```text
 ImageStudio/
 ├── app/
-│   ├── studio.db       SQLite settings, folders, assets, workflows and runs
+│   ├── studio.db       SQLite settings, folders, assets and runs
 │   ├── uploads/        Uploaded or pasted images
 │   ├── thumbs/         Cached thumbnails
 │   └── trash/          Deleted images, kept for 30 days
 └── trash/              Legacy/default trash path for existing installations
 ```
 
-Generated PNGs are saved under the project `outputs/` folder by default with the prompt, CKEY model ID and settings in a `studio` metadata chunk. Each new image or workflow run uses a unique `YYYY-MM-DD/run-HH-MM-SS-microseconds-id/` subfolder below its selected base. Product-copy text has a separate dated run folder. The default folder is pinned to this project location; the backend grants extra path access only to configured roots. Setup does not delete prior database records, generated images or old runtime directories.
+Generated PNGs are saved under the project `outputs/` folder by default with the prompt, CKEY model ID and settings in a `studio` metadata chunk. Each image, campaign, or background-removal run uses a unique `YYYY-MM-DD/run-HH-MM-SS-microseconds-id/` subfolder below its selected base. Product-copy text has a separate dated run folder. The default folder is pinned to this project location; the backend grants extra path access only to configured roots. Setup does not delete prior database records, generated images or old runtime directories.
 
 ## Configuration and privacy
 
@@ -80,7 +78,7 @@ This app is designed for one person on one computer, not as a multi-user service
 
 - Docker publishes the app on `127.0.0.1:4747`; the server accepts only loopback Host names, blocks cross-origin mutations and prevents framing.
 - File routes are restricted to the user's home folder (excluding `Library` and hidden folders) and explicitly configured `STUDIO_ALLOWED_ROOTS`, with app data handled separately. The current Compose config grants the project root.
-- The CKEY key is server-side. User prompts, imported workflow data and provider responses are untrusted input and are validated before use.
+- The CKEY key is server-side. User prompts and provider responses are untrusted input and are validated before use.
 - Docker Compose mounts the host home folder only. The configured project root grants access to `outputs/`; no other volume is mounted. This is a convenience, not a strong sandbox; do not expose the container to other users or networks without redesigning access control.
 
 ## Code map
@@ -90,12 +88,11 @@ This app is designed for one person on one computer, not as a multi-user service
 | `studio` | Setup, start, stop, status, logs and open commands for the local app |
 | `backend/app/main.py` | FastAPI lifecycle, local-only middleware and static frontend serving |
 | `backend/app/api.py` | HTTP routes and request validation |
-| `backend/app/executor.py` | DAG validation, run scheduling, persistence, retry and cancellation |
+| `backend/app/executor.py` | Run-graph validation, scheduling, persistence, retry and cancellation |
 | `backend/app/ckey_api.py` | CKEY Images and Chat Completions transport, input normalization and response decoding |
 | `backend/app/image_requests.py` | Pure image size, quality and payload mapping |
 | `backend/app/files.py` | File access rules, uploads, thumbnails, PNG metadata and trash |
-| `backend/app/db.py` | SQLite schema and queries, including reusable social concepts |
+| `backend/app/db.py` | SQLite schema and queries |
 | `backend/app/events.py` | Server-sent event broker |
-| `frontend/src/pages/` | Create, workflows, activity, run view and library screens |
-| `frontend/src/flow/` | Workflow canvas, graph rules and editing state |
+| `frontend/src/pages/` | Create, activity, run results and library screens |
 | `frontend/src/components/` | Shared UI, prompt composer, file pickers and media views |

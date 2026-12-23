@@ -37,29 +37,21 @@ export interface FileInfo { path: string; name: string; width: number; height: n
 export interface ProviderStatus { configured: boolean; imageModel: string; imageEditModel: string; textModel: string; }
 export interface Status { provider: ProviderStatus; defaultFolder: string; }
 
-// Graph types are shared by workflow editor and run view.
-export type NodeType = "image" | "generate" | "removeBackground" | "caption" | "text" | "note";
-export type NoteColor = "yellow" | "blue" | "green" | "pink" | "gray";
-export type SocialPlatform = "instagram" | "facebook" | "linkedin" | "x" | "tiktok" | "general";
-export interface NoteNodeData { text: string; color: NoteColor; }
-export interface ImageNodeData { asset: string | null; role?: "product" | "kol"; locked?: boolean; fixedPath?: string; }
-export interface TextNodeData { text: string; label?: string; }
-export interface GenerateNodeData extends GenerateSettings { prompt: string; inputs: string[]; autoImprove: boolean; folder: string | null; socialCampaign?: boolean; targetSize?: string; campaignShotId?: string; campaignShotLabel?: string; campaignBrief?: string; }
+// Run snapshots preserve the graph metadata needed by the results view.
+export type NodeType = "image" | "generate" | "removeBackground" | "caption";
+export interface ImageNodeData { asset: string | null; }
+export interface GenerateNodeData extends GenerateSettings { prompt: string; inputs: string[]; autoImprove: boolean; folder: string | null; targetSize?: string; campaignShotId?: string; campaignShotLabel?: string; campaignBrief?: string; }
 export interface RemoveBackgroundNodeData { folder: string | null; quality?: Quality; }
-export interface CaptionNodeData { prompt: string; product: string; platform: SocialPlatform; inputs: string[]; campaignContent?: boolean; contentFormat?: "blog"; }
-export type NodeData = ImageNodeData | GenerateNodeData | RemoveBackgroundNodeData | CaptionNodeData | TextNodeData | NoteNodeData;
+export interface CaptionNodeData { prompt: string; inputs: string[]; campaignContent?: boolean; contentFormat?: "blog"; }
+export type NodeData = ImageNodeData | GenerateNodeData | RemoveBackgroundNodeData | CaptionNodeData;
 export interface GraphNode { id: string; type: NodeType; position: { x: number; y: number }; data: NodeData; }
 export interface GraphEdge { id: string; source: string; target: string; }
 export interface Graph { nodes: GraphNode[]; edges: GraphEdge[]; }
-export interface Workflow { id: string; name: string; graph: Graph; folder: string | null; createdAt: number; updatedAt: number; }
 export type RunStatus = "queued" | "running" | "done" | "failed" | "canceled";
 export type NodeStatus = "waiting" | "queued" | "running" | "done" | "failed" | "skipped" | "canceled";
-export interface SocialConcept { id: string; name: string; platform: SocialPlatform; brief: string; promptTemplate: string; settings: Record<string, unknown>; createdAt: number; updatedAt: number; }
-export interface SocialConceptInput { name: string; platform: SocialPlatform; brief: string; promptTemplate: string; settings: Partial<GenerateSettings>; }
-export interface WorkflowSummary { id: string; name: string; updatedAt: number; nodeCount: number; cover: string | null; lastRun: { id: string; status: RunStatus; total: number; done: number } | null; }
 export interface OutputImage { id: string; url: string; thumb: string; path: string; name: string; }
 export interface RunSummary {
-  id: string; kind: "create" | "workflow"; workflowId: string | null; name: string; number: number | null;
+  id: string; kind: string; name: string;
   status: RunStatus; total: number; done: number; progress: number; createdAt: number; startedAt: number | null;
   finishedAt: number | null; error: string | null; thumbs: string[]; outputs: OutputImage[];
   current: { nodeId: string; step: number; steps: number } | null;
@@ -67,7 +59,6 @@ export interface RunSummary {
 export interface NodeState { status: NodeStatus; progress: number; step: number; steps: number; error: string | null; outputs: OutputImage[]; result?: string | null; }
 export interface RunDetail extends RunSummary { graph: Graph; folder: string; nodes: Record<string, NodeState>; }
 export interface EnhanceResult { prompt: string; }
-export interface SocialCopyResult { text: string; folder: string; file: string; }
 export interface CreateRequest extends GenerateSettings { prompt: string; images: string[]; folder: string | null; }
 export interface CampaignRequest extends CreateRequest { productText: string; }
 
@@ -117,26 +108,11 @@ export const api = {
   campaign: (req: CampaignRequest) => request<{ runId: string; folder: string }>("POST", "/api/campaign", req),
   removeBackground: (asset: string, folder: string | null, quality?: Quality) => request<{ runId: string; folder: string }>("POST", "/api/remove-background", { asset, folder, quality }),
   enhance: (prompt: string, images: string[], signal?: AbortSignal) => request<EnhanceResult>("POST", "/api/enhance", { prompt, images }, signal),
-  socialCopy: (productText: string, platform: SocialPlatform, folder: string | null) =>
-    request<SocialCopyResult>("POST", "/api/social-copy", { productText, platform, folder }),
-  socialConcepts: () => request<SocialConcept[]>("GET", "/api/social-concepts"),
-  createSocialConcept: (body: SocialConceptInput) => request<SocialConcept>("POST", "/api/social-concepts", body),
-  saveSocialConcept: (id: string, body: SocialConceptInput) => request<SocialConcept>("PUT", `/api/social-concepts/${id}`, body),
-  deleteSocialConcept: (id: string) => request<void>("DELETE", `/api/social-concepts/${id}`),
-  workflows: () => request<WorkflowSummary[]>("GET", "/api/workflows"),
-  createWorkflow: (body: { name?: string; graph?: Graph; folder?: string | null; starter?: "blank" | "combine" | "cutout" | "social" }) => request<Workflow>("POST", "/api/workflows", body),
-  workflow: (id: string) => request<Workflow>("GET", `/api/workflows/${id}`),
-  saveWorkflow: (id: string, patch: { name?: string; graph?: Graph; folder?: string | null }) => request<Workflow>("PUT", `/api/workflows/${id}`, patch),
-  deleteWorkflow: (id: string) => request<void>("DELETE", `/api/workflows/${id}`),
-  duplicateWorkflow: (id: string) => request<Workflow>("POST", `/api/workflows/${id}/duplicate`),
-  exportWorkflow: (id: string) => request<Record<string, unknown>>("GET", `/api/workflows/${id}/export`),
-  importWorkflow: (data: unknown) => request<Workflow>("POST", "/api/workflows/import", data),
-  runWorkflow: (id: string) => request<{ runId: string; folder: string }>("POST", `/api/workflows/${id}/run`),
   runs: (limit = 60) => request<RunSummary[]>("GET", `/api/runs?${q({ limit })}`),
   run: (id: string) => request<RunDetail>("GET", `/api/runs/${id}`),
   cancelRun: (id: string) => request<void>("POST", `/api/runs/${id}/cancel`),
   retryRun: (id: string, fresh = false) => request<{ runId: string }>("POST", `/api/runs/${id}/retry`, { fresh }),
-  deleteRun: (id: string) => request<void>("DELETE", `/api/runs/${id}`),
+  deleteRun: (id: string) => request<{ trashIds: string[] }>("DELETE", `/api/runs/${id}`),
 };
 export const fileUrl = (path: string) => `/api/file?${q({ path })}`;
 export const thumbUrl = (path: string) => `/api/thumb?${q({ path })}`;

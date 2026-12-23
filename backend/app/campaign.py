@@ -121,7 +121,7 @@ def render_content(plan: CampaignPlan) -> str:
 
 
 def build_campaign_graph(
-    image_ids: list[str], plan: CampaignPlan, *, visual_prompt: str, product_text: str, quality: str, avoid: str,
+    image_ids: list[str], plan: CampaignPlan, *, visual_prompt: str, quality: str, avoid: str,
 ) -> dict:
     input_ids = [f"in{index}" for index in range(1, len(image_ids) + 1)]
     nodes: list[dict] = [
@@ -187,8 +187,6 @@ def build_campaign_graph(
         "position": {"x": 1840, "y": 0},
         "data": {
             "prompt": "Save the prewritten SEO article and references after all five images finish.",
-            "product": product_text,
-            "platform": "general",
             "inputs": list(SHOT_IDS),
             "campaignContent": True,
             "contentFormat": "blog",

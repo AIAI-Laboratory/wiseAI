@@ -39,7 +39,7 @@ class CampaignTests(unittest.IsolatedAsyncioTestCase):
         body = api.CampaignBody(
             prompt="Product concept {{PRODUCT_NAME}}; original prompt requested 3:4 and 2 images",
             productText="Product facts from crawl",
-            images=["asset-product", "asset-kol"],
+            images=["asset-product", "asset-detail"],
             aspect="3:4",
             size="2k",
             count=2,

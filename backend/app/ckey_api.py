@@ -85,7 +85,7 @@ class CkeyClient:
 
     async def start(self) -> None:
         if self._session is None:
-            timeout = aiohttp.ClientTimeout(total=120, sock_connect=10)
+            timeout = aiohttp.ClientTimeout(total=600, sock_connect=30)
             self._session = aiohttp.ClientSession(timeout=timeout)
             self._limit = asyncio.Semaphore(2)
 
@@ -104,16 +104,19 @@ class CkeyClient:
         if base.scheme != "https" or not base.hostname or base.username or base.password or base.query or base.fragment:
             raise CkeyAPIError("CKEY_API_BASE_URL must be a valid HTTPS URL without credentials or query parameters.")
         await self.start()
-        assert self._session is not None
+        assert self._session is not None and self._limit is not None
         url = f"{self.base_url}/{endpoint.lstrip('/')}"
         headers = {"Authorization": f"Bearer {self.api_key}"}
         try:
             request = {"data": form} if form is not None else {"json": body}
-            async with self._session.post(url, headers=headers, allow_redirects=False, **request) as response:
-                payload = await response.json(content_type=None)
+            async with self._limit:
+                async with self._session.post(url, headers=headers, allow_redirects=False, **request) as response:
+                    payload = await response.json(content_type=None)
         except (aiohttp.ContentTypeError, json.JSONDecodeError) as error:
             raise CkeyAPIError("CKEY returned an unreadable response.") from error
-        except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+        except asyncio.TimeoutError as error:
+            raise CkeyAPIError("CKEY request timed out. The provider may be taking longer than usual; check CKEY status before retrying.") from error
+        except aiohttp.ClientError as error:
             raise CkeyAPIError("Couldn't reach the CKEY API. Check the connection and try again.") from error
 
         if not 200 <= response.status < 300:
@@ -126,7 +129,11 @@ class CkeyClient:
             else:
                 error_payload = payload.get("error") if isinstance(payload, dict) else None
                 details = error_payload.get("message", "") if isinstance(error_payload, dict) else error_payload or ""
-                message = str(details).strip().splitlines()[0][:240] if details else f"CKEY request failed ({response.status})."
+                detail = str(details).strip().splitlines()[0][:240] if details else "no provider detail"
+                if response.status in {404, 405}:
+                    message = f"CKEY request to {endpoint} failed ({response.status}): {detail}"
+                else:
+                    message = f"CKEY request failed ({response.status}): {detail}"
             raise CkeyAPIError(message)
         if not isinstance(payload, dict):
             raise CkeyAPIError("CKEY returned an unexpected response.")
@@ -146,19 +153,20 @@ class CkeyClient:
         if host != provider_host or port not in (None, 443):
             raise CkeyAPIError("CKEY returned an image URL outside its configured API host.")
 
-        assert self._session is not None
+        assert self._session is not None and self._limit is not None
         try:
-            async with self._session.get(url, allow_redirects=False) as response:
-                if not 200 <= response.status < 300:
-                    raise CkeyAPIError(f"Couldn't download a generated image ({response.status}).")
-                chunks: list[bytes] = []
-                total = 0
-                async for chunk in response.content.iter_chunked(1024 * 1024):
-                    total += len(chunk)
-                    if total > MAX_OUTPUT_BYTES:
-                        raise CkeyAPIError("CKEY returned an image that is too large to save.")
-                    chunks.append(chunk)
-                return b"".join(chunks)
+            async with self._limit:
+                async with self._session.get(url, allow_redirects=False) as response:
+                    if not 200 <= response.status < 300:
+                        raise CkeyAPIError(f"Couldn't download a generated image ({response.status}).")
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in response.content.iter_chunked(1024 * 1024):
+                        total += len(chunk)
+                        if total > MAX_OUTPUT_BYTES:
+                            raise CkeyAPIError("CKEY returned an image that is too large to save.")
+                        chunks.append(chunk)
+                    return b"".join(chunks)
         except (aiohttp.ClientError, asyncio.TimeoutError) as error:
             raise CkeyAPIError("Couldn't download the generated image from CKEY.") from error
 

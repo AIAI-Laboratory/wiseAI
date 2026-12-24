@@ -1,5 +1,8 @@
+import asyncio
 import unittest
+from unittest.mock import patch
 
+from app.ckey_api import CkeyAPIError, CkeyClient
 from app.image_requests import build_chat_request, build_image_request, image_endpoint, image_size
 
 
@@ -66,8 +69,84 @@ class CkeyRequestTests(unittest.TestCase):
         self.assertEqual(payload["messages"][0]["role"], "system")
         self.assertEqual(payload["messages"][1]["content"][1]["image_url"]["url"], "data:image/jpeg;base64,aW1n")
 
+    def test_four_by_five_aspect_maps_to_exact_vertical_dimensions(self) -> None:
+        self.assertEqual(image_size("4:5", "1k"), "1024x1280")
+        self.assertEqual(image_size("4:5", "2k"), "2048x2560")
+
     def test_auto_edit_uses_input_dimensions(self) -> None:
         self.assertEqual(image_size("auto", "1k", (900, 1600)), "768x1360")
+
+
+class CkeyConcurrencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_provider_timeout_allows_slow_image_requests(self) -> None:
+        client = CkeyClient()
+        with patch("app.ckey_api.aiohttp.ClientSession") as session_factory:
+            await client.start()
+        timeout = session_factory.call_args.kwargs["timeout"]
+        self.assertEqual(timeout.total, 600)
+        self.assertEqual(timeout.sock_connect, 30)
+
+    async def test_provider_error_includes_endpoint_for_edit_route_fallback(self) -> None:
+        class Response:
+            status = 404
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return None
+
+            async def json(self, content_type=None):
+                return {"error": {"message": "Not Found"}}
+
+        class Session:
+            def post(self, *_args, **_kwargs):
+                return Response()
+
+        client = CkeyClient()
+        client.api_key = "mock-key"
+        client.base_url = "https://provider.invalid/v1"
+        client._session = Session()
+        client._limit = asyncio.Semaphore(2)
+
+        with self.assertRaisesRegex(CkeyAPIError, r"/images/edits.*404"):
+            await client._post("/images/edits", form=None, body={"prompt": "test"})
+
+    async def test_post_requests_obey_the_client_concurrency_limit(self) -> None:
+        tracker = {"active": 0, "peak": 0}
+
+        class Response:
+            status = 200
+
+            async def __aenter__(self):
+                tracker["active"] += 1
+                tracker["peak"] = max(tracker["peak"], tracker["active"])
+                await asyncio.sleep(0.001)
+                return self
+
+            async def __aexit__(self, *_args):
+                tracker["active"] -= 1
+
+            async def json(self, content_type=None):
+                return {"ok": True}
+
+        class Session:
+            def post(self, *_args, **_kwargs):
+                return Response()
+
+        client = CkeyClient()
+        client.api_key = "mock-key"
+        client.base_url = "https://provider.invalid/v1"
+        client._session = Session()
+        client._limit = asyncio.Semaphore(2)
+
+        responses = await asyncio.gather(*(
+            client._post("images/generations", body={"prompt": str(index)})
+            for index in range(5)
+        ))
+
+        self.assertEqual(len(responses), 5)
+        self.assertEqual(tracker["peak"], 2)
 
 
 if __name__ == "__main__":

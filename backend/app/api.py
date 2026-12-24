@@ -491,6 +491,7 @@ async def campaign(body: CampaignBody) -> dict:
         plan = campaign_tools.parse_plan(
             await ckey_client.enhance(plan_prompt, [Path(asset["path"]) for asset in assets], instructions),
             explicit_banner_copy=generation_prompts.extract_explicit_banner_copy(prompt),
+            product_text=product_text,
         )
     except campaign_tools.CampaignPlanError as error:
         raise HTTPException(502, str(error)) from error

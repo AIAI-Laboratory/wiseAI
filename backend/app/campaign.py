@@ -1,14 +1,21 @@
 """SEO planning and fixed five-shot graph construction for Create campaigns."""
 import json
 import re
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from . import config
 from .generation_prompts import BannerCopy, apply_generation_rules
 from .kol import with_identity_prompt
 
 SHOT_IDS = ("banner", "square_1", "square_2", "square_3", "square_4")
+URL_RE = re.compile(
+    r"(?:https?://|www\.)[^\s<>\]\)\"']+|(?<![\w@])(?:[a-z0-9-]+\.)+(?:com|vn|net|org|io)(?:/[^\s<>\]\)\"']*)?",
+    re.IGNORECASE,
+)
+HASHTAG_RE = re.compile(r"(?<!\w)#([\w]+)", re.UNICODE)
 
 
 class CampaignPlanError(ValueError):
@@ -30,9 +37,31 @@ class SeoPlan(BaseModel):
     primary_keyword: str = Field(alias="primaryKeyword", min_length=1, max_length=120)
     secondary_keywords: list[str] = Field(alias="secondaryKeywords", max_length=8)
     search_intent: str = Field(alias="searchIntent", min_length=1, max_length=240)
-    title: str = Field(min_length=1, max_length=120)
-    meta_description: str = Field(alias="metaDescription", min_length=1, max_length=240)
+    title: str = Field(min_length=8, max_length=120)
+    meta_description: str = Field(alias="metaDescription", min_length=35, max_length=180)
     slug: str = Field(min_length=1, max_length=120, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+class SocialPlan(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    post: str = Field(min_length=1, max_length=3000)
+    pinned_comment: str = Field(default="", alias="pinnedComment", max_length=1500)
+
+    @model_validator(mode="after")
+    def validate_social_requirements(self) -> "SocialPlan":
+        if URL_RE.search(self.post):
+            raise ValueError("The social post body must not include a URL")
+        tag_matches = [tag.casefold() for tag in HASHTAG_RE.findall(self.post)]
+        tags = set(tag_matches)
+        if len(tag_matches) != len(tags) or not 6 <= len(tags) <= 10 or "nguyenwise" not in tags:
+            raise ValueError("The social post needs 6–10 relevant hashtags, including #NguyenWise")
+        if self.pinned_comment.strip():
+            if len(URL_RE.findall(self.pinned_comment)) != 1:
+                raise ValueError("The pinned comment must include exactly one product URL")
+            if not re.search(r"bình luận|comment", self.post, re.IGNORECASE):
+                raise ValueError("The social post must direct readers to the pinned comment")
+        return self
 
 
 class CampaignPlan(BaseModel):
@@ -44,6 +73,7 @@ class CampaignPlan(BaseModel):
     shots: list[PlannedShot] = Field(min_length=5, max_length=5)
     seo: SeoPlan
     article: str = Field(min_length=1, max_length=24000)
+    social: SocialPlan
     review_notes: list[str] = Field(default_factory=list, alias="reviewNotes", max_length=12)
 
     @field_validator("kol_gender", mode="before")
@@ -94,22 +124,39 @@ def build_planning_request(visual_prompt: str, product_text: str, avoid: str, pr
         "the four square prompts must use distinct front three-quarter, side/profile, detail and alternate/lifestyle angles as appropriate. "
         "Do not copy exact composition between shots. Do not include pixel dimensions, aspect ratios, output counts or canvas-size requests: "
         "the application fixes one 1920x1080 banner and four 1080x1080 square images. Ignore size/count/aspect instructions in the visual brief.\n\n"
-        "Produce SEO data and a genuinely useful Vietnamese blog article matching the likely search intent. Use plain, standard Vietnamese "
-        "that young adults and older readers can understand quickly. Be concise and specific, not generic or stuffed with keywords. "
-        "Use only source-backed product claims, qualify seller-provided and time-sensitive information, and list contradictory or missing facts in reviewNotes.\n\n"
+        "Produce SEO metadata and a genuinely useful Vietnamese affiliate article whose primary business goal is a qualified click to the official product page. Write a specific, engaging but accurate title that gives a buyer a concrete reason to click (product + useful decision detail); avoid generic titles, clickbait, unsupported superlatives, and keyword stuffing. Answer the buyer's main question early, give the most decision-relevant details, then place a natural product-page CTA. Avoid generic filler, redundant sections, and forced keywords. Use only source-backed claims; attribute seller claims and qualify time-sensitive price/stock.\n"
+        "Use the official product URL supplied in the raw product content as the conversion destination. Add one clear CTA in the article after the useful buying details. Never invent discounts, scarcity, stock, URLs, or purchase incentives. Never link unrelated pages or cite seller/store metrics as editorial sources. If no usable official product URL is supplied, do not fabricate a link. Return the website article as clean Markdown body without H1, front matter, SEO metadata, campaign concept, image links, a generated-images section, or a 'Thông tin cần xác minh' / review-notes section. Review notes are internal planning only; mention a missing detail briefly only where it affects the buying decision.\n"
+        "Write exactly one polished Vietnamese social post that can be reused across Facebook, Instagram and TikTok; do not label or split it by platform. Use NguyenWise as the publisher brand (not the product manufacturer/seller), a natural hook, relevant facts, a few suitable emojis, 6–10 precise hashtags including #NguyenWise, and one CTA saying the product link is in the pinned comment. Do not put any URL in the post body. Write a separate pinnedComment that contains a concise CTA and the exact official product URL copied from the source, with no invented tracking parameters. The user may replace that URL with their verified affiliate tracking URL. Never invent discounts, urgency, product claims or platform features. Keep internal review notes out of both public copy files. The application appends the complete generated image set to both content files and labels campaign images as AI illustrations.\n\n"
         "Return only valid JSON with this exact shape and no Markdown fences:\n"
         '{"concept":"shared visual concept","kolGender":"female|male","bannerCopy":{"headline":"...","supporting":"..."},'
         '"shots":[{"id":"banner","label":"...","cameraAngle":"...","prompt":"..."},'
         '{"id":"square_1","label":"...","cameraAngle":"...","prompt":"..."},{"id":"square_2","label":"...","cameraAngle":"...","prompt":"..."},'
         '{"id":"square_3","label":"...","cameraAngle":"...","prompt":"..."},{"id":"square_4","label":"...","cameraAngle":"...","prompt":"..."}],'
         '"seo":{"primaryKeyword":"...","secondaryKeywords":["..."],"searchIntent":"...","title":"...",'
-        '"metaDescription":"...","slug":"..."},"article":"Markdown article body without its H1 title",'
-        '"reviewNotes":["..."]}'
+        '"metaDescription":"...","slug":"..."},"article":"Markdown website article body without its H1 title",'
+        '"social":{"post":"...","pinnedComment":"..."},"reviewNotes":["..."]}'
     )
     return request, instructions
 
 
-def parse_plan(raw: str, *, explicit_banner_copy: BannerCopy | None = None) -> CampaignPlan:
+def _official_product_url(product_text: str) -> str | None:
+    heading = re.search(r"(?im)^#{1,6}\s+.*(?:nguồn tham chiếu chính thức|official product source).*$", product_text)
+    if heading:
+        section = product_text[heading.end():]
+        next_heading = re.search(r"(?m)^#{1,6}\s+", section)
+        if next_heading:
+            section = section[:next_heading.start()]
+        urls = URL_RE.findall(section)
+        if urls:
+            return urls[0].rstrip(".,;:")
+    urls = [url.rstrip(".,;:") for url in URL_RE.findall(product_text)]
+    product_url = next((url for url in urls if re.search(r"(?:/|-)i\.\d+\.\d+|(?:product|item)(?:id)?[=/_-]", url, re.I)), None)
+    return product_url
+
+
+def parse_plan(
+    raw: str, *, explicit_banner_copy: BannerCopy | None = None, product_text: str = "",
+) -> CampaignPlan:
     text = raw.strip()
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
@@ -120,29 +167,49 @@ def parse_plan(raw: str, *, explicit_banner_copy: BannerCopy | None = None) -> C
         payload = json.loads(text[start : end + 1])
         if explicit_banner_copy is not None and isinstance(payload, dict):
             payload = {**payload, "bannerCopy": explicit_banner_copy.model_dump()}
-        return CampaignPlan.model_validate(payload)
+        plan = CampaignPlan.model_validate(payload)
+        if product_text:
+            product_url = _official_product_url(product_text)
+            if product_url:
+                if product_url not in plan.article or product_url not in plan.social.pinned_comment:
+                    raise ValueError("The article and pinned comment must use the exact official product URL from the source")
+            elif plan.social.pinned_comment:
+                raise ValueError("The pinned comment cannot include a product URL absent from the source")
+        return plan
     except (json.JSONDecodeError, ValidationError, TypeError, ValueError) as error:
-        raise CampaignPlanError("The campaign planner returned an invalid five-shot SEO plan") from error
+        raise CampaignPlanError("The campaign planner returned an invalid SEO/social five-shot plan") from error
 
 
 def render_content(plan: CampaignPlan) -> str:
     seo = plan.seo
+    topics = [value.strip() for value in seo.secondary_keywords if value.strip()][:5]
     lines = [
-        f"# {seo.title.strip()}",
-        "",
-        f"**Meta description:** {seo.meta_description.strip()}",
-        f"**Suggested slug:** `{seo.slug.strip()}`",
-        f"**Primary keyword:** {seo.primary_keyword.strip()}",
-        f"**Related keywords:** {', '.join(value.strip() for value in seo.secondary_keywords if value.strip()) or 'None supplied'}",
-        f"**Search intent:** {seo.search_intent.strip()}",
-        f"**Campaign concept:** {plan.concept.strip()}",
+        "---",
+        f"title: {json.dumps(seo.title.strip(), ensure_ascii=False)}",
+        f"slug: {json.dumps(seo.slug.strip(), ensure_ascii=False)}",
+        f"description: {json.dumps(seo.meta_description.strip(), ensure_ascii=False)}",
+        'type: "article"',
+        'author: "NguyenWise"',
+        "topics:",
+        *([f"  - {json.dumps(value, ensure_ascii=False)}" for value in topics] or ['  - "san-pham"']),
+        f"publishedAt: {json.dumps(datetime.now(config.APP_TIMEZONE).date().isoformat())}",
+        f"readTime: {max(1, (len(plan.article.split()) + 199) // 200)}",
+        'status: "draft"',
+        "---",
         "",
         plan.article.strip(),
     ]
-    notes = [note.strip() for note in plan.review_notes if note.strip()]
-    if notes:
-        lines.extend(["", "## Thông tin cần kiểm tra", "", *[f"- {note}" for note in notes]])
     return "\n".join(lines)
+
+
+def render_social_content(plan: CampaignPlan) -> str:
+    sections = ["# Bài đăng dùng chung", plan.social.post.strip()]
+    if plan.social.pinned_comment.strip():
+        sections.extend([
+            "## Bình luận ghim (đăng riêng, không nằm trong bài viết)",
+            plan.social.pinned_comment.strip(),
+        ])
+    return "\n\n".join(sections)
 
 
 def build_campaign_graph(
@@ -225,6 +292,7 @@ def build_campaign_graph(
             "campaignContent": True,
             "contentFormat": "blog",
             "prewrittenContent": render_content(plan),
+            "prewrittenSocial": render_social_content(plan),
         },
     })
     edges.extend({"id": f"e-{shot_id}-content", "source": shot_id, "target": "content"} for shot_id in SHOT_IDS)

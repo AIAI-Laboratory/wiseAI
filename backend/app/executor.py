@@ -120,9 +120,25 @@ def slug(text: str, limit: int = 40) -> str:
     return re.sub(r"[\W_]+", "-", plain.lower())[:limit].strip("-") or "image"
 
 
-def result_filename(prompt: str, node_id: str, variation: int, created_at: datetime | None = None) -> str:
+def result_filename(
+    prompt: str,
+    node_id: str,
+    variation: int,
+    created_at: datetime | None = None,
+    *,
+    shot_id: str | None = None,
+    shot_label: str | None = None,
+) -> str:
     timestamp = created_at or datetime.now(config.APP_TIMEZONE)
-    return f"{slug(prompt)}-{timestamp.strftime('%Y%m%d-%H%M%S')}-{slug(node_id, 20)}-{variation}.png"
+    timestamp_text = timestamp.strftime("%Y%m%d-%H%M%S")
+    if shot_id == "banner":
+        return f"00_banner_{timestamp_text}-{variation}.png"
+    shot_match = re.fullmatch(r"(?:square|variation)_(\d+)", shot_id or "")
+    if shot_match:
+        order = int(shot_match.group(1))
+        label = slug(shot_label or shot_id or "shot", 40)
+        return f"{order:02d}_{label}-{timestamp_text}-{variation}.png"
+    return f"{slug(prompt)}-{timestamp_text}-{slug(node_id, 20)}-{variation}.png"
 
 
 def asset_name(asset: dict) -> str:
@@ -175,29 +191,65 @@ def save_campaign_manifest(folder: Path, images: list[dict], content_format: str
 
 
 def _campaign_image_alt(image: dict) -> str:
-    parts = [str(image.get("shotLabel") or "Campaign image")]
-    if image.get("cameraAngle"):
-        parts.append(str(image["cameraAngle"]))
-    return re.sub(r"\s+", " ", " — ".join(parts)).replace("]", "").strip()
+    label = str(image.get("shotLabel") or "Ảnh minh họa chiến dịch")
+    return re.sub(r"\s+", " ", label).replace("]", "").strip()
+
+
+def _with_campaign_banner(text: str, banner: dict | None) -> str:
+    content = text.strip()
+    if not banner:
+        return content
+    reference = (
+        f"![Ảnh minh họa do AI tạo: {_campaign_image_alt(banner)}](./{banner['file']})\n\n"
+        "*Ảnh minh họa được tạo bằng AI, không phải ảnh sản phẩm thật. Hãy đối chiếu với ảnh shop.*\n\n"
+    )
+    if content.startswith("---\n"):
+        front_matter_end = content.find("\n---\n", 4)
+        if front_matter_end >= 0:
+            insert_at = front_matter_end + len("\n---\n")
+            return content[:insert_at] + "\n\n" + reference + content[insert_at:].lstrip("\n")
+    return reference + content
 
 
 def save_campaign_content(folder: Path, text: str, images: list[dict]) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     image_rows = _campaign_image_rows(images)
-    references = "\n".join(
-        f"![{_campaign_image_alt(image)}](./{image['file']})" for image in image_rows
+    banner = next((image for image in image_rows if image.get("shotId") == "banner"), None)
+    supporting_images = [image for image in image_rows if image is not banner]
+    supporting_references = "\n".join(
+        f"![Ảnh minh họa do AI tạo: {_campaign_image_alt(image)}](./{image['file']})"
+        for image in supporting_images
     )
-    content = text.strip()
-    if references:
-        content += f"\n\n## Generated images\n\n{references}"
+    content = _with_campaign_banner(text, banner)
+    if supporting_references:
+        content += f"\n\n## Bộ ảnh minh họa\n\nCác hình dưới đây được tạo bằng AI để minh họa chiến dịch; hãy đối chiếu sản phẩm thật với ảnh trên trang bán hàng.\n\n{supporting_references}"
     path = folder / "content.md"
     path.write_text(content + "\n", encoding="utf-8")
     return path
 
 
-def save_campaign_files(folder: Path, text: str, images: list[dict], content_format: str) -> tuple[Path, Path]:
+def save_campaign_social(folder: Path, text: str, images: list[dict]) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    image_rows = _campaign_image_rows(images)
+    references = "\n".join(
+        f"![Ảnh minh họa do AI tạo: {_campaign_image_alt(image)}](./{image['file']})"
+        for image in image_rows
+    )
+    content = text.strip()
+    if references:
+        content += f"\n\n## Bộ ảnh đính kèm\n\nToàn bộ ảnh dưới đây là ảnh minh họa được tạo bằng AI.\n\n{references}"
+    path = folder / "social.md"
+    path.write_text(content + "\n", encoding="utf-8")
+    return path
+
+
+def save_campaign_files(
+    folder: Path, text: str, images: list[dict], content_format: str, social_text: str = "",
+) -> tuple[Path, Path]:
     manifest_path = save_campaign_manifest(folder, images, content_format)
     content_path = save_campaign_content(folder, text, images)
+    if social_text.strip():
+        save_campaign_social(folder, social_text, images)
     return content_path, manifest_path
 
 
@@ -468,10 +520,10 @@ class Executor:
             )
         elif node["type"] == "caption":
             result = str(data.get("prewrittenContent") or "").strip()
+            social = str(data.get("prewrittenSocial") or "").strip()
             if not campaign_content or not result:
-                raise GraphError("The campaign plan has no SEO article to save")
-            save_campaign_manifest(folder, inputs, "blog")
-            save_campaign_content(folder, result, inputs)
+                raise GraphError("The campaign plan has no website article to save")
+            save_campaign_files(folder, result, inputs, "blog", social)
             db.execute("UPDATE runs SET done = done + 1 WHERE id = ?", (run_id,))
             self._set_node(run_id, node_id, status="done", progress=1.0, result=result, finished_at=time.time())
             self.publish_run(run_id)
@@ -523,7 +575,13 @@ class Executor:
                 if node["type"] == "removeBackground":
                     filename = f"{slug(Path(asset_json(inputs[0])['name']).stem, 60)}-cutout.png"
                 else:
-                    filename = result_filename(prompt, node_id, seed)
+                    filename = result_filename(
+                        prompt,
+                        node_id,
+                        seed,
+                        shot_id=data.get("campaignShotId") or data.get("batchShotId"),
+                        shot_label=data.get("campaignShotLabel") or data.get("batchShotLabel"),
+                    )
                 target, width, height, alpha = await asyncio.to_thread(
                     files.save_result, image_bytes, folder, filename, meta, transparent, target_size,
                 )

@@ -26,6 +26,17 @@ class NodeUnitsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("gen-1", banner)
         self.assertIn("gen-2", square)
 
+    def test_campaign_shot_filenames_sort_banner_then_numbered_squares(self) -> None:
+        timestamp = datetime(2025, 1, 1, 12, 0, 0)
+        banner = result_filename("Prompt", "banner", 1, timestamp, shot_id="banner", shot_label="Hero banner")
+        square_1 = result_filename("Prompt", "square_1", 1, timestamp, shot_id="square_1", shot_label="Square 1")
+        square_4 = result_filename("Prompt", "square_4", 1, timestamp, shot_id="square_4", shot_label="Square 4")
+
+        self.assertTrue(banner.startswith("00_banner_"))
+        self.assertTrue(square_1.startswith("01_"))
+        self.assertTrue(square_4.startswith("04_"))
+        self.assertEqual(sorted([square_4, banner, square_1]), [banner, square_1, square_4])
+
     async def test_advance_queues_all_independent_image_nodes_together(self) -> None:
         image_node = {"id": "in1", "type": "image", "data": {"asset": "source"}}
         generated = [

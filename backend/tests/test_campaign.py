@@ -30,6 +30,10 @@ def plan_json() -> str:
             "slug": "serum-duong-sang-thong-tin-can-biet",
         },
         "article": "## Thành phần được công bố\n\nNội dung dễ hiểu.",
+        "social": {
+            "post": "NguyenWise giới thiệu mẫu mới. Link ở bình luận ghim. #NguyenWise #Peinn #Bikini #BikiniNu #DoBoiNu #ThoiTrangBien",
+            "pinnedComment": "",
+        },
         "reviewNotes": ["Verify the full ingredient list."],
     }, ensure_ascii=False)
 
@@ -90,7 +94,14 @@ class CampaignTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all("Do not add any new typography" in nodes[shot]["data"]["prompt"] for shot in SHOT_IDS[1:]))
         self.assertEqual(len({nodes[shot]["data"]["prompt"] for shot in SHOT_IDS}), 5)
         self.assertFalse(any(edge["source"] in SHOT_IDS and edge["target"] in SHOT_IDS for edge in captured["graph"]["edges"]))
-        self.assertTrue(nodes["content"]["data"]["prewrittenContent"].startswith("# Serum dưỡng sáng"))
+        content = nodes["content"]["data"]["prewrittenContent"]
+        self.assertTrue(content.startswith("---\ntitle: \"Serum dưỡng sáng: thông tin cần biết\""))
+        self.assertIn('status: "draft"', content)
+        self.assertIn("## Thành phần được công bố", content)
+        self.assertNotIn("Thông tin cần xác minh", content)
+        self.assertNotIn("Campaign concept:", content)
+        self.assertIn("NguyenWise giới thiệu", nodes["content"]["data"]["prewrittenSocial"])
+        self.assertNotIn("## Bình luận ghim", nodes["content"]["data"]["prewrittenSocial"])
         self.assertTrue(all(any(edge["source"] == shot and edge["target"] == "content" for edge in captured["graph"]["edges"]) for shot in SHOT_IDS))
         self.assertEqual(captured["kwargs"]["folder"], str(folder))
 
@@ -142,14 +153,20 @@ class CampaignTests(unittest.IsolatedAsyncioTestCase):
                 {"path": str(folder / "square.png"), "width": 1080, "height": 1080,
                  "meta": {"campaignShotId": "square_1", "campaignShotLabel": "Front three-quarter", "campaignCameraAngle": "eye level"}},
             ]
-            article = "# SEO title\n\nMeta description and useful article body."
-            content_file, manifest_file = executor.save_campaign_files(folder, article, images, "blog")
+            article = '---\ntitle: "SEO title"\nslug: "seo-title"\ndescription: "Useful product article description, concise and human readable."\ntype: "article"\nstatus: "draft"\n---\n\nUseful article body.'
+            social = "# Social posts\n\n## Facebook\nCaption with CTA"
+            content_file, manifest_file = executor.save_campaign_files(folder, article, images, "blog", social)
             content = content_file.read_text(encoding="utf-8")
+            social_content = (folder / "social.md").read_text(encoding="utf-8")
             manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
 
-        self.assertIn(article, content)
-        self.assertIn("![Wide hero — low hero](./banner.png)", content)
-        self.assertIn("![Front three-quarter — eye level](./square.png)", content)
+        banner_reference = "![Ảnh minh họa do AI tạo: Wide hero](./banner.png)"
+        self.assertIn(banner_reference, content)
+        self.assertLess(content.index(banner_reference), content.index("Useful article body."))
+        self.assertIn("![Ảnh minh họa do AI tạo: Front three-quarter](./square.png)", content)
+        self.assertIn("![Ảnh minh họa do AI tạo: Wide hero](./banner.png)", social_content)
+        self.assertIn("## Facebook", social_content)
+        self.assertIn("Caption with CTA", social_content)
         self.assertEqual([row["file"] for row in manifest["images"]], ["banner.png", "square.png"])
         self.assertEqual(manifest["images"][0]["shotId"], "banner")
         self.assertEqual(manifest["images"][0]["cameraAngle"], "low hero")
@@ -165,9 +182,11 @@ class CampaignTests(unittest.IsolatedAsyncioTestCase):
                 "nodes": [
                     {"id": "banner", "type": "generate", "data": {}},
                     {"id": "content", "type": "caption", "data": {
-                        "prompt": "Save the prewritten SEO article.",
+                        "prompt": "Save the prewritten content files.",
                         "product": "Product facts", "platform": "general", "contentFormat": "blog",
-                        "campaignContent": True, "prewrittenContent": "# SEO title\n\n## Article\nUseful content.",
+                        "campaignContent": True,
+                        "prewrittenContent": '---\ntitle: "SEO title"\nslug: "seo-title"\ndescription: "Useful product article description, concise and human readable."\ntype: "article"\nstatus: "draft"\n---\n\n## Article\nUseful content.',
+                        "prewrittenSocial": "# Social posts\n\n## Facebook\nCaption with CTA",
                     }},
                 ],
                 "edges": [{"source": "banner", "target": "content"}],
@@ -186,11 +205,13 @@ class CampaignTests(unittest.IsolatedAsyncioTestCase):
                  patch.object(executor.executor, "publish_run"):
                 await executor.executor._execute("run-campaign", "content")
 
-            self.assertIn("# SEO title", (folder / "content.md").read_text(encoding="utf-8"))
+            self.assertIn('title: "SEO title"', (folder / "content.md").read_text(encoding="utf-8"))
             self.assertTrue((folder / "images.json").is_file())
-            self.assertIn("![Wide hero — low hero](./product.png)", (folder / "content.md").read_text(encoding="utf-8"))
+            self.assertTrue((folder / "social.md").is_file())
+            self.assertIn("![Ảnh minh họa do AI tạo: Wide hero](./product.png)", (folder / "content.md").read_text(encoding="utf-8"))
             mocked_enhance.assert_not_awaited()
-            self.assertEqual(set_node.call_args.kwargs["result"], "# SEO title\n\n## Article\nUseful content.")
+            self.assertIn('title: "SEO title"', set_node.call_args.kwargs["result"])
+            self.assertIn("## Article\nUseful content.", set_node.call_args.kwargs["result"])
 
     async def test_missing_preplanned_article_fails_without_calling_provider(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -200,7 +221,7 @@ class CampaignTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(executor.db, "one", return_value={"graph": json.dumps(graph), "folder": tmp}), \
                  patch.object(executor, "save_folder", side_effect=Path), \
                  patch.object(executor.ckey_client, "enhance", new_callable=AsyncMock) as enhance:
-                with self.assertRaisesRegex(GraphError, "no SEO article"):
+                with self.assertRaisesRegex(GraphError, "no website article"):
                     await executor.executor._execute("run-campaign", "content")
             enhance.assert_not_awaited()
 

@@ -27,6 +27,10 @@ def valid_plan() -> dict:
             "slug": "serum-duong-sang-thanh-phan-cach-chon",
         },
         "article": "## Thành phần được công bố\n\nBài viết rõ ràng, dễ đọc.",
+        "social": {
+            "post": "NguyenWise giới thiệu mẫu mới. Link ở bình luận ghim. #NguyenWise #Peinn #Bikini #BikiniNu #DoBoiNu #ThoiTrangBien",
+            "pinnedComment": "Xem sản phẩm: https://example.com/item",
+        },
         "reviewNotes": ["Verify the full ingredient list."],
     }
 
@@ -74,6 +78,9 @@ class CampaignPlanTests(unittest.TestCase):
         self.assertIn("Uploaded product images are authoritative", instructions)
         self.assertIn("bannerCopy", instructions)
         self.assertIn("no added text", instructions)
+        self.assertIn("exactly one polished Vietnamese social post", instructions)
+        self.assertIn("Do not put any URL in the post body", instructions)
+        self.assertIn("#NguyenWise", instructions)
 
     def test_parse_campaign_plan_requires_five_ordered_shots_and_seo_fields(self) -> None:
         plan = campaign.parse_plan(json.dumps(valid_plan(), ensure_ascii=False))
@@ -105,6 +112,44 @@ class CampaignPlanTests(unittest.TestCase):
         repeated_prompt["shots"][4]["prompt"] = repeated_prompt["shots"][0]["prompt"]
         with self.assertRaises(campaign.CampaignPlanError):
             campaign.parse_plan(json.dumps(repeated_prompt, ensure_ascii=False))
+
+        short_title = valid_plan()
+        short_title["seo"]["title"] = "Bikini"
+        with self.assertRaises(campaign.CampaignPlanError):
+            campaign.parse_plan(json.dumps(short_title, ensure_ascii=False))
+
+    def test_product_cta_urls_must_match_official_source_and_social_body_is_link_free(self) -> None:
+        product_url = "https://shop.example/products/peinn-bikini-42"
+        product_text = f"### 11. Nguồn tham chiếu chính thức\n* Trang sản phẩm: [Peinn]({product_url})"
+        payload = valid_plan()
+        payload["article"] += f"\n\n[Xem sản phẩm]({product_url})"
+        payload["social"]["pinnedComment"] = f"Xem sản phẩm: {product_url}"
+
+        plan = campaign.parse_plan(json.dumps(payload, ensure_ascii=False), product_text=product_text)
+        self.assertIn(product_url, plan.article)
+        self.assertIn(product_url, plan.social.pinned_comment)
+
+        wrong_comment_url = valid_plan()
+        wrong_comment_url["article"] += f"\n\n[Xem sản phẩm]({product_url})"
+        wrong_comment_url["social"]["pinnedComment"] = "Xem sản phẩm: https://other.example/item"
+        with self.assertRaises(campaign.CampaignPlanError):
+            campaign.parse_plan(json.dumps(wrong_comment_url, ensure_ascii=False), product_text=product_text)
+
+        wrong_article_url = valid_plan()
+        wrong_article_url["article"] += "\n\n[Xem sản phẩm](https://other.example/item)"
+        wrong_article_url["social"]["pinnedComment"] = f"Xem sản phẩm: {product_url}"
+        with self.assertRaises(campaign.CampaignPlanError):
+            campaign.parse_plan(json.dumps(wrong_article_url, ensure_ascii=False), product_text=product_text)
+
+        missing_brand = valid_plan()
+        missing_brand["social"]["post"] = "Mẫu mới. Link ở bình luận ghim. #Peinn #Bikini #BikiniNu #DoBoiNu #ThoiTrangBien #DiBien"
+        with self.assertRaises(campaign.CampaignPlanError):
+            campaign.parse_plan(json.dumps(missing_brand, ensure_ascii=False))
+
+        url_in_post = valid_plan()
+        url_in_post["social"]["post"] += " https://other.example/item"
+        with self.assertRaises(campaign.CampaignPlanError):
+            campaign.parse_plan(json.dumps(url_in_post, ensure_ascii=False))
 
     def test_explicit_user_banner_copy_overrides_planner_rewording(self) -> None:
         payload = valid_plan()
@@ -140,7 +185,9 @@ class CampaignPlanTests(unittest.TestCase):
         self.assertEqual(len({node["data"]["prompt"] for node in generated}), 5)
         self.assertFalse(any(edge["source"] in SHOT_IDS and edge["target"] in SHOT_IDS for edge in graph["edges"]))
         self.assertEqual(nodes["content"]["data"]["contentFormat"], "blog")
-        self.assertTrue(nodes["content"]["data"]["prewrittenContent"].startswith("# "))
+        self.assertTrue(nodes["content"]["data"]["prewrittenContent"].startswith("---\ntitle:"))
+        self.assertIn("# Bài đăng dùng chung", nodes["content"]["data"]["prewrittenSocial"])
+        self.assertIn("## Bình luận ghim", nodes["content"]["data"]["prewrittenSocial"])
         self.assertTrue(all(any(edge["source"] == shot and edge["target"] == "content" for edge in graph["edges"]) for shot in SHOT_IDS))
 
     def test_graph_appends_kol_identity_lock_after_product_references(self) -> None:
@@ -161,14 +208,20 @@ class CampaignPlanTests(unittest.TestCase):
         self.assertTrue(all("Preserve the same adult person's face and body proportions" in node["data"]["prompt"] for node in generated))
         self.assertTrue(all("hairstyle and makeup may change" in node["data"]["prompt"].lower() for node in generated))
 
-    def test_rendered_content_has_seo_metadata_and_review_notes(self) -> None:
+    def test_rendered_website_and_social_content_keep_editorial_notes_private(self) -> None:
         plan = campaign.parse_plan(json.dumps(valid_plan(), ensure_ascii=False))
         content = campaign.render_content(plan)
+        social = campaign.render_social_content(plan)
 
-        self.assertIn("serum dưỡng sáng", content)
-        self.assertIn("Meta description", content)
-        self.assertIn("Thông tin cần kiểm tra", content)
-        self.assertIn("Verify the full ingredient list.", content)
+        self.assertIn('title: "Serum dưỡng sáng: thành phần và cách chọn"', content)
+        self.assertIn('type: "article"', content)
+        self.assertIn('status: "draft"', content)
+        self.assertNotIn("Thông tin cần xác minh", content)
+        self.assertNotIn("Verify the full ingredient list.", content)
+        self.assertIn("# Bài đăng dùng chung", social)
+        self.assertIn("#NguyenWise", social)
+        self.assertIn("## Bình luận ghim", social)
+        self.assertNotIn("https://example.com/item", social.split("## Bình luận ghim", 1)[0])
 
 
 if __name__ == "__main__":

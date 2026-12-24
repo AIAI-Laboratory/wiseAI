@@ -53,7 +53,7 @@ For `/api/create` with `count` greater than one, CKEY plans distinct prompts and
 | `count` | integer 1–5 | `5` | Outputs; values above one are separately prompted and run concurrently. A single banner/poster brief also gets copy planning. Five means one banner and four squares |
 | `transparent` | boolean | `false` | Requests transparent PNG background |
 | `avoid` | string up to 4,000 chars | `""` | Appended as natural-language `Avoid:` prompt text |
-| `folder` | absolute path or `null` | `null` | Base save destination; null uses project `outputs/`. New runs save under `YYYY-MM-DD/run-HH-MM-SS-microseconds-id/` below this folder |
+| `folder` | absolute path or `null` | `null` | Base save destination; null uses project `outputs/`. New runs save under `YYYY-MM-DD/HH-MM-SS-microseconds-short-title-id/` below this folder |
 
 Legacy local-engine controls (seed, CFG, steps, sampler and scheduler) are not used. `/api/campaign` accepts the same generation fields plus required `productText` (1–32,000 chars); it applies fixed banner/square framing instead of the caller's aspect, size, count or transparency fields.
 

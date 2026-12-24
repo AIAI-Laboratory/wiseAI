@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from . import campaign as campaign_tools, config, content_profiles, db, files, generation_prompts, kol, prompt_batch
 from .events import broker
-from .executor import GraphError, asset_json, executor
+from .executor import GraphError, asset_json, executor, slug
 from .ckey_api import CkeyAPIError, ckey_client
 
 router = APIRouter(prefix="/api")
@@ -92,10 +92,15 @@ def run_folder(raw: str | None) -> str:
     return str(files.safe_dest(raw)) if raw else default_folder()
 
 
-def dated_run_folder(base: str, *, timestamp: datetime | None = None, run_id: str | None = None) -> Path:
+def dated_run_folder(
+    base: str, *, timestamp: datetime | None = None, run_id: str | None = None, label: str = "run",
+) -> Path:
     now = timestamp or datetime.now(config.APP_TIMEZONE)
     now = now.replace(tzinfo=config.APP_TIMEZONE) if now.tzinfo is None else now.astimezone(config.APP_TIMEZONE)
-    run_name = f"run-{now.strftime('%H-%M-%S-%f')}-{run_id or db.new_id()}"
+    title_slug = slug(label, 64)
+    if len(title_slug) > 48:
+        title_slug = title_slug[:48].rsplit("-", 1)[0]
+    run_name = f"{now.strftime('%H-%M-%S-%f')}-{title_slug}-{run_id or db.new_id()}"
     candidate = Path(base) / now.strftime("%Y-%m-%d") / run_name
     return files.safe_dest(str(candidate))
 
@@ -466,7 +471,7 @@ async def create(body: CreateBody) -> dict:
         })
         edges.extend({"id": f"e-{source}-{node_id}", "source": source, "target": node_id} for source in inputs)
     graph = {"nodes": nodes, "edges": edges}
-    folder = dated_run_folder(run_folder(body.folder))
+    folder = dated_run_folder(run_folder(body.folder), label=prompt.splitlines()[0])
     result = start_run(graph, kind="create", name=prompt.splitlines()[0][:80], folder=str(folder))
     return {**result, "folder": str(folder)}
 
@@ -503,7 +508,7 @@ async def campaign(body: CampaignBody) -> dict:
         [asset["id"] for asset in input_assets], plan, visual_prompt=prompt, quality=body.quality, avoid=body.avoid,
         identity_prompt=identity_prompt, product_reference_count=product_reference_count,
     )
-    folder = dated_run_folder(run_folder(body.folder))
+    folder = dated_run_folder(run_folder(body.folder), label=plan.seo.title)
     run_name = prompt.splitlines()[0][:70]
     result = start_run(graph, kind="create", name=f"Campaign · {run_name}", folder=str(folder))
     return {**result, "folder": str(folder)}
@@ -516,7 +521,8 @@ async def remove_background(body: RemoveBackgroundBody) -> dict:
                        {"id": "cut", "type": "removeBackground", "position": {"x": 340, "y": 0},
                         "data": {"folder": None, "quality": body.quality}}],
              "edges": [{"id": "e-in1", "source": "in1", "target": "cut"}]}
-    folder = dated_run_folder(run_folder(body.folder))
+    asset_name = Path(asset_json(asset)["name"]).stem
+    folder = dated_run_folder(run_folder(body.folder), label=asset_name)
     result = start_run(graph, kind="create", name=f"Remove background · {asset_json(asset)['name']}", folder=str(folder))
     return {**result, "folder": str(folder)}
 

@@ -63,7 +63,7 @@ ImageStudio/
 └── trash/              Legacy/default trash path for existing installations
 ```
 
-Generated PNGs are saved under the project `outputs/` folder by default with the prompt, CKEY model ID and settings in a `studio` metadata chunk. Each image, campaign, or background-removal run uses a unique `YYYY-MM-DD/run-HH-MM-SS-microseconds-id/` subfolder below its selected base. Product-copy text has a separate dated run folder. The default folder is pinned to this project location; the backend grants extra path access only to configured roots. Setup does not delete prior database records, generated images or old runtime directories.
+Generated PNGs are saved under the project `outputs/` folder by default with the prompt, CKEY model ID and settings in a `studio` metadata chunk. Each image, campaign, or background-removal run uses a unique `YYYY-MM-DD/HH-MM-SS-microseconds-short-title-id/` subfolder below its selected base; campaign folders use the SEO title, while other runs use the prompt or source filename. Product-copy text has a separate dated run folder. The default folder is pinned to this project location; the backend grants extra path access only to configured roots. Setup does not delete prior database records, generated images or old runtime directories.
 
 ## Configuration and privacy
 

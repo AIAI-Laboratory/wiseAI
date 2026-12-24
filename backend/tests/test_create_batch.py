@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -8,6 +9,14 @@ from app import api
 
 
 class CreateBatchTests(unittest.IsolatedAsyncioTestCase):
+    def test_run_folder_name_contains_local_date_time_and_compact_title(self) -> None:
+        timestamp = datetime(2025, 1, 2, 3, 4, 5, 123456)
+        with patch.object(api.files, "safe_dest", side_effect=Path):
+            folder = api.dated_run_folder("/safe/outputs", timestamp=timestamp, run_id="fixed-id", label="Bikini 2 mảnh Peinn phối khoen")
+
+        self.assertEqual(folder.parent.name, "2025-01-02")
+        self.assertEqual(folder.name, "03-04-05-123456-bikini-2-manh-peinn-phoi-khoen-fixed-id")
+
     async def test_five_images_create_distinct_independent_banner_and_square_nodes(self) -> None:
         folder = Path("/safe/outputs/2025-01-01/run-test")
         prompts = [f"Distinct composition {index}" for index in range(1, 6)]

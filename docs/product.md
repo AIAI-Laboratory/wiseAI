@@ -4,7 +4,7 @@ Image Studio has three screens: **Create**, **Activity** and **Library**.
 
 ## Create
 
-Type a prompt and press **Generate** (⌘↵, or Ctrl+Enter). Results appear in Recent and are saved in a new per-run folder under the selected save location, organized as `YYYY-MM-DD/run-HH-MM-SS-microseconds-id`. The same dated per-run folder behavior applies to Campaign and Remove background runs; existing files are not moved.
+Type a prompt and press **Generate** (⌘↵, or Ctrl+Enter). Results appear in Recent and are saved in a new per-run folder under the selected save location, organized as `YYYY-MM-DD/HH-MM-SS-microseconds-short-title-id` (for example, `2026-12-24/11-30-02-113365-bikini-peinn-phoi-khoen-Co3b9IPdCp84`). Campaign folders use the SEO title; Create and Remove background use a shortened prompt or source filename. Existing run folders are not moved.
 
 ### Edit and combine images
 

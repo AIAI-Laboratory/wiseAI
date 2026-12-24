@@ -304,10 +304,20 @@ async def file_info(path: str) -> dict:
 @router.post("/files/trash")
 async def trash(body: PathBody) -> dict:
     p = _image_file(body.path)
+    asset = db.one("SELECT id FROM assets WHERE path = ?", (str(p),))
+    if asset:
+        runs = db.all_rows("SELECT * FROM runs ORDER BY created_at DESC")
+        for run in runs:
+            nodes = db.all_rows("SELECT outputs FROM run_nodes WHERE run_id = ?", (run["id"],))
+            output_ids = {asset_id for node in nodes for asset_id in json.loads(node["outputs"])}
+            if asset["id"] in output_ids:
+                deleted = await delete_run(run["id"], permanent=True)
+                return {"id": None, "deletedPaths": deleted["deletedPaths"]}
+
     trash_id = await asyncio.to_thread(files.move_to_trash, p)
     db.execute("DELETE FROM assets WHERE path = ?", (str(p),))
     broker.publish("folder", {"path": str(p.parent)})
-    return {"id": trash_id}
+    return {"id": trash_id, "deletedPaths": [str(p)]}
 
 
 @router.post("/files/restore")
@@ -551,8 +561,23 @@ async def retry_run(run_id: str, body: RetryBody | None = None) -> dict:
         raise HTTPException(400, str(e)) from e
 
 
+def _prune_empty_run_directories(run_folder: Path) -> None:
+    """Remove an empty generated run folder and its empty dated parent, preserving non-image files."""
+    if not run_folder.name.startswith("run-"):
+        return
+    try:
+        run_folder.rmdir()
+    except OSError:
+        pass
+    try:
+        datetime.strptime(run_folder.parent.name, "%Y-%m-%d")
+        run_folder.parent.rmdir()
+    except (OSError, ValueError):
+        pass
+
+
 @router.delete("/runs/{run_id}")
-async def delete_run(run_id: str) -> dict:
+async def delete_run(run_id: str, permanent: bool = False) -> dict:
     run = get_run(run_id)
     if run["status"] in ("queued", "running"):
         await executor.cancel(run_id)
@@ -569,19 +594,27 @@ async def delete_run(run_id: str) -> dict:
             output_ids.update(json.loads(state["outputs"]))
 
     trash_ids = []
+    deleted_paths = []
+    run_folder = Path(run["folder"]).resolve()
     for asset_id in output_ids:
         asset = db.get_asset(asset_id)
         if not asset:
             continue
         path = Path(asset["path"])
-        if path.is_file():
+        deleted_paths.append(str(path))
+        if permanent and run_folder.name.startswith("run-") and path.resolve().parent == run_folder:
+            path.unlink(missing_ok=True)
+        elif not permanent and path.is_file():
             trash_ids.append(await asyncio.to_thread(files.move_to_trash, path))
-            broker.publish("folder", {"path": str(path.parent)})
         db.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
 
+    if permanent and run_folder.name.startswith("run-") and run_folder.is_dir():
+        shutil.rmtree(run_folder)
+    _prune_empty_run_directories(run_folder)
+    broker.publish("folder", {"path": run["folder"]})
     db.execute("DELETE FROM run_nodes WHERE run_id = ?", (run_id,))
     db.execute("DELETE FROM runs WHERE id = ?", (run_id,))
-    return {"trashIds": trash_ids}
+    return {"trashIds": trash_ids, "deletedPaths": deleted_paths}
 
 
 # ---------- live events ----------

@@ -1,6 +1,6 @@
 // Typed client for the Image Studio API (see docs/api.md).
 
-export type Aspect = "auto" | "1:1" | "4:3" | "3:4" | "3:2" | "2:3" | "16:9" | "9:16";
+export type Aspect = "auto" | "1:1" | "4:3" | "3:4" | "4:5" | "3:2" | "2:3" | "16:9" | "9:16";
 export type Size = "1k" | "2k";
 export type Quality = "fast" | "standard" | "best";
 
@@ -14,7 +14,7 @@ export interface GenerateSettings {
 }
 
 export const defaultSettings: GenerateSettings = {
-  aspect: "auto", size: "1k", quality: "standard", count: 1, transparent: false, avoid: "",
+  aspect: "auto", size: "1k", quality: "standard", count: 5, transparent: false, avoid: "",
 };
 
 export interface Asset {
@@ -40,11 +40,16 @@ export interface Status { provider: ProviderStatus; defaultFolder: string; }
 // Run snapshots preserve the graph metadata needed by the results view.
 export type NodeType = "image" | "generate" | "removeBackground" | "caption";
 export interface ImageNodeData { asset: string | null; }
-export interface GenerateNodeData extends GenerateSettings { prompt: string; inputs: string[]; autoImprove: boolean; folder: string | null; targetSize?: string; campaignShotId?: string; campaignShotLabel?: string; campaignBrief?: string; }
+export interface GenerateNodeData extends GenerateSettings { prompt: string; inputs: string[]; autoImprove: boolean; folder: string | null; targetSize?: string; campaignShotId?: string; campaignShotLabel?: string; campaignBrief?: string; batchBrief?: string; batchShotId?: string; batchShotLabel?: string; }
 export interface RemoveBackgroundNodeData { folder: string | null; quality?: Quality; }
 export interface CaptionNodeData { prompt: string; inputs: string[]; campaignContent?: boolean; contentFormat?: "blog"; }
 export type NodeData = ImageNodeData | GenerateNodeData | RemoveBackgroundNodeData | CaptionNodeData;
-export interface GraphNode { id: string; type: NodeType; position: { x: number; y: number }; data: NodeData; }
+interface PositionedGraphNode { id: string; position: { x: number; y: number }; }
+export type GraphNode =
+  | (PositionedGraphNode & { type: "image"; data: ImageNodeData })
+  | (PositionedGraphNode & { type: "generate"; data: GenerateNodeData })
+  | (PositionedGraphNode & { type: "removeBackground"; data: RemoveBackgroundNodeData })
+  | (PositionedGraphNode & { type: "caption"; data: CaptionNodeData });
 export interface GraphEdge { id: string; source: string; target: string; }
 export interface Graph { nodes: GraphNode[]; edges: GraphEdge[]; }
 export type RunStatus = "queued" | "running" | "done" | "failed" | "canceled";
@@ -93,7 +98,7 @@ export const api = {
   updateFolder: (id: string, patch: { pinned?: boolean; name?: string }) => request<Folder>("PATCH", `/api/folders/${id}`, patch),
   forgetFolder: (id: string) => request<void>("DELETE", `/api/folders/${id}`),
   folderImages: (path: string, offset = 0, limit = 120) => request<{ items: FolderImage[]; total: number }>("GET", `/api/folders/images?${q({ path, offset, limit })}`),
-  trash: (path: string) => request<{ id: string }>("POST", "/api/files/trash", { path }),
+  trash: (path: string) => request<{ id: string | null; deletedPaths: string[] }>("POST", "/api/files/trash", { path }),
   restore: (id: string) => request<{ path: string }>("POST", "/api/files/restore", { id }),
   fileInfo: (path: string) => request<FileInfo>("GET", `/api/files/info?${q({ path })}`),
   upload: (files: File[] | Blob[], meta?: Record<string, unknown>) => {
@@ -112,7 +117,7 @@ export const api = {
   run: (id: string) => request<RunDetail>("GET", `/api/runs/${id}`),
   cancelRun: (id: string) => request<void>("POST", `/api/runs/${id}/cancel`),
   retryRun: (id: string, fresh = false) => request<{ runId: string }>("POST", `/api/runs/${id}/retry`, { fresh }),
-  deleteRun: (id: string) => request<{ trashIds: string[] }>("DELETE", `/api/runs/${id}`),
+  deleteRun: (id: string) => request<{ trashIds: string[]; deletedPaths: string[] }>("DELETE", `/api/runs/${id}`),
 };
 export const fileUrl = (path: string) => `/api/file?${q({ path })}`;
 export const thumbUrl = (path: string) => `/api/thumb?${q({ path })}`;

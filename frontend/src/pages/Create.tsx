@@ -27,9 +27,9 @@ import {
   outputAsset,
   primeRun,
   runInputs,
+  runSlots,
   useRunDetails,
   useTrash,
-  workNodeId,
 } from "../components/media/RunResults";
 import { Button, Chip, IconButton, textareaClass, toast } from "../components/ui";
 import s from "./create.module.css";
@@ -37,19 +37,23 @@ import s from "./create.module.css";
 interface CreatePrefs {
   settings: GenerateSettings;
   folder: string | null;
+  settingsVersion?: number;
 }
 
 function loadPrefs(): CreatePrefs {
   const p = load<CreatePrefs>("create", { settings: defaultSettings, folder: null });
-  const saved = p.settings as (Partial<GenerateSettings> & { advanced?: { negative?: string } }) | undefined;
-  const { advanced, ...settingsFromStorage } = saved ?? {};
+  const saved = p.settings as Partial<GenerateSettings> | undefined;
   const settings: GenerateSettings = {
     ...defaultSettings,
-    ...settingsFromStorage,
-    avoid: settingsFromStorage.avoid ?? advanced?.negative ?? "",
+    ...saved,
+    quality: "standard",
+    size: "1k",
+    transparent: false,
+    avoid: "",
   };
-  settings.count = Math.min(4, Math.max(1, Math.round(settings.count) || 1));
-  return { settings, folder: typeof p.folder === "string" ? p.folder : null };
+  const savedCount = p.settingsVersion === 2 ? settings.count : defaultSettings.count;
+  settings.count = Math.min(5, Math.max(1, Math.round(savedCount) || defaultSettings.count));
+  return { settings, folder: typeof p.folder === "string" ? p.folder : null, settingsVersion: 2 };
 }
 
 const EXAMPLES: { icon: typeof Type; label: string; prompt: string; apply: (v: GenerateSettings) => GenerateSettings }[] = [
@@ -57,19 +61,19 @@ const EXAMPLES: { icon: typeof Type; label: string; prompt: string; apply: (v: G
     icon: Type,
     label: "Text in the picture",
     prompt: 'A cozy café chalkboard sign that says "Fresh Coffee · Open Late", warm morning light, photo',
-    apply: (v) => ({ ...v, transparent: false }),
+    apply: (v) => v,
   },
   {
     icon: Sticker,
-    label: "Transparent sticker",
+    label: "Sticker illustration",
     prompt: "A cute cartoon dragon sticker with a thick white outline",
-    apply: (v) => ({ ...v, transparent: true, aspect: "1:1" }),
+    apply: (v) => ({ ...v, aspect: "1:1" }),
   },
   {
     icon: Mountain,
-    label: "2K landscape",
+    label: "Landscape",
     prompt: "A misty fjord at sunrise with a red wooden cabin by the water, cinematic landscape photo",
-    apply: (v) => ({ ...v, transparent: false, size: "2k", aspect: "16:9" }),
+    apply: (v) => ({ ...v, size: "1k", aspect: "16:9" }),
   },
 ];
 
@@ -93,17 +97,12 @@ export function Create() {
   const imagesRef = useRef(images);
   imagesRef.current = images;
 
-  useEffect(() => save("create", { settings, folder }), [settings, folder]);
+  useEffect(() => save("create", { settings, folder, settingsVersion: 2 }), [settings, folder]);
 
   // An edit follows image 1 unless an aspect is picked: attaching the first image switches to "Match image 1".
   const matchFirstImage = useCallback(() => setSettings((st) => (st.aspect === "auto" ? st : { ...st, aspect: "auto" })), []);
 
-  // Transparent follows image 1 when its transparency changes (on for a transparent image 1, off when it goes).
-  // Only a Transparent result keeps alpha, and a manual choice stays until image 1's transparency changes.
   const changeImages = useCallback((next: Asset[]) => {
-    const before = imagesRef.current[0]?.hasAlpha ?? false;
-    const after = next[0]?.hasAlpha ?? false;
-    if (before !== after) setSettings((st) => ({ ...st, transparent: after }));
     setImages(next);
   }, []);
 
@@ -167,6 +166,10 @@ export function Create() {
     try {
       const request = {
         ...settings,
+        quality: "standard" as const,
+        size: "1k" as const,
+        transparent: false,
+        avoid: "",
         prompt: prompt.trim(),
         images: images.map((image) => image.id),
         folder,
@@ -213,7 +216,7 @@ export function Create() {
     const first = images[0];
     if (!first) return;
     try {
-      const { runId, folder: runFolder } = await api.removeBackground(first.id, folder, settings.quality);
+      const { runId, folder: runFolder } = await api.removeBackground(first.id, folder, "standard");
       await primeRun(runId);
       toast(`Removing background · ${runFolder.split("/").slice(-2).join("/")}`);
     } catch (e) {
@@ -237,14 +240,17 @@ export function Create() {
       setImages(inputs.slice(0, MAX_IMAGES));
       const g = generateData(detail);
       if (g) {
-        setPrompt(g.prompt);
+        const batchCount = detail.graph.nodes.filter(
+          (node) => node.type === "generate" && "batchShotId" in node.data && !!node.data.batchShotId,
+        ).length;
+        setPrompt(g.batchBrief ?? g.campaignBrief ?? g.prompt);
         setSettings({
           aspect: g.aspect ?? defaultSettings.aspect,
-          size: g.size ?? defaultSettings.size,
-          quality: g.quality ?? defaultSettings.quality,
-          count: g.count ?? defaultSettings.count,
-          transparent: g.transparent ?? false,
-          avoid: g.avoid ?? (g as typeof g & { advanced?: { negative?: string } }).advanced?.negative ?? "",
+          size: "1k",
+          quality: "standard",
+          count: batchCount || g.count || defaultSettings.count,
+          transparent: false,
+          avoid: "",
         });
       }
       top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -281,8 +287,7 @@ export function Create() {
       runs.flatMap((r) => {
         const d = details[r.id];
         const inputs = runInputs(d);
-        const node = d?.nodes[workNodeId(d)];
-        const outputs = node?.outputs?.length ? node.outputs : r.outputs;
+        const outputs = runSlots(r, d).map((slot) => slot.output).filter((o): o is OutputImage => !!o);
         return outputs
           .filter((o) => !trashed.has(o.path))
           .map((o) => ({
@@ -349,7 +354,7 @@ export function Create() {
             </div>
             <div className={s.barRight}>
               {hasCampaignContent ? (
-                <Chip title="Fixed sequential output: one 1920×1080 banner, then four 1080×1080 square shots">
+                <Chip title="Fixed parallel output: one 1920×1080 banner and four 1080×1080 square shots">
                   Banner + 4 square
                 </Chip>
               ) : (
@@ -363,7 +368,7 @@ export function Create() {
                 onClick={generate}
                 loading={submitting}
                 disabled={!canGenerate || tooManyCampaignReferences}
-                title={hasCampaignContent ? "Plans the SEO copy, then makes five sequential images. CKEY calls may incur charges." : undefined}
+                title={hasCampaignContent ? "Plans the SEO copy, then generates five different shots in parallel. CKEY calls may incur charges." : settings.count > 1 ? "Plans distinct prompts, then generates the images in parallel. CKEY calls may incur charges." : undefined}
               >
                 {hasCampaignContent ? "Run campaign" : "Generate"}
               </Button>

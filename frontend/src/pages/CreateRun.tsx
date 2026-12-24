@@ -16,6 +16,7 @@ import {
   runAgain as startAgain,
   runAgainLabel,
   runInputs,
+  runSlots,
   runStatusText,
   settingsSummary,
   useTrash,
@@ -35,11 +36,13 @@ export function CreateRunView({ run }: { run: RunDetail }) {
   const g = generateData(run);
   const nodeId = workNodeId(run);
   const inputs = runInputs(run);
-  const node = run.nodes[nodeId];
-  const outputs = (node?.outputs?.length ? node.outputs : run.outputs).filter((o) => !trashed.has(o.path));
+  const outputs = runSlots(run, run)
+    .map((slot) => slot.output)
+    .filter((output): output is OutputImage => !!output && !trashed.has(output.path));
   const status = runStatusText(run, run);
   const active = isActive(run.status);
-  const title = nodeId === "cut" ? "Remove background" : g?.prompt ?? run.name;
+  const runPrompt = g?.batchBrief ?? g?.campaignBrief ?? g?.prompt;
+  const title = nodeId === "cut" ? "Remove background" : runPrompt ?? run.name;
 
   const items: LightboxItem[] = outputs.map((o) => ({
     url: o.url,
@@ -71,7 +74,7 @@ export function CreateRunView({ run }: { run: RunDetail }) {
 
   async function editInCreate() {
     try {
-      sendToCreate(await Promise.all(inputs.map(outputAsset)), g?.prompt ?? null);
+      sendToCreate(await Promise.all(inputs.map(outputAsset)), runPrompt ?? null);
       navigate("/");
     } catch (e) {
       errorToast(e);
@@ -105,9 +108,14 @@ export function CreateRunView({ run }: { run: RunDetail }) {
   if (g) {
     const quality = g.quality === "fast" || g.quality === "best" ? g.quality : "standard";
     facts.push(["Size", g.size === "2k" ? "2K" : "1K"]);
-    facts.push(["Aspect", g.aspect === "auto" ? (inputs.length ? "Matches image 1" : "1:1") : g.aspect]);
+    const batchCount = run.graph.nodes.filter(
+      (node) => node.type === "generate" && "batchShotId" in node.data && !!node.data.batchShotId,
+    ).length;
+    if (batchCount === 5) facts.push(["Output set", "1 banner + 4 square"]);
+    else if (batchCount > 1) facts.push(["Images", `${batchCount} distinct prompts`]);
+    else facts.push(["Aspect", g.aspect === "auto" ? (inputs.length ? "Matches image 1" : "1:1") : g.aspect]);
     facts.push(["Quality", quality === "fast" ? "Fast" : quality === "best" ? "High" : "Balanced"]);
-    if (g.count > 1) facts.push(["Variations", String(g.count)]);
+    if (!batchCount && g.count > 1) facts.push(["Variations", String(g.count)]);
     if (g.transparent) facts.push(["Background", "Transparent"]);
     if (g.avoid?.trim()) facts.push(["Avoid", g.avoid.trim()]);
   }
@@ -165,16 +173,16 @@ export function CreateRunView({ run }: { run: RunDetail }) {
         </div>
 
         <aside className={s.details}>
-          {g?.prompt && (
+          {runPrompt && (
             <section className={s.section}>
               <h2 className={s.sectionTitle}>Prompt</h2>
-              <p className={s.prompt}>{g.prompt}</p>
+              <p className={s.prompt}>{runPrompt}</p>
               <Button
                 size="sm"
                 variant="ghost"
                 className={s.copy}
                 icon={<Copy size={14} />}
-                onClick={() => navigator.clipboard.writeText(g.prompt).then(() => toast("Prompt copied"))}
+                onClick={() => navigator.clipboard.writeText(runPrompt).then(() => toast("Prompt copied"))}
               >
                 Copy prompt
               </Button>

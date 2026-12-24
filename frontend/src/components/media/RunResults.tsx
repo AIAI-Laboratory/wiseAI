@@ -25,6 +25,7 @@ const RATIO: Record<Exclude<Aspect, "auto">, number> = {
   "1:1": 1,
   "4:3": 4 / 3,
   "3:4": 3 / 4,
+  "4:5": 4 / 5,
   "3:2": 3 / 2,
   "2:3": 2 / 3,
   "16:9": 16 / 9,
@@ -49,6 +50,12 @@ function isFixedCampaign(run: RunDetail | undefined): boolean {
   ));
 }
 
+function isParallelBatch(run: RunDetail | undefined): boolean {
+  return Boolean(run?.graph.nodes.some(
+    (node) => node.type === "generate" && "batchShotId" in node.data && node.data.batchShotId,
+  ));
+}
+
 /** Input images of a Create run in their numbered order (image 1, image 2, …). */
 export function runInputs(run: RunDetail | undefined): OutputImage[] {
   if (!run) return [];
@@ -66,7 +73,13 @@ export function settingsSummary(run: RunDetail | undefined): string {
   if (workNodeId(run) === "cut") return "Remove background";
   const g = generateData(run);
   if (!g) return "";
-  if (isFixedCampaign(run)) return "1 banner 1920×1080 · 4 square 1080×1080 · sequential";
+  if (isFixedCampaign(run)) return "1 banner 1920×1080 · 4 square 1080×1080 · parallel";
+  if (isParallelBatch(run)) {
+    const shots = run?.graph.nodes.filter((node) => node.type === "generate" && "batchShotId" in node.data) ?? [];
+    return shots.some((node) => node.type === "generate" && node.data.batchShotId === "banner")
+      ? "1 banner · 4 square · parallel"
+      : `${shots.length} distinct images · parallel`;
+  }
   const hasInputs = runInputs(run).length > 0;
   const aspect = g.aspect === "auto" ? (hasInputs ? "Matches image 1" : "1:1") : g.aspect;
   return [
@@ -84,6 +97,7 @@ export function settingsSummary(run: RunDetail | undefined): string {
 export interface Slot {
   key: string;
   index: number;
+  nodeId?: string;
   state: NodeStatus;
   output?: OutputImage;
   step: number;
@@ -93,10 +107,39 @@ export interface Slot {
 
 /** One slot per expected image: finished ones carry their output, the next one runs, the rest wait. */
 export function runSlots(summary: RunSummary, detail: RunDetail | undefined): Slot[] {
+  if (isFixedCampaign(detail) || isParallelBatch(detail)) {
+    const nodes = detail?.graph.nodes.filter((node) =>
+      node.type === "generate" && (isFixedCampaign(detail) ? "campaignShotId" in node.data : "batchShotId" in node.data),
+    ) ?? [];
+    if (isFixedCampaign(detail)) {
+      const order = ["banner", "square_1", "square_2", "square_3", "square_4"];
+      nodes.sort((left, right) => {
+        if (left.type !== "generate" || right.type !== "generate") return 0;
+        return order.indexOf(left.data.campaignShotId ?? "") - order.indexOf(right.data.campaignShotId ?? "");
+      });
+    }
+    return nodes.map((shotNode, index) => {
+      const state = detail?.nodes[shotNode.id];
+      const output = state?.outputs[0];
+      if (output) return { key: `${summary.id}-${index}`, index, nodeId: shotNode.id, state: "done", output, step: 0, steps: 0, error: null };
+      if (state && state.status !== "done") {
+        return {
+          key: `${summary.id}-${index}`, index, nodeId: shotNode.id,
+          state: state.status, step: state.step, steps: state.steps, error: state.error,
+        };
+      }
+      return {
+        key: `${summary.id}-${index}`, index, nodeId: shotNode.id,
+        state: summary.status === "canceled" ? "canceled" : summary.status === "failed" ? "failed" : "skipped",
+        step: 0, steps: 0, error: state?.error ?? summary.error,
+      };
+    });
+  }
+
   const nodeId = workNodeId(detail);
   const node: Partial<NodeState> | undefined = detail?.nodes[nodeId];
   const outputs = node?.outputs?.length ? node.outputs : summary.outputs;
-  const expected = nodeId === "cut" ? 1 : isFixedCampaign(detail) ? 5 : generateData(detail)?.count ?? 1;
+  const expected = nodeId === "cut" ? 1 : generateData(detail)?.count ?? 1;
   const count = Math.max(expected, outputs.length, 1);
   const slots: Slot[] = [];
   for (let k = 0; k < count; k++) {
@@ -144,6 +187,12 @@ export function runStatusText(summary: RunSummary, detail: RunDetail | undefined
 /** Expected width / height before an image exists. */
 export function expectedRatio(detail: RunDetail | undefined, firstInputRatio: number | undefined, slotIndex = 0): number {
   if (isFixedCampaign(detail)) return slotIndex === 0 ? 16 / 9 : 1;
+  if (isParallelBatch(detail)) {
+    const shots = detail?.graph.nodes.filter((node) => node.type === "generate" && "batchShotId" in node.data) ?? [];
+    const shot = shots[slotIndex];
+    if (shot?.type === "generate" && shot.data.batchShotId === "banner") return 16 / 9;
+    if (shot?.type === "generate" && shot.data.batchShotId?.startsWith("square_")) return 1;
+  }
   const g = generateData(detail);
   if (g && g.aspect !== "auto") return RATIO[g.aspect] ?? 1;
   if (runInputs(detail).length) return firstInputRatio ?? 1;
@@ -262,21 +311,24 @@ export function downloadFile(url: string, name: string) {
 }
 
 /**
- * Deletes an image into the app's trash (kept 30 days) and offers Undo in a toast.
+ * Deletes generated runs completely; standalone files go to the app trash for 30 days.
  * Returns true when the image was deleted.
  */
 export async function deleteImage(
   path: string,
-  { onDeleted, onRestored }: { onDeleted?: () => void; onRestored?: () => void } = {},
+  { onDeleted, onRestored }: { onDeleted?: (paths: string[]) => void; onRestored?: () => void } = {},
 ): Promise<boolean> {
-  let id: string | undefined;
+  let id: string | null | undefined;
+  let deletedPaths = [path];
   try {
-    id = (await api.trash(path))?.id;
+    const result = await api.trash(path);
+    id = result.id;
+    deletedPaths = result.deletedPaths;
   } catch (e) {
     toast((e as Error).message, { tone: "error" });
     return false;
   }
-  onDeleted?.();
+  onDeleted?.(deletedPaths);
   const restore = async () => {
     try {
       await api.restore(id!);
@@ -289,7 +341,7 @@ export async function deleteImage(
       });
     }
   };
-  toast("Deleted", id ? { action: { label: "Undo", onClick: () => void restore() } } : {});
+  toast(id ? "Moved to Trash" : "Run, images and folder permanently deleted", id ? { action: { label: "Undo", onClick: () => void restore() } } : {});
   return true;
 }
 
@@ -298,7 +350,7 @@ export function useTrash() {
   const [trashed, setTrashed] = useState<ReadonlySet<string>>(new Set());
   function trash(path: string): Promise<boolean> {
     return deleteImage(path, {
-      onDeleted: () => setTrashed((prev) => new Set(prev).add(path)),
+      onDeleted: (paths) => setTrashed((prev) => new Set([...prev, ...paths])),
       onRestored: () =>
         setTrashed((prev) => {
           const next = new Set(prev);
@@ -367,7 +419,7 @@ export function ResultRow({ summary, detail, maxHeight, trashed, onOpen, cardAct
         <ResultCard
           key={slot.key}
           runId={summary.id}
-          nodeId={nodeId}
+          nodeId={slot.nodeId ?? nodeId}
           slot={slot}
           ratio={expectedRatio(detail, inputRatio, slot.index)}
           maxHeight={maxHeight}
@@ -395,7 +447,7 @@ export function RunGroup({ headerActions, ...row }: RunGroupProps) {
   const nodeId = workNodeId(detail);
   const status = runStatusText(summary, detail);
   const generated = generateData(detail);
-  const prompt = nodeId === "cut" ? "Remove background" : generated?.campaignBrief ?? generated?.prompt ?? summary.name;
+  const prompt = nodeId === "cut" ? "Remove background" : generated?.batchBrief ?? generated?.campaignBrief ?? generated?.prompt ?? summary.name;
   if (allTrashed(summary, detail, trashed)) return null;
   return (
     <section className={s.group}>

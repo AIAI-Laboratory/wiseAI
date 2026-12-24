@@ -320,9 +320,9 @@ def _in_trash(p: Path) -> bool:
 
 
 def move_to_trash(p: Path) -> str:
-    """Moves an image into the app trash and returns the id that restores it."""
+    """Moves a file into the app trash and returns the id that restores it."""
     if _in_trash(p):
-        raise HTTPException(400, "That image is already deleted")
+        raise HTTPException(400, "That file is already deleted")
     trash_id = db.new_id()
     target = config.TRASH_DIR / f"{trash_id}-{p.name}"
     try:
@@ -336,11 +336,11 @@ def move_to_trash(p: Path) -> str:
 
 
 def restore_from_trash(trash_id: str) -> Path:
-    """Puts a deleted image back where it was (with a new name if that name is taken again)."""
+    """Puts a deleted file back where it was (with a new name if that name is taken again)."""
     row = db.one("SELECT * FROM trash WHERE id = ?", (trash_id,))
     source = Path(row["trash_path"]) if row else None
-    if not row or not source or not source.is_file():
-        raise HTTPException(404, "That image is no longer in the trash")
+    if not row or not source or not (source.is_file() or source.is_symlink()):
+        raise HTTPException(404, "That file is no longer in the trash")
     original = Path(row["original_path"])
     target = unique_path(safe_path(str(original.parent), must_exist=False) / original.name)
     try:
@@ -353,7 +353,7 @@ def restore_from_trash(trash_id: str) -> Path:
 
 
 def purge_trash() -> None:
-    """Deletes images that have been in the trash longer than TRASH_DAYS."""
+    """Deletes files that have been in the trash longer than TRASH_DAYS."""
     cutoff = time.time() - config.TRASH_DAYS * 86400
     for row in db.all_rows("SELECT * FROM trash WHERE created_at < ?", (cutoff,)):
         Path(row["trash_path"]).unlink(missing_ok=True)

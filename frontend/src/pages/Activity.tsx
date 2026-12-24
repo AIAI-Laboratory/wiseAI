@@ -139,13 +139,13 @@ function RunRow({ run }: { run: RunSummary }) {
       const { trashIds } = await api.deleteRun(run.id);
       forgetRun(run.id);
       if (trashIds.length) {
-        toast(`Run and ${plural(trashIds.length, "image")} moved to Trash`, {
+        toast(`Run and ${plural(trashIds.length, "file")} moved to Trash`, {
           action: {
             label: "Undo",
             onClick: async () => {
               try {
                 await Promise.all(trashIds.map((id) => api.restore(id)));
-                toast("Run images restored");
+                toast("Run files restored");
               } catch (e) {
                 errorToast(e);
               }

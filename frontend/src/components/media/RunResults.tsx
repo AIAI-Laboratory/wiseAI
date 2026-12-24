@@ -341,7 +341,7 @@ export async function deleteImage(
       });
     }
   };
-  toast(id ? "Moved to Trash" : "Run, images and folder permanently deleted", id ? { action: { label: "Undo", onClick: () => void restore() } } : {});
+  toast(id ? "Moved to Trash" : "Run files and folder permanently deleted", id ? { action: { label: "Undo", onClick: () => void restore() } } : {});
   return true;
 }
 

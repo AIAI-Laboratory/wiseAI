@@ -23,10 +23,10 @@
 ## What it does
 
 - **Create and edit images.** Text-to-image is verified for the current CKEY account. Reference-image edits and background removal require CKEY `/images/edits` model access, which is not yet verified. Multi-image edits are disabled by default.
-- **Choose composition and quality.** Pick an aspect ratio, 1K or 2K output, and 1–4 variations.
+- **Choose composition.** Match an input image or pick an aspect ratio, including 4:5. New requests default to five 1K images (one banner and four squares), with distinct prompts and parallel generation; banners get planned copy while the four square-shot prompts forbid added text.
 - **Transparent PNGs and cutouts.** Request transparency or remove the background from an image.
 - **Improve prompts.** Use a CKEY chat model to rewrite a prompt, optionally with reference images.
-- **Create product campaigns.** Generate a Vietnamese SEO article, one banner and four square images in a single run folder; review crawl-derived facts before publishing.
+- **Create product campaigns.** Keep the uploaded product as the packaging source, reuse one KOL identity across shots, generate Vietnamese banner copy when none is supplied, and create four square images whose prompts forbid added text. Review generated copy and product facts before publishing.
 - **Run in the background.** Follow runs in Activity, retry failed work, and save results as normal PNG files.
 - **Keep your files locally.** Generated PNGs are written to the project `outputs/` folder by default with prompt and settings metadata.
 

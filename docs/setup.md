@@ -34,7 +34,7 @@ Open `http://127.0.0.1:4747`. Startup only checks whether a key is configured; i
 
 Do not commit `.env`, paste the key into frontend code, or send it in chat. `.env` is gitignored. The backend sends the bearer key only to the configured CKEY API base URL.
 
-The default save location is this repository's `outputs/` directory. Compose mounts the home directory and grants the backend filesystem access to the project root so generated images are saved inside the project. Outside normal home locations, the backend permits paths only inside `STUDIO_ALLOWED_ROOTS` (Compose explicitly configures this project root). No other host volume is mounted.
+The default save location is this repository's `outputs/` directory. Compose mounts the home directory, grants the backend filesystem access to the project root, and mounts `data/kol` read-only for the local KOL references. The container runs as the current host UID/GID (set by `./studio`) so generated files remain owned by your account; for direct `docker compose` usage, override `STUDIO_UID` and `STUDIO_GID` if your IDs are not 1000. Outside normal home locations, the backend permits paths only inside `STUDIO_ALLOWED_ROOTS` (Compose explicitly configures this project root).
 
 ## Endpoint and models
 
@@ -47,7 +47,7 @@ https://api.xah.io/v1
 The app uses:
 
 - `POST /images/generations` for text-to-image
-- `POST /images/edits` with a multipart `image` file field for image-to-image (one input by default)
+- `POST /images/edits` with a multipart `image` file field for image-to-image (multiple local references are combined into one contact sheet)
 - `POST /chat/completions` for Improve and Auto-improve, including image context when attached
 
 Current defaults. Text and text-to-image routes were exercised with the current CKEY account; `/images/edits` has not yet been verified for this model:

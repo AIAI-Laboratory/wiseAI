@@ -29,21 +29,21 @@ When application code changes, run the focused frontend/backend checks first, th
 
 ## Provider request flow
 
-Every Create or Campaign request creates a persisted run with a snapshot of its internal execution graph. A campaign first loads reviewed writing profiles from `data/content-profiles/*.profile.md` and asks CKEY for a validated SEO article plus five shot prompts; only then does it persist the run graph. Invalid planner output fails before a run folder is created.
+Every Create or Campaign request creates a persisted run with a snapshot of its execution graph. Multi-output Create plans distinct prompts and one KOL gender first; five outputs are one banner plus four square shots. Banner copy is extracted from explicit user copy or generated in Vietnamese from known product facts; the other shot prompts forbid added text. A single Create prompt recognized as a banner/poster receives the same copy planning. Campaign also plans a validated SEO article. When no bundled KOL reference is attached, the API appends the selected local reference from read-only `data/kol/` (female by default; male only for clearly male-oriented products). Product images override conflicting product details in written prompts. Invalid planner output fails before a run folder is created.
 
 1. The API validates settings and input assets, stores the run and queues ready graph nodes.
 2. The executor starts a Generate or Remove background node after all its inputs complete.
-3. Without inputs, the adapter sends JSON to `POST /images/generations`. With one input, it sends multipart form data to `POST /images/edits`, using CKEY's documented `image` file field. Multiple inputs are rejected by default; `CKEY_IMAGE_EDIT_MULTI_IMAGE=true` opts in to repeated `image` fields only when the selected CKEY model contract confirms support.
-4. Improve and Auto-improve call `POST /chat/completions`. Reference images are sent as standard `image_url` message parts. Campaign planning uses one text-only Chat Completions request for SEO fields, article copy and image prompts; the final Caption node writes that preplanned article and image references after all five shots finish, without another model call.
+3. Without inputs, the adapter sends JSON to `POST /images/generations`. With one input, it sends multipart form data to `POST /images/edits`, using CKEY's documented `image` file field. When Create or Campaign has multiple product/KOL references, the executor combines them locally into one contact-sheet image before sending the single file; it does not rely on provider multi-image fields. `CKEY_IMAGE_EDIT_MULTI_IMAGE=true` is a separate opt-in for repeated `image` fields and is not used by this flow.
+4. Improve and Auto-improve call `POST /chat/completions`. Reference images are sent as standard `image_url` message parts. Multi-output Create and Campaign planning include attached product references so the planner can select a KOL and apply product-lock rules; they also create distinct shot prompts and banner copy. A single-image banner/poster Create uses this planning path as well. Ordinary single-image Create with ambiguous product references can make one extra vision classification call. The final Caption node writes its preplanned article and image references after all campaign shots finish, without another model call.
 5. Returned base64 images are decoded locally. If CKEY returns a temporary HTTPS image URL on the configured API host, the adapter may fetch it with the CKEY bearer key; it rejects URLs on other hosts and redirects to avoid server-side request forgery or credential leakage.
-6. Image bytes are normalized to PNG, embedded with prompt/settings and shot metadata, saved in a unique date/time subfolder under the user's selected base folder, and indexed in SQLite. Campaign nodes run sequentially (banner, then four squares); `content.md` and `images.json` are written to the same run folder after image completion.
+6. Image bytes are normalized to PNG, embedded with prompt/settings and shot metadata, saved in a unique date/time subfolder under the user's selected base folder, and indexed in SQLite. The campaign's five independent shot nodes (one banner and four squares) run concurrently; the Caption node waits for all five before writing `content.md` and `images.json`.
 7. Run and node updates are published over the local SSE stream at `GET /api/events`.
 
-Image request progress is indeterminate. The provider does not expose a local sampler-step counter. A run can still be queued, canceled, retried, resumed from completed nodes and inspected node by node.
+Image request progress is indeterminate. The provider does not expose a local sampler-step counter. The shared CKEY transport limits in-flight HTTP requests to two, so independent shot nodes are scheduled concurrently while excess requests wait for a slot. Provider requests allow up to ten minutes for slow image edits, and timeout errors are distinguished from connection failures. A run can still be queued, canceled, retried, resumed from completed nodes and inspected node by node.
 
 ## Run-graph semantics
 
-- Generate nodes may have up to 10 ordered image inputs and request 1–4 variations.
+- Generate nodes may have up to 10 ordered image inputs. Multi-output Create plans a different prompt per output and places each output in an independent graph node, so image requests can run concurrently. The default five-output layout is one 16:9 banner and four 1:1 squares.
 - A Remove background node takes one input and asks the configured image model for a transparent PNG.
 - A node becomes runnable when its inputs are done. Failed or canceled dependencies skip downstream nodes; independent branches can finish.
 - Each run stores its own graph snapshot; later runs do not change prior run history.
@@ -79,7 +79,7 @@ This app is designed for one person on one computer, not as a multi-user service
 - Docker publishes the app on `127.0.0.1:4747`; the server accepts only loopback Host names, blocks cross-origin mutations and prevents framing.
 - File routes are restricted to the user's home folder (excluding `Library` and hidden folders) and explicitly configured `STUDIO_ALLOWED_ROOTS`, with app data handled separately. The current Compose config grants the project root.
 - The CKEY key is server-side. User prompts and provider responses are untrusted input and are validated before use.
-- Docker Compose mounts the host home folder only. The configured project root grants access to `outputs/`; no other volume is mounted. This is a convenience, not a strong sandbox; do not expose the container to other users or networks without redesigning access control.
+- Docker Compose mounts the host home folder and the project `data/kol` directory read-only for local KOL references. The configured project root grants access to `outputs/`. This is a convenience, not a strong sandbox; do not expose the container to other users or networks without redesigning access control.
 
 ## Code map
 
@@ -91,6 +91,8 @@ This app is designed for one person on one computer, not as a multi-user service
 | `backend/app/executor.py` | Run-graph validation, scheduling, persistence, retry and cancellation |
 | `backend/app/ckey_api.py` | CKEY Images and Chat Completions transport, input normalization and response decoding |
 | `backend/app/image_requests.py` | Pure image size, quality and payload mapping |
+| `backend/app/kol.py` | Local KOL reference loading, safe identity-prompt extraction and stable asset registration |
+| `backend/app/generation_prompts.py` | Validated banner copy extraction and product/text priority rules shared by image planners |
 | `backend/app/files.py` | File access rules, uploads, thumbnails, PNG metadata and trash |
 | `backend/app/db.py` | SQLite schema and queries |
 | `backend/app/events.py` | Server-sent event broker |

@@ -39,18 +39,18 @@ Status does not call CKEY; it only reports whether a key is configured.
 | `POST` | `/api/remove-background` | `{"asset":"<asset-id>","folder":null,"quality":"standard"}` | `{"runId":"…","folder":"<dated-run-folder>"}` |
 | `POST` | `/api/enhance` | `{"prompt":"…","images":["<asset-id>"]}` | `{"prompt":"…"}` |
 
-`/api/campaign` first asks CKEY for a validated SEO/article and five-shot prompt plan, then persists one graph run: one 1920×1080 banner, four 1080×1080 square Generate nodes in sequence, and a final file-writing Caption node. The planner sends text only, not image bytes. `content.md` contains the SEO title/meta/keywords, article, and relative Markdown links; `images.json` records each shot. All outputs share one dated run folder. Campaigns accept at most eight source images so the sequence can also pass a banner and previous square as consistency references. Aspect, size, count and transparency supplied to this route are overridden by the fixed campaign formats; quality and avoid are retained. Every campaign loads all reviewed `data/content-profiles/*.profile.md` profiles. Review the crawl-derived article before publishing. These CKEY operations may incur charges. A provider content-filter, quota, key or model-access failure is reported as HTTP 502 with a readable `error` string.
+For `/api/create` with `count` greater than one, CKEY plans distinct prompts and one KOL gender using the attached product references. At `count=5`, the graph is one banner plus four squares: the banner has exact user-supplied copy, or concise Vietnamese copy based only on known product facts when none is supplied; the other four prompts forbid added text and preserve only packaging text. A single Create brief recognized as a banner/poster gets the same planning and copy treatment; when `aspect=auto`, one unambiguous supported ratio in that brief is honored; with no ratio or multiple ratios, `auto` is unchanged. Product images override conflicting product names or packaging details in the written concept; the concept/style remains from the prompt. The same KOL face and body proportions are used across shots, while hairstyle and makeup follow the brief. For an ordinary single-image Create with ambiguous product references, the app may make an additional CKEY text/vision classification request. For `/api/campaign`, CKEY plans validated SEO/article content, KOL gender, banner copy and five distinct shot prompts; all five independent image nodes then run concurrently: one 1920×1080 banner and four 1080×1080 squares. The other campaign shots forbid added text. Campaign shots use the original product references plus the selected KOL reference but do not depend on generated shots; the final Caption node waits for all five before writing files. Image Studio locally combines multiple references into one grid before a CKEY image-edit request. `content.md` contains SEO fields, article and relative Markdown links; `images.json` records each shot. Campaigns accept at most eight user source images before an available KOL reference is appended. Aspect, size, count and transparency supplied to the campaign route are overridden by the fixed campaign formats; quality and avoid are retained. Every campaign loads all reviewed `data/content-profiles/*.profile.md` profiles. Text rules are prompt-level only; there is no OCR or post-generation text correction. Image-model typography can be imperfect, and square shots can still acquire unwanted text, so visually review copy and packaging before publishing. These CKEY operations may incur charges and may be subject to provider concurrency/rate limits.
 
 ### CreateRequest
 
 | Field | Type / limit | Default | Meaning |
 |---|---|---|---|
 | `prompt` | string, 1–32,000 chars | required | Prompt text |
-| `images` | list of asset IDs, at most 10 | `[]` | Ordered edit inputs; more than one is rejected by default unless multi-image support is explicitly enabled |
-| `aspect` | `auto`, `1:1`, `4:3`, `3:4`, `3:2`, `2:3`, `16:9`, `9:16` | `auto` | Output composition |
+| `images` | list of asset IDs, at most 10 | `[]` | Ordered product/edit references; multiple inputs are locally combined into one reference grid. A local KOL reference may be appended automatically when available and within the graph input limit, unless an exact bundled KOL reference is attached |
+| `aspect` | `auto`, `1:1`, `4:3`, `3:4`, `4:5`, `3:2`, `2:3`, `16:9`, `9:16` | `auto` | Output composition |
 | `size` | `1k`, `2k` | `1k` | Mapped to output pixel dimensions (exact sizes depend on aspect) |
 | `quality` | `fast`, `standard`, `best` | `standard` | Maps to provider `low`, `medium`, `high` |
-| `count` | integer 1–4 | `1` | Variations (`n`) |
+| `count` | integer 1–5 | `5` | Outputs; values above one are separately prompted and run concurrently. A single banner/poster brief also gets copy planning. Five means one banner and four squares |
 | `transparent` | boolean | `false` | Requests transparent PNG background |
 | `avoid` | string up to 4,000 chars | `""` | Appended as natural-language `Avoid:` prompt text |
 | `folder` | absolute path or `null` | `null` | Base save destination; null uses project `outputs/`. New runs save under `YYYY-MM-DD/run-HH-MM-SS-microseconds-id/` below this folder |
@@ -65,7 +65,7 @@ Legacy local-engine controls (seed, CFG, steps, sampler and scheduler) are not u
 | `GET` | `/api/runs/{runId}` | — | Run summary, graph, folder, per-node states and outputs |
 | `POST` | `/api/runs/{runId}/cancel` | — | `204`; cancels local work if possible |
 | `POST` | `/api/runs/{runId}/retry` | `{"fresh":false}` (body optional) | `{"runId":"…"}`; false reuses completed nodes, true reruns them |
-| `DELETE` | `/api/runs/{runId}` | — | `{"trashIds":[...]}`; removes run history and moves its generated images to app Trash. Original input images are kept.
+| `DELETE` | `/api/runs/{runId}` | — | `{"trashIds":[...],"deletedPaths":[...]}`; removes run history and moves its generated images to app Trash. Empty generated run/date folders are pruned; non-image run content and original input images are kept.
 
 Run states: `queued`, `running`, `done`, `failed`, `canceled`. Node states additionally include `waiting` and `skipped`. Image progress is indeterminate until provider output arrives. Canceling local work may not cancel upstream CKEY work or charges.
 
@@ -93,7 +93,7 @@ Asset shape: `id`, `name`, `path`, `url`, `thumb`, `width`, `height`, `hasAlpha`
 | `GET` | `/api/file` | `path` query | Local image bytes |
 | `GET` | `/api/thumb` | `path` query | WebP thumbnail |
 | `GET` | `/api/files/info` | `path` query | File dimensions, bytes, mtime and metadata |
-| `POST` | `/api/files/trash` | `{"path":"/absolute/image.png"}` | `{"id":"…"}`; retained 30 days |
+| `POST` | `/api/files/trash` | `{"path":"/absolute/image.png"}` | Standalone image: `{"id":"…","deletedPaths":[...]}` moved to Trash for 30 days. Generated run output: permanently deletes the full run, all generated outputs, its run folder and an empty dated parent; returns `{"id":null,"deletedPaths":[...]}`. Input images are kept. |
 | `POST` | `/api/files/restore` | `{"id":"…"}` | `{"path":"/restored/image.png"}` |
 
 ## Live events

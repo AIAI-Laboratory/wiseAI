@@ -41,10 +41,11 @@ The CKEY documentation's basic example guarantees `model`, `prompt`, `n` and `si
 
 ### Image edit — `POST /images/edits`
 
-Content type: `multipart/form-data`; the adapter sends text fields `model`, `prompt`, `size`, `quality`, `n`, `output_format`, and `background`, plus one uploaded image field named **`image`**. The CKEY docs show the singular field. Image Studio sends one reference image by default.
+Content type: `multipart/form-data`; the adapter sends text fields `model`, `prompt`, `size`, `quality`, `n`, `output_format`, and `background`, plus one uploaded image field named **`image`**. The CKEY docs show the singular field. The executor locally combines multiple user/KOL references into one contact-sheet image before sending this one file, so the standard Create/Campaign flow does not depend on provider multi-image support.
 
 - `CKEY_IMAGE_EDIT_MODEL` can select an edit-specific model.
-- Multiple attached references are refused by default. Set `CKEY_IMAGE_EDIT_MULTI_IMAGE=true` only after CKEY confirms that the selected model accepts repeated `image` multipart fields.
+- Direct adapter requests containing multiple files are refused by default. Set `CKEY_IMAGE_EDIT_MULTI_IMAGE=true` only after CKEY confirms that the selected model accepts repeated `image` multipart fields.
+- Automatic KOL references can make a no-user-image request use `/images/edits` instead of `/images/generations`; support for the current image model on `/images/edits` has not been live-verified. A 404/405 route failure can trigger the existing vision-grounded text-to-image fallback, which makes additional CKEY requests and may not preserve identity exactly.
 - Image Studio does not send an OpenAI Responses request for image edits.
 
 ### Prompt improvement — `POST /chat/completions`

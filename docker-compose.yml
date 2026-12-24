@@ -5,6 +5,7 @@ services:
     build: .
     image: image-studio-ckey:latest
     container_name: image-studio-ckey
+    user: "${STUDIO_UID:-1000}:${STUDIO_GID:-1000}"
     restart: unless-stopped
     ports:
       - "127.0.0.1:4747:4747"
@@ -24,3 +25,4 @@ services:
       - ${HOME}:${HOME}
       # Reviewed content profiles are read live so additions take effect without rebuilding.
       - ./data/content-profiles:/srv/data/content-profiles:ro
+      - ./data/kol:/srv/data/kol:ro

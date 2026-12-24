@@ -9,6 +9,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+export STUDIO_UID="${STUDIO_UID:-$(id -u)}"
+export STUDIO_GID="${STUDIO_GID:-$(id -g)}"
+
 APP_URL="http://127.0.0.1:4747"
 
 say() { printf '\033[1m%s\033[0m\n' "$*"; }

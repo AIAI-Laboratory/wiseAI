@@ -16,6 +16,7 @@ SHOT_IDS = ["banner", "square_1", "square_2", "square_3", "square_4"]
 def plan_json() -> str:
     return json.dumps({
         "concept": "Warm, consistent product campaign",
+        "bannerCopy": {"headline": "SERUM HẰNG NGÀY", "supporting": "CHĂM SÓC DA NHẸ NHÀNG"},
         "shots": [
             {"id": shot_id, "label": f"Shot {index + 1}", "cameraAngle": f"Camera angle {index + 1}", "prompt": f"Different camera angle {index + 1}"}
             for index, shot_id in enumerate(SHOT_IDS)
@@ -34,7 +35,7 @@ def plan_json() -> str:
 
 
 class CampaignTests(unittest.IsolatedAsyncioTestCase):
-    async def test_campaign_starts_five_fixed_sequential_images_and_content_in_one_folder(self) -> None:
+    async def test_campaign_starts_five_fixed_parallel_images_and_content_in_one_folder(self) -> None:
         folder = Path("/safe/outputs/2025-03-08/run-campaign")
         body = api.CampaignBody(
             prompt="Product concept {{PRODUCT_NAME}}; original prompt requested 3:4 and 2 images",
@@ -46,32 +47,51 @@ class CampaignTests(unittest.IsolatedAsyncioTestCase):
             folder="/safe/outputs",
         )
         captured = {}
+        source_assets = [
+            {"id": asset_id, "path": f"/safe/{asset_id}.png"}
+            for asset_id in ("asset-product", "asset-detail")
+        ]
+        kol_asset = {"id": "kol-female", "path": "/safe/female-kol.png"}
         mocked_plan = AsyncMock(return_value=plan_json())
+        resolve_kol = AsyncMock(return_value=([*source_assets, kol_asset], "Preserve the same KOL identity", 2, "female"))
 
         def start_run(graph, **kwargs):
             captured["graph"] = graph
             captured["kwargs"] = kwargs
             return {"runId": "run-campaign"}
 
-        with patch.object(api, "require_asset", side_effect=lambda asset_id: {"id": asset_id}), \
-             patch.object(api.content_profiles, "load_profiles", return_value="Reviewed plain Vietnamese SEO profile"), \
-             patch.object(api.ckey_client, "enhance", mocked_plan), \
-             patch.object(api, "run_folder", return_value=str(folder.parent)), \
-             patch.object(api, "dated_run_folder", return_value=folder) as dated_folder, \
-             patch.object(api, "start_run", side_effect=start_run) as mocked_start:
+        with (
+            patch.object(api, "require_asset", side_effect=lambda asset_id: next(asset for asset in source_assets if asset["id"] == asset_id)),
+            patch.object(api, "_resolve_kol_inputs", resolve_kol),
+            patch.object(api.content_profiles, "load_profiles", return_value="Reviewed plain Vietnamese SEO profile"),
+            patch.object(api.ckey_client, "enhance", mocked_plan),
+            patch.object(api, "run_folder", return_value=str(folder.parent)),
+            patch.object(api, "dated_run_folder", return_value=folder) as dated_folder,
+            patch.object(api, "start_run", side_effect=start_run) as mocked_start,
+        ):
             response = await api.campaign(body)
 
         self.assertEqual(response, {"runId": "run-campaign", "folder": str(folder)})
         self.assertEqual(dated_folder.call_count, 1)
         self.assertEqual(mocked_start.call_count, 1)
         self.assertEqual(mocked_plan.await_count, 1)
+        self.assertEqual(mocked_plan.await_args.args[1], [Path(asset["path"]) for asset in source_assets])
+        resolve_kol.assert_awaited_once_with(
+            "Product concept {{PRODUCT_NAME}}; original prompt requested 3:4 and 2 images\nProduct facts from crawl",
+            source_assets,
+            gender_hint="female",
+        )
         nodes = {node["id"]: node for node in captured["graph"]["nodes"]}
         self.assertEqual([nodes[shot]["data"]["targetSize"] for shot in SHOT_IDS], ["1920x1080", *(["1080x1080"] * 4)])
         self.assertEqual([nodes[shot]["data"]["count"] for shot in SHOT_IDS], [1] * 5)
         self.assertEqual([nodes[shot]["data"]["aspect"] for shot in SHOT_IDS], ["16:9", *(["1:1"] * 4)])
-        self.assertEqual(nodes["square_2"]["data"]["inputs"], ["in1", "in2", "banner", "square_1"])
+        self.assertTrue(all(nodes[shot]["data"]["inputs"] == ["in1", "in2", "in3"] for shot in SHOT_IDS))
+        self.assertIn('HEADLINE exactly: "SERUM HẰNG NGÀY"', nodes["banner"]["data"]["prompt"])
+        self.assertTrue(all("Do not add any new typography" in nodes[shot]["data"]["prompt"] for shot in SHOT_IDS[1:]))
+        self.assertEqual(len({nodes[shot]["data"]["prompt"] for shot in SHOT_IDS}), 5)
+        self.assertFalse(any(edge["source"] in SHOT_IDS and edge["target"] in SHOT_IDS for edge in captured["graph"]["edges"]))
         self.assertTrue(nodes["content"]["data"]["prewrittenContent"].startswith("# Serum dưỡng sáng"))
-        self.assertTrue(any(edge["source"] == "square_3" and edge["target"] == "square_4" for edge in captured["graph"]["edges"]))
+        self.assertTrue(all(any(edge["source"] == shot and edge["target"] == "content" for edge in captured["graph"]["edges"]) for shot in SHOT_IDS))
         self.assertEqual(captured["kwargs"]["folder"], str(folder))
 
     async def test_invalid_planner_json_fails_before_creating_a_run(self) -> None:

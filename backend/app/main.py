@@ -10,7 +10,7 @@ from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import config, db, files
+from . import config, db, files, kol
 from .api import router
 from .executor import GraphError, executor
 from .ckey_api import CkeyAPIError, ckey_client
@@ -74,6 +74,7 @@ async def lifespan(_: FastAPI):
     for folder in (config.UPLOADS_DIR, config.THUMBS_DIR):
         folder.mkdir(parents=True, exist_ok=True)
     db.init()
+    kol.register_available_assets(config.DEFAULT_KOL_DIR)
     files.purge_trash()
     config.DEFAULT_FOLDER.expanduser().mkdir(parents=True, exist_ok=True)
     configured_folder = str(config.DEFAULT_FOLDER.expanduser().resolve())

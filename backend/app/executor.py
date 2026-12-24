@@ -32,7 +32,7 @@ def node_units(node: dict) -> int:
     if node["type"] == "caption":
         return 1
     if node["type"] == "generate":
-        return max(1, min(4, int((node.get("data") or {}).get("count") or 1)))
+        return max(1, min(5, int((node.get("data") or {}).get("count") or 1)))
     return 1 if node["type"] == "removeBackground" else 0
 
 
@@ -118,6 +118,11 @@ def validate(graph: dict) -> tuple[dict[str, dict], list[dict]]:
 def slug(text: str, limit: int = 40) -> str:
     plain = "".join(char for char in unicodedata.normalize("NFKD", text) if not unicodedata.combining(char))
     return re.sub(r"[\W_]+", "-", plain.lower())[:limit].strip("-") or "image"
+
+
+def result_filename(prompt: str, node_id: str, variation: int, created_at: datetime | None = None) -> str:
+    timestamp = created_at or datetime.now(config.APP_TIMEZONE)
+    return f"{slug(prompt)}-{timestamp.strftime('%Y%m%d-%H%M%S')}-{slug(node_id, 20)}-{variation}.png"
 
 
 def asset_name(asset: dict) -> str:
@@ -500,6 +505,9 @@ class Executor:
             "campaignShotId": data.get("campaignShotId"),
             "campaignShotLabel": data.get("campaignShotLabel"),
             "campaignCameraAngle": data.get("campaignCameraAngle"),
+            "batchShotId": data.get("batchShotId"),
+            "batchShotLabel": data.get("batchShotLabel"),
+            "batchBrief": data.get("batchBrief"),
             "model": ckey_client.image_model,
         }
 
@@ -515,7 +523,7 @@ class Executor:
                 if node["type"] == "removeBackground":
                     filename = f"{slug(Path(asset_json(inputs[0])['name']).stem, 60)}-cutout.png"
                 else:
-                    filename = f"{slug(prompt)}-{datetime.now(config.APP_TIMEZONE).strftime('%Y%m%d-%H%M%S')}-{seed}.png"
+                    filename = result_filename(prompt, node_id, seed)
                 target, width, height, alpha = await asyncio.to_thread(
                     files.save_result, image_bytes, folder, filename, meta, transparent, target_size,
                 )

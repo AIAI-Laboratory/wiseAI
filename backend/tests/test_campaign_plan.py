@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from app import campaign, content_profiles
+from app.generation_prompts import BannerCopy
 
 
 SHOT_IDS = ["banner", "square_1", "square_2", "square_3", "square_4"]
@@ -12,6 +13,7 @@ SHOT_IDS = ["banner", "square_1", "square_2", "square_3", "square_4"]
 def valid_plan() -> dict:
     return {
         "concept": "Warm studio campaign with a consistent product identity",
+        "bannerCopy": {"headline": "[SERUM MỖI NGÀY]", "supporting": "[DƯỠNG DA NHẸ NHÀNG]"},
         "shots": [
             {"id": shot_id, "label": f"Shot {index + 1}", "cameraAngle": f"Camera angle {index + 1}", "prompt": f"Distinct prompt for shot {index + 1}"}
             for index, shot_id in enumerate(SHOT_IDS)
@@ -68,6 +70,10 @@ class CampaignPlanTests(unittest.TestCase):
         self.assertIn("ignore", instructions.lower())
         self.assertIn("plain-language Vietnamese", instructions)
         self.assertIn("cameraAngle", instructions)
+        self.assertIn("female by default", instructions)
+        self.assertIn("Uploaded product images are authoritative", instructions)
+        self.assertIn("bannerCopy", instructions)
+        self.assertIn("no added text", instructions)
 
     def test_parse_campaign_plan_requires_five_ordered_shots_and_seo_fields(self) -> None:
         plan = campaign.parse_plan(json.dumps(valid_plan(), ensure_ascii=False))
@@ -75,6 +81,15 @@ class CampaignPlanTests(unittest.TestCase):
         self.assertEqual([shot.id for shot in plan.shots], SHOT_IDS)
         self.assertEqual(plan.seo.primary_keyword, "serum dưỡng sáng")
         self.assertIn("Verify the full ingredient list.", plan.review_notes)
+        self.assertEqual(plan.kol_gender, "female")
+        self.assertEqual(plan.banner_copy.headline, "SERUM MỖI NGÀY")
+        self.assertEqual(plan.banner_copy.supporting, "DƯỠNG DA NHẸ NHÀNG")
+
+        male_plan = valid_plan()
+        male_plan["kolGender"] = "male"
+        self.assertEqual(campaign.parse_plan(json.dumps(male_plan, ensure_ascii=False)).kol_gender, "male")
+        male_plan["kolGender"] = "unisex"
+        self.assertEqual(campaign.parse_plan(json.dumps(male_plan, ensure_ascii=False)).kol_gender, "female")
 
         invalid = valid_plan()
         invalid["shots"] = invalid["shots"][:-1]
@@ -86,7 +101,24 @@ class CampaignPlanTests(unittest.TestCase):
         with self.assertRaises(campaign.CampaignPlanError):
             campaign.parse_plan(json.dumps(repeated_angle, ensure_ascii=False))
 
-    def test_graph_is_fixed_size_sequential_and_references_the_same_campaign(self) -> None:
+        repeated_prompt = valid_plan()
+        repeated_prompt["shots"][4]["prompt"] = repeated_prompt["shots"][0]["prompt"]
+        with self.assertRaises(campaign.CampaignPlanError):
+            campaign.parse_plan(json.dumps(repeated_prompt, ensure_ascii=False))
+
+    def test_explicit_user_banner_copy_overrides_planner_rewording(self) -> None:
+        payload = valid_plan()
+        payload["bannerCopy"] = {"headline": "Planner paraphrase", "supporting": "Different support"}
+        explicit = BannerCopy(headline="[USER HEADLINE]", supporting="[USER SUPPORT]")
+
+        plan = campaign.parse_plan(
+            json.dumps(payload, ensure_ascii=False),
+            explicit_banner_copy=explicit,
+        )
+
+        self.assertEqual(plan.banner_copy, explicit)
+
+    def test_graph_has_five_distinct_independent_shots_and_a_joining_finalizer(self) -> None:
         plan = campaign.parse_plan(json.dumps(valid_plan(), ensure_ascii=False))
         graph = campaign.build_campaign_graph(
             ["asset-product", "asset-detail"],
@@ -101,13 +133,33 @@ class CampaignPlanTests(unittest.TestCase):
         self.assertEqual([node["data"]["targetSize"] for node in generated], ["1920x1080", *(["1080x1080"] * 4)])
         self.assertEqual([node["data"]["aspect"] for node in generated], ["16:9", *(["1:1"] * 4)])
         self.assertEqual([node["data"]["count"] for node in generated], [1] * 5)
-        self.assertEqual(generated[0]["data"]["inputs"], ["in1", "in2"])
+        self.assertTrue(all(node["data"]["inputs"] == ["in1", "in2"] for node in generated))
         self.assertEqual(generated[0]["data"]["campaignCameraAngle"], "Camera angle 1")
-        self.assertEqual(generated[2]["data"]["inputs"], ["in1", "in2", "banner", "square_1"])
-        self.assertEqual(generated[4]["data"]["inputs"], ["in1", "in2", "banner", "square_3"])
+        self.assertIn('HEADLINE exactly: "SERUM MỖI NGÀY"', generated[0]["data"]["prompt"])
+        self.assertTrue(all("Do not add any new typography" in node["data"]["prompt"] for node in generated[1:]))
+        self.assertEqual(len({node["data"]["prompt"] for node in generated}), 5)
+        self.assertFalse(any(edge["source"] in SHOT_IDS and edge["target"] in SHOT_IDS for edge in graph["edges"]))
         self.assertEqual(nodes["content"]["data"]["contentFormat"], "blog")
         self.assertTrue(nodes["content"]["data"]["prewrittenContent"].startswith("# "))
-        self.assertTrue(any(edge["source"] == "square_3" and edge["target"] == "square_4" for edge in graph["edges"]))
+        self.assertTrue(all(any(edge["source"] == shot and edge["target"] == "content" for edge in graph["edges"]) for shot in SHOT_IDS))
+
+    def test_graph_appends_kol_identity_lock_after_product_references(self) -> None:
+        plan = campaign.parse_plan(json.dumps(valid_plan(), ensure_ascii=False))
+        graph = campaign.build_campaign_graph(
+            ["asset-product", "asset-detail", "asset-kol"],
+            plan,
+            visual_prompt="Concept",
+            quality="standard",
+            avoid="",
+            identity_prompt="Preserve the same fictional adult model.",
+            product_reference_count=2,
+        )
+        generated = [node for node in graph["nodes"] if node["type"] == "generate"]
+        self.assertTrue(all(node["data"]["inputs"] == ["in1", "in2", "in3"] for node in generated))
+        self.assertTrue(all("image 3 is the KOL identity sheet" in node["data"]["prompt"] for node in generated))
+        self.assertTrue(all("KOL IDENTITY LOCK" in node["data"]["prompt"] for node in generated))
+        self.assertTrue(all("Preserve the same adult person's face and body proportions" in node["data"]["prompt"] for node in generated))
+        self.assertTrue(all("hairstyle and makeup may change" in node["data"]["prompt"].lower() for node in generated))
 
     def test_rendered_content_has_seo_metadata_and_review_notes(self) -> None:
         plan = campaign.parse_plan(json.dumps(valid_plan(), ensure_ascii=False))

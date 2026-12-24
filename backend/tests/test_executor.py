@@ -1,8 +1,11 @@
 import asyncio
+import io
 import json
 import unittest
 from datetime import datetime
 from unittest.mock import AsyncMock, patch
+
+from PIL import Image
 
 from app import executor as executor_module
 from app.executor import node_units, result_filename
@@ -36,6 +39,33 @@ class NodeUnitsTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(square_1.startswith("01_"))
         self.assertTrue(square_4.startswith("04_"))
         self.assertEqual(sorted([square_4, banner, square_1]), [banner, square_1, square_4])
+
+    def test_banner_copy_is_composited_locally_and_target_size_is_not_reapplied(self) -> None:
+        source = io.BytesIO()
+        Image.new("RGB", (320, 180), (80, 120, 150)).save(source, format="PNG")
+        original = source.getvalue()
+
+        rendered, target_size, copy = executor_module.postprocess_generated_image(
+            original,
+            {"bannerCopy": {"headline": "Bikini BI02 bèo nhún", "supporting": "Thiết kế hai mảnh"}},
+            (640, 360),
+        )
+
+        self.assertIsNone(target_size)
+        self.assertEqual(copy, {"headline": "Bikini BI02 bèo nhún", "supporting": "Thiết kế hai mảnh"})
+        self.assertNotEqual(rendered, original)
+        with Image.open(io.BytesIO(rendered)) as image:
+            self.assertEqual(image.size, (640, 360))
+
+    def test_non_banner_images_bypass_banner_compositor(self) -> None:
+        original = b"image bytes"
+        rendered, target_size, copy = executor_module.postprocess_generated_image(
+            original, {}, (1080, 1080),
+        )
+
+        self.assertEqual(rendered, original)
+        self.assertEqual(target_size, (1080, 1080))
+        self.assertIsNone(copy)
 
     async def test_advance_queues_all_independent_image_nodes_together(self) -> None:
         image_node = {"id": "in1", "type": "image", "data": {"asset": "source"}}

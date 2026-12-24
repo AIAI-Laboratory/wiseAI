@@ -52,7 +52,8 @@ class CreateBatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([node["data"]["batchShotId"] for node in generated], ["banner", "square_1", "square_2", "square_3", "square_4"])
         self.assertEqual([node["data"]["aspect"] for node in generated], ["16:9", "1:1", "1:1", "1:1", "1:1"])
         self.assertTrue(all(prompt in node["data"]["prompt"] for prompt, node in zip(prompts, generated)))
-        self.assertIn('HEADLINE exactly: "SERUM MỖI NGÀY"', generated[0]["data"]["prompt"])
+        self.assertEqual(generated[0]["data"]["bannerCopy"]["headline"], "SERUM MỖI NGÀY")
+        self.assertIn("composited after image generation", generated[0]["data"]["prompt"])
         self.assertTrue(all("Do not add any new typography" in node["data"]["prompt"] for node in generated[1:]))
         self.assertTrue(all(node["data"]["count"] == 1 for node in generated))
         self.assertTrue(all(node["data"]["inputs"] == ["in1"] for node in generated))
@@ -112,9 +113,12 @@ class CreateBatchTests(unittest.IsolatedAsyncioTestCase):
         generated = next(node for node in captured["graph"]["nodes"] if node["type"] == "generate")
         self.assertEqual(generated["data"]["batchShotId"], "banner")
         self.assertEqual(generated["data"]["aspect"], "4:5")
-        self.assertIn('HEADLINE exactly: "SUNSCREEN DAY"', generated["data"]["prompt"])
-        self.assertIn('SUPPORTING line exactly: "GO ULTRA-LIGHT. GO ESSENCE."', generated["data"]["prompt"])
-        self.assertIn("authoritative source of truth for product identity and packaging", generated["data"]["prompt"])
+        self.assertEqual(generated["data"]["bannerCopy"], {
+            "headline": "SUNSCREEN DAY", "supporting": "GO ULTRA-LIGHT. GO ESSENCE.",
+        })
+        self.assertIn("composited after image generation", generated["data"]["prompt"])
+        self.assertNotIn("SUNSCREEN DAY", generated["data"]["prompt"])
+        self.assertIn("authoritative source of truth for product identity, packaging and any worn garment", generated["data"]["prompt"])
 
     async def test_single_create_uses_auto_kol_reference_and_identity_prompt(self) -> None:
         kol_asset = {"id": "kol-female", "path": "/safe/female-kol.png"}

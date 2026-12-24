@@ -15,7 +15,9 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 from . import config, db, files
+from .banner_renderer import render_banner_copy
 from .events import broker
+from .generation_prompts import BannerCopy
 from .ckey_api import CkeyAPIError, ckey_client
 
 log = logging.getLogger("studio.executor")
@@ -56,6 +58,23 @@ def parse_graph(graph: dict) -> tuple[dict[str, dict], list[dict]]:
         if isinstance(edge, dict) and edge.get("source") in nodes and edge.get("target") in nodes
     ]
     return nodes, edges
+
+
+def postprocess_generated_image(
+    image_bytes: bytes, data: dict, target_size: tuple[int, int] | None,
+) -> tuple[bytes, tuple[int, int] | None, dict | None]:
+    """Apply validated banner copy locally, never asking the image model to typeset it."""
+    raw_copy = data.get("bannerCopy")
+    if raw_copy is None:
+        return image_bytes, target_size, None
+    try:
+        copy = BannerCopy.model_validate(raw_copy)
+        rendered = render_banner_copy(
+            image_bytes, copy.headline, copy.supporting, target_size=target_size,
+        )
+    except (TypeError, ValueError) as error:
+        raise GraphError("Banner copy could not be safely rendered") from error
+    return rendered, None, copy.model_dump()
 
 
 def save_folder(raw: str) -> Path:
@@ -572,6 +591,13 @@ class Executor:
                     raise asyncio.CancelledError
                 seed = start_index + saved + 1
                 meta = {**meta_base, "variation": seed, "createdAt": time.time()}
+                output_target_size = target_size
+                if node["type"] == "generate":
+                    image_bytes, output_target_size, rendered_copy = postprocess_generated_image(
+                        image_bytes, data, target_size,
+                    )
+                    if rendered_copy is not None:
+                        meta["bannerCopy"] = rendered_copy
                 if node["type"] == "removeBackground":
                     filename = f"{slug(Path(asset_json(inputs[0])['name']).stem, 60)}-cutout.png"
                 else:
@@ -583,7 +609,7 @@ class Executor:
                         shot_label=data.get("campaignShotLabel") or data.get("batchShotLabel"),
                     )
                 target, width, height, alpha = await asyncio.to_thread(
-                    files.save_result, image_bytes, folder, filename, meta, transparent, target_size,
+                    files.save_result, image_bytes, folder, filename, meta, transparent, output_target_size,
                 )
                 asset = db.insert_asset(
                     str(target), "generated", width, height, alpha,

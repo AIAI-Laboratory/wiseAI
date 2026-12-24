@@ -74,9 +74,13 @@ class CampaignPlanTests(unittest.TestCase):
         self.assertIn("ignore", instructions.lower())
         self.assertIn("plain-language Vietnamese", instructions)
         self.assertIn("cameraAngle", instructions)
+        self.assertIn("under 200 characters", instructions)
         self.assertIn("female by default", instructions)
         self.assertIn("Uploaded product images are authoritative", instructions)
         self.assertIn("bannerCopy", instructions)
+        self.assertIn("text-free background", instructions)
+        self.assertIn("composites validated bannerCopy after image generation", instructions)
+        self.assertIn("do not ask the image model to draw it", instructions)
         self.assertIn("no added text", instructions)
         self.assertIn("exactly one polished Vietnamese social post", instructions)
         self.assertIn("Do not put any URL in the post body", instructions)
@@ -91,6 +95,11 @@ class CampaignPlanTests(unittest.TestCase):
         self.assertEqual(plan.kol_gender, "female")
         self.assertEqual(plan.banner_copy.headline, "SERUM MỖI NGÀY")
         self.assertEqual(plan.banner_copy.supporting, "DƯỠNG DA NHẸ NHÀNG")
+
+        descriptive_angles = valid_plan()
+        descriptive_angles["shots"][0]["cameraAngle"] = "Camera angle " + "with detailed product framing " * 4
+        self.assertGreater(len(descriptive_angles["shots"][0]["cameraAngle"]), 100)
+        campaign.parse_plan(json.dumps(descriptive_angles, ensure_ascii=False))
 
         male_plan = valid_plan()
         male_plan["kolGender"] = "male"
@@ -115,8 +124,10 @@ class CampaignPlanTests(unittest.TestCase):
 
         short_title = valid_plan()
         short_title["seo"]["title"] = "Bikini"
-        with self.assertRaises(campaign.CampaignPlanError):
+        with self.assertRaises(campaign.CampaignPlanError) as short_title_error:
             campaign.parse_plan(json.dumps(short_title, ensure_ascii=False))
+        self.assertIn("seo.title", str(short_title_error.exception))
+        self.assertNotIn("Bikini", str(short_title_error.exception))
 
     def test_product_cta_urls_must_match_official_source_and_social_body_is_link_free(self) -> None:
         product_url = "https://shop.example/products/peinn-bikini-42"
@@ -143,8 +154,10 @@ class CampaignPlanTests(unittest.TestCase):
 
         missing_brand = valid_plan()
         missing_brand["social"]["post"] = "Mẫu mới. Link ở bình luận ghim. #Peinn #Bikini #BikiniNu #DoBoiNu #ThoiTrangBien #DiBien"
-        with self.assertRaises(campaign.CampaignPlanError):
+        with self.assertRaises(campaign.CampaignPlanError) as missing_brand_error:
             campaign.parse_plan(json.dumps(missing_brand, ensure_ascii=False))
+        self.assertIn("social", str(missing_brand_error.exception))
+        self.assertIn("#NguyenWise", str(missing_brand_error.exception))
 
         url_in_post = valid_plan()
         url_in_post["social"]["post"] += " https://other.example/item"
@@ -180,7 +193,10 @@ class CampaignPlanTests(unittest.TestCase):
         self.assertEqual([node["data"]["count"] for node in generated], [1] * 5)
         self.assertTrue(all(node["data"]["inputs"] == ["in1", "in2"] for node in generated))
         self.assertEqual(generated[0]["data"]["campaignCameraAngle"], "Camera angle 1")
-        self.assertIn('HEADLINE exactly: "SERUM MỖI NGÀY"', generated[0]["data"]["prompt"])
+        self.assertEqual(generated[0]["data"]["bannerCopy"], plan.banner_copy.model_dump())
+        self.assertIsNone(generated[1]["data"]["bannerCopy"])
+        self.assertIn("composited after image generation", generated[0]["data"]["prompt"])
+        self.assertNotIn("SERUM MỖI NGÀY", generated[0]["data"]["prompt"])
         self.assertTrue(all("Do not add any new typography" in node["data"]["prompt"] for node in generated[1:]))
         self.assertEqual(len({node["data"]["prompt"] for node in generated}), 5)
         self.assertFalse(any(edge["source"] in SHOT_IDS and edge["target"] in SHOT_IDS for edge in graph["edges"]))

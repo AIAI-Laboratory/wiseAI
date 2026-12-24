@@ -27,7 +27,7 @@ class PlannedShot(BaseModel):
 
     id: Literal["banner", "square_1", "square_2", "square_3", "square_4"]
     label: str = Field(min_length=1, max_length=80)
-    camera_angle: str = Field(alias="cameraAngle", min_length=3, max_length=100)
+    camera_angle: str = Field(alias="cameraAngle", min_length=3, max_length=300)
     prompt: str = Field(min_length=1, max_length=6000)
 
 
@@ -113,13 +113,14 @@ def build_planning_request(visual_prompt: str, product_text: str, avoid: str, pr
         "ignore that product detail and take only concept, style, lighting and composition from the brief. "
         "Keep the same selected KOL face and body proportions in all five shots; hairstyle and makeup may change to follow the brief. "
         "Create exactly five separate image prompts for one consistent campaign: banner, square_1, square_2, square_3, square_4. "
-        "The banner must have readable, high-contrast copy with a dominant headline, optional smaller supporting line, and safe margins away from the product/KOL. "
-        "Extract exact copy from the visual brief when supplied, removing square brackets; "
+        "The banner prompt must request a clean, text-free background and leave the lower-left area clear of the product/KOL; "
+        "the application composites validated bannerCopy after image generation. Extract exact copy from the visual brief when supplied, removing square brackets; "
         "otherwise provide a concise Vietnamese headline and only a fact-supported optional supporting line. Never invent product claims. "
         "The other four shots must contain no added text or typography; preserve only text already printed on the product packaging. "
-        "Return banner copy separately as bannerCopy with headline and optional supporting text. "
+        "Return the banner copy separately as bannerCopy with headline and optional supporting text; do not ask the image model to draw it. "
         "Change camera position, distance, pose or composition meaningfully in each shot. Adapt the angle to the product category; "
-        "do not make a collage, grid, contact sheet, split panel or multiple products in one output. Each prompt must describe one standalone photo. "
+        "keep each cameraAngle field concise and under 200 characters, with extra framing detail in prompt. "
+        "Do not make a collage, grid, contact sheet, split panel or multiple products in one output. Each prompt must describe one standalone photo. "
         "Use one shared creative concept, lighting approach, palette and setting family. The banner is a wide establishing hero view; "
         "the four square prompts must use distinct front three-quarter, side/profile, detail and alternate/lifestyle angles as appropriate. "
         "Do not copy exact composition between shots. Do not include pixel dimensions, aspect ratios, output counts or canvas-size requests: "
@@ -177,7 +178,25 @@ def parse_plan(
                 raise ValueError("The pinned comment cannot include a product URL absent from the source")
         return plan
     except (json.JSONDecodeError, ValidationError, TypeError, ValueError) as error:
-        raise CampaignPlanError("The campaign planner returned an invalid SEO/social five-shot plan") from error
+        if isinstance(error, ValidationError):
+            issues = error.errors()
+            fields = [
+                f"{'.'.join(str(part) for part in issue['loc']) or 'plan'}: "
+                f"{issue['msg'][:160]} ({issue['type']})"
+                for issue in issues[:5]
+            ]
+            if len(issues) > 5:
+                fields.append(f"and {len(issues) - 5} more")
+            detail = "Invalid field(s): " + ", ".join(fields)
+        elif isinstance(error, json.JSONDecodeError):
+            detail = f"Invalid JSON at line {error.lineno}, column {error.colno}"
+        elif isinstance(error, ValueError):
+            detail = str(error)
+        else:
+            detail = "Invalid planner response shape"
+        raise CampaignPlanError(
+            f"The campaign planner returned an invalid SEO/social five-shot plan. {detail}"
+        ) from error
 
 
 def render_content(plan: CampaignPlan) -> str:
@@ -273,6 +292,7 @@ def build_campaign_graph(
                 "folder": None,
                 "campaignShotId": shot.id,
                 "campaignShotLabel": shot.label,
+                "bannerCopy": plan.banner_copy.model_dump() if shot_id == "banner" else None,
                 "campaignCameraAngle": shot.camera_angle,
                 "campaignBrief": visual_prompt.strip(),
                 "kolGender": plan.kol_gender,

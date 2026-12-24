@@ -15,9 +15,12 @@ class GenerationPromptRulesTests(unittest.TestCase):
             product_reference_count=1,
         )
 
-        self.assertIn("authoritative source of truth for product identity and packaging", prompt)
+        self.assertIn("authoritative source of truth for product identity, packaging and any worn garment", prompt)
         self.assertIn("ignore conflicting product names", prompt)
         self.assertIn("Keep the user's concept, style, camera, lighting and setting", prompt)
+        self.assertIn("preserve its exact silhouette, cut, coverage", prompt)
+        self.assertIn("ruffle layers, trim, bow/closure type", prompt)
+        self.assertIn("count and placement of each detail", prompt)
         self.assertIn("Preserve text already printed on the packaging", prompt)
 
     def test_explicit_labeled_banner_copy_is_extracted_without_brackets(self) -> None:
@@ -30,7 +33,7 @@ class GenerationPromptRulesTests(unittest.TestCase):
         self.assertEqual(copy.headline, "SUNSCREEN DAY")
         self.assertEqual(copy.supporting, "GO ULTRA-LIGHT. GO ESSENCE.")
 
-    def test_banner_copy_is_exact_and_has_no_unrequested_text(self) -> None:
+    def test_banner_prompt_reserves_text_area_for_deterministic_overlay(self) -> None:
         prompt = apply_generation_rules(
             "Premium product hero banner",
             product_reference_count=1,
@@ -38,11 +41,12 @@ class GenerationPromptRulesTests(unittest.TestCase):
             is_banner=True,
         )
 
-        self.assertIn('HEADLINE exactly: "SUNSCREEN DAY"', prompt)
-        self.assertIn('SUPPORTING line exactly: "GO ULTRA-LIGHT. GO ESSENCE."', prompt)
-        self.assertIn("high-contrast editorial text", prompt)
-        self.assertIn("generous safe margins", prompt)
-        self.assertIn("Do not add any other overlay text", prompt)
+        self.assertIn("Generate a clean, text-free background only", prompt)
+        self.assertIn("separate local typography pass", prompt)
+        self.assertIn("validated headline and supporting line are composited after image generation", prompt)
+        self.assertIn("Do not draw letters, words, pseudo-text", prompt)
+        self.assertNotIn("SUNSCREEN DAY", prompt)
+        self.assertNotIn("GO ULTRA-LIGHT", prompt)
 
     def test_aspect_inference_requires_one_unambiguous_supported_ratio(self) -> None:
         self.assertEqual(detect_requested_aspect("Vertical banner, 4:5"), "4:5")

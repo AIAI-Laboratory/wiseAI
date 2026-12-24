@@ -36,6 +36,8 @@ class PromptBatchTests(unittest.TestCase):
         self.assertIn("use male only when the product is clearly designed or marketed for men", instructions)
         self.assertIn("uploaded product image(s) are authoritative", instructions)
         self.assertIn("bannerCopy", instructions)
+        self.assertIn("text-free background", instructions)
+        self.assertIn("composites bannerCopy after image generation", instructions)
         self.assertIn("no added text", instructions)
 
     def test_banner_copy_preserves_explicit_text_without_square_brackets(self) -> None:

@@ -3,7 +3,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -308,6 +307,9 @@ async def file_info(path: str) -> dict:
 
 @router.post("/files/trash")
 async def trash(body: PathBody) -> dict:
+    requested = Path(body.path).expanduser()
+    if requested.is_symlink():
+        raise HTTPException(400, "Symbolic-link images can't be deleted through Library")
     p = _image_file(body.path)
     asset = db.one("SELECT id FROM assets WHERE path = ?", (str(p),))
     if asset:
@@ -568,24 +570,43 @@ async def retry_run(run_id: str, body: RetryBody | None = None) -> dict:
         raise HTTPException(400, str(e)) from e
 
 
+_RUN_SIDECAR_FILES = ("content.md", "social.md", "images.json")
+
+
+def _managed_run_folder(raw: str | Path) -> Path | None:
+    """Resolve a database-owned run folder under an allowed root and require the dated-run layout."""
+    candidate = Path(raw).expanduser()
+    if candidate.is_symlink():
+        return None
+    try:
+        run_folder = files.safe_path(str(candidate), must_exist=False)
+        datetime.strptime(run_folder.parent.name, "%Y-%m-%d")
+    except (HTTPException, ValueError):
+        return None
+    return run_folder
+
+
 def _prune_empty_run_directories(run_folder: Path) -> None:
-    """Remove an empty generated run folder and its empty dated parent, preserving non-image files."""
-    if not run_folder.name.startswith("run-"):
+    """Remove an empty generated run folder and its empty dated parent."""
+    managed_folder = _managed_run_folder(run_folder)
+    if managed_folder is None:
         return
     try:
-        run_folder.rmdir()
+        managed_folder.rmdir()
     except OSError:
         pass
     try:
-        datetime.strptime(run_folder.parent.name, "%Y-%m-%d")
-        run_folder.parent.rmdir()
-    except (OSError, ValueError):
+        managed_folder.parent.rmdir()
+    except OSError:
         pass
 
 
 @router.delete("/runs/{run_id}")
 async def delete_run(run_id: str, permanent: bool = False) -> dict:
     run = get_run(run_id)
+    run_folder = _managed_run_folder(run["folder"])
+    if run_folder is None:
+        raise HTTPException(409, "Can't safely delete this run's files from its recorded folder")
     if run["status"] in ("queued", "running"):
         await executor.cancel(run_id)
 
@@ -600,23 +621,53 @@ async def delete_run(run_id: str, permanent: bool = False) -> dict:
         if state:
             output_ids.update(json.loads(state["outputs"]))
 
-    trash_ids = []
-    deleted_paths = []
-    run_folder = Path(run["folder"]).resolve()
+    output_assets: list[tuple[str, Path]] = []
     for asset_id in output_ids:
         asset = db.get_asset(asset_id)
         if not asset:
             continue
-        path = Path(asset["path"])
+        requested_path = Path(asset["path"]).expanduser()
+        try:
+            parent = files.safe_path(str(requested_path.parent), must_exist=False)
+            path = requested_path if requested_path.is_symlink() else files.safe_path(
+                str(requested_path), must_exist=False,
+            )
+        except HTTPException as error:
+            raise HTTPException(409, "Can't safely delete a generated file outside the allowed folders") from error
+        if parent != run_folder or path.parent.resolve() != run_folder:
+            raise HTTPException(409, "A generated file isn't inside its recorded run folder")
+        output_assets.append((asset_id, path))
+
+    trash_ids = []
+    deleted_paths = []
+    for asset_id, path in output_assets:
         deleted_paths.append(str(path))
-        if permanent and run_folder.name.startswith("run-") and path.resolve().parent == run_folder:
-            path.unlink(missing_ok=True)
-        elif not permanent and path.is_file():
+        if permanent:
+            if path.is_file() or path.is_symlink():
+                path.unlink(missing_ok=True)
+        elif path.is_file() or path.is_symlink():
             trash_ids.append(await asyncio.to_thread(files.move_to_trash, path))
         db.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
 
-    if permanent and run_folder.name.startswith("run-") and run_folder.is_dir():
-        shutil.rmtree(run_folder)
+    if run_folder.is_dir():
+        for name in _RUN_SIDECAR_FILES:
+            sidecar = run_folder / name
+            if sidecar.is_symlink():
+                if permanent:
+                    sidecar.unlink(missing_ok=True)
+                else:
+                    trash_ids.append(await asyncio.to_thread(files.move_to_trash, sidecar))
+                continue
+            try:
+                sidecar = files.safe_path(str(sidecar))
+            except HTTPException:
+                continue
+            if sidecar.parent != run_folder or not sidecar.is_file():
+                continue
+            if permanent:
+                sidecar.unlink(missing_ok=True)
+            else:
+                trash_ids.append(await asyncio.to_thread(files.move_to_trash, sidecar))
     _prune_empty_run_directories(run_folder)
     broker.publish("folder", {"path": run["folder"]})
     db.execute("DELETE FROM run_nodes WHERE run_id = ?", (run_id,))

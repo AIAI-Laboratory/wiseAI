@@ -1,5 +1,4 @@
 """Shared product-reference and typography rules for generated shot prompts."""
-import json
 import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -60,23 +59,23 @@ def apply_generation_rules(
         last_product = product_reference_count
         rules.append(
             "PRODUCT REFERENCE LOCK: The original user-uploaded product input image(s) "
-            f"1–{last_product} are the authoritative source of truth for product identity and packaging. "
+            f"1–{last_product} are the authoritative source of truth for product identity, packaging and any worn garment. "
             "If the written brief names or describes a different product, ignore conflicting product names, "
             "category, brand, package shape, cap, label, colors, and printed details; use the uploaded item instead. "
+            "For apparel, preserve its exact silhouette, cut, coverage, color, fabric appearance, pattern, straps, seams, "
+            "ruffle layers, trim, bow/closure type, and the count and placement of each detail. "
+            "Do not add, remove, move, recolor, resize or simplify garment details; keep the same garment in every shot. "
             "Keep the user's concept, style, camera, lighting and setting, adapting them to the uploaded product. "
             "Do not invent product claims or alter the package. A separate KOL reference is for the person only."
         )
 
     if is_banner:
         assert banner_copy is not None
-        headline = json.dumps(banner_copy.headline, ensure_ascii=False)
         rules.append(
-            "BANNER TYPOGRAPHY LOCK: Render the supplied copy as clearly readable, high-contrast editorial text near the bottom, "
-            "with a dominant headline, a smaller supporting line when supplied, generous safe margins, and no overlap with the product or KOL. "
-            f"HEADLINE exactly: {headline}"
-            + (f" SUPPORTING line exactly: {json.dumps(banner_copy.supporting, ensure_ascii=False)}" if banner_copy.supporting else "")
-            + " Do not show square brackets. Do not add any other overlay text, badges, logos, CTA, price, or watermark. "
-            "Preserve text already printed on the packaging only as product detail."
+            "BANNER BACKGROUND LOCK: Generate a clean, text-free background only. Leave the lower-left area uncluttered "
+            "for a separate local typography pass. Do not draw letters, words, pseudo-text, captions, badges, logos, CTA, price, or watermark. "
+            "The validated headline and supporting line are composited after image generation, so do not approximate or rewrite them. "
+            "Keep the lower-left text area clear of the product and KOL; preserve text already printed on the packaging only as product detail."
         )
     else:
         rules.append(

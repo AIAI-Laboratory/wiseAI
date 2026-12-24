@@ -36,11 +36,11 @@ def build_prompt_plan(
         shots = f"Create {count} distinct compositions at the same requested aspect ratio ({aspect})."
     request = f"Create {count} separate image-generation prompts from this user brief.\n\nUSER BRIEF:\n{brief.strip()}"
     banner_instruction = (
-        "The banner must contain readable, high-contrast copy with a dominant headline, a smaller supporting line when supplied, "
-        "and safe margins away from the product/KOL. Extract any explicit headline/supporting copy from the user brief exactly, "
+        "The banner image prompt must request a clean, text-free background and leave the lower-left area unobstructed; "
+        "the application composites bannerCopy after image generation. Extract any explicit headline/supporting copy from the user brief exactly, "
         "remove square brackets, and preserve its language. If no copy is supplied, write a concise Vietnamese headline and, "
         "only when supported by known product facts, an optional supporting line. Never invent claims, ingredients, SPF values, "
-        "certifications, discounts or results. Return this copy in bannerCopy. Prompts for every non-banner image must contain "
+        "certifications, discounts or results. Return this copy separately in bannerCopy. Prompts for every non-banner image must contain "
         "no added text/typography and keep existing packaging text only."
         if banner_required else
         "Add no added text/typography to these images; preserve existing package lettering only."

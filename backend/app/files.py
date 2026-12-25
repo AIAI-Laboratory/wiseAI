@@ -4,6 +4,7 @@ import json
 import os
 from io import BytesIO
 import shutil
+import stat
 import time
 import uuid
 from functools import lru_cache
@@ -177,12 +178,13 @@ def image_entries(folder: Path, *, recursive: bool = False) -> list[tuple[str, s
         for root, directories, names in os.walk(folder, followlinks=False):
             directories[:] = [name for name in directories if not name.startswith(".")]
             for name in names:
-                path = Path(root) / name
-                if name.startswith(".") or path.suffix.lower() not in config.IMAGE_EXTENSIONS:
+                if name.startswith(".") or Path(name).suffix.lower() not in config.IMAGE_EXTENSIONS:
                     continue
+                path = Path(root) / name
                 try:
-                    if path.is_file():
-                        out.append((str(path), name, path.stat().st_mtime))
+                    info = path.stat()
+                    if stat.S_ISREG(info.st_mode):
+                        out.append((str(path), name, info.st_mtime))
                 except OSError:
                     continue
     else:
@@ -192,14 +194,39 @@ def image_entries(folder: Path, *, recursive: bool = False) -> list[tuple[str, s
                     if entry.name.startswith(".") or Path(entry.name).suffix.lower() not in config.IMAGE_EXTENSIONS:
                         continue
                     try:
-                        if entry.is_file():
-                            out.append((entry.path, entry.name, entry.stat().st_mtime))
+                        info = entry.stat()
+                        if stat.S_ISREG(info.st_mode):
+                            out.append((entry.path, entry.name, info.st_mtime))
                     except OSError:
                         continue
         except OSError:
             return []
     out.sort(key=lambda item: item[2], reverse=True)
     return out
+
+
+def image_summary(folder: Path) -> tuple[int, str | None]:
+    """Count visible images and return the newest path without building/sorting a full listing."""
+    count = 0
+    newest_path: str | None = None
+    newest_mtime = float("-inf")
+    for root, directories, names in os.walk(folder, followlinks=False):
+        directories[:] = [name for name in directories if not name.startswith(".")]
+        for name in names:
+            if name.startswith(".") or Path(name).suffix.lower() not in config.IMAGE_EXTENSIONS:
+                continue
+            path = Path(root) / name
+            try:
+                info = path.stat()
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+            except OSError:
+                continue
+            count += 1
+            if info.st_mtime > newest_mtime:
+                newest_mtime = info.st_mtime
+                newest_path = str(path)
+    return count, newest_path
 
 
 @lru_cache(maxsize=4096)

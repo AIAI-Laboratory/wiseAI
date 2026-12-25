@@ -175,9 +175,9 @@ async def _resolve_kol_inputs(
 def folder_json(row: dict) -> dict:
     path = Path(row["path"])
     exists = path.is_dir()
-    entries = files.image_entries(path, recursive=True) if exists else []
-    return {"id": row["id"], "path": row["path"], "name": row["name"], "pinned": bool(row["pinned"]), "count": len(entries),
-            "cover": files.thumb_url(entries[0][0]) if entries else None, "exists": exists, "lastUsedAt": row["last_used_at"]}
+    count, newest_image = files.image_summary(path) if exists else (0, None)
+    return {"id": row["id"], "path": row["path"], "name": row["name"], "pinned": bool(row["pinned"]), "count": count,
+            "cover": files.thumb_url(newest_image) if newest_image else None, "exists": exists, "lastUsedAt": row["last_used_at"]}
 
 
 def get_run(run_id: str) -> dict:
@@ -450,6 +450,7 @@ async def create(body: CreateBody) -> dict:
         final_prompt = generation_prompts.apply_generation_rules(
             final_prompt,
             product_reference_count=product_reference_count,
+            aspect_ratio=aspect,
             banner_copy=banner_copy if shot_id == "banner" else None,
             is_banner=shot_id == "banner",
         )

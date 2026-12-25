@@ -27,7 +27,8 @@ def build_prompt_plan(
     if count == 5:
         shots = (
             "Use prompt 1 for a wide banner/hero composition. Use prompts 2–5 for four distinct square compositions: "
-            "front three-quarter, side/profile, detail, and lifestyle/alternate angle. The application fixes these output formats, "
+            "front three-quarter portrait, side/profile portrait, close-up facial detail, and a simple lifestyle/alternate angle. "
+            "Only substitute a product-detail view when the user explicitly requests it. The application fixes these output formats, "
             "so do not preserve conflicting aspect-ratio or pixel-size requests from the brief."
         )
     elif banner_required:
@@ -51,6 +52,10 @@ def build_prompt_plan(
         "You are a commercial image art director. Return standalone image prompts, not images or explanations. "
         "The uploaded product image(s) are authoritative for product identity and packaging; when the brief names a different product, "
         "ignore that product detail and keep only the brief's concept, style, lighting, camera and composition. "
+        "When a person is a requested subject, make the face/identity the primary visual priority: keep it recognizable, unobstructed and clearly visible. "
+        "Honor an explicitly requested full-body or product-hero framing without letting incidental details take over. "
+        "Treat clothing, accessories, props, background, beauty swatches, callout panels and extra views as secondary; include them only when the brief explicitly requests them or they are essential to the concept. "
+        "Do not infer a detail board, inventory, extra poses or collage from reference images alone. Keep unrequested surroundings simple. "
         "Keep the same selected KOL face and body proportions in every shot; hairstyle and makeup may change to follow the user's concept. "
         "Every prompt must preserve explicit constraints and reference-image roles. Vary composition and camera angle meaningfully; "
         "do not change the subject into another concept. "

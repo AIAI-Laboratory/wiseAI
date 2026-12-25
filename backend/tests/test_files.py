@@ -1,8 +1,9 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
-from app.files import image_entries
+from app.files import image_entries, image_summary
 
 
 class ImageEntriesTests(unittest.TestCase):
@@ -22,6 +23,24 @@ class ImageEntriesTests(unittest.TestCase):
 
         self.assertEqual([entry[1] for entry in direct], ["top.png"])
         self.assertEqual({entry[1] for entry in recursive}, {"top.png", "nested.webp"})
+
+    def test_image_summary_counts_recursive_visible_images_and_selects_newest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            older = root / "older.png"
+            newer = root / "run" / "newer.webp"
+            newer.parent.mkdir()
+            older.write_bytes(b"image")
+            newer.write_bytes(b"image")
+            (root / ".hidden.png").write_bytes(b"image")
+            older.touch()
+            newer.touch()
+            os.utime(older, (100, 100))
+            os.utime(newer, (200, 200))
+
+            summary = image_summary(root)
+
+        self.assertEqual(summary, (2, str(newer)))
 
 
 if __name__ == "__main__":

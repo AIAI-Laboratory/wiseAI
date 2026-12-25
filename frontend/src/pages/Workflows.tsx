@@ -286,14 +286,13 @@ export function Workflows() {
     () =>
       runs.flatMap((r) => {
         const d = details[r.id];
-        const inputs = runInputs(d);
         const outputs = runSlots(r, d).map((slot) => slot.output).filter((o): o is OutputImage => !!o);
         return outputs
           .filter((o) => !trashed.has(o.path))
           .map((o) => ({
             runId: r.id,
             output: o,
-            item: { url: o.url, path: o.path, name: o.name, compareUrl: inputs.length === 1 ? inputs[0].url : null } as LightboxItem,
+            item: { url: o.url, path: o.path, name: o.name } as LightboxItem,
           }));
       }),
     [runs, details, trashed],

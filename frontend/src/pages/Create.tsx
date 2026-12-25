@@ -243,7 +243,6 @@ export function Create() {
     () =>
       runs.flatMap((r) => {
         const d = details[r.id];
-        const inputs = runInputs(d);
         const node = d?.nodes[workNodeId(d)];
         const outputs = node?.outputs?.length ? node.outputs : r.outputs;
         return outputs
@@ -251,7 +250,7 @@ export function Create() {
           .map((o) => ({
             runId: r.id,
             output: o,
-            item: { url: o.url, path: o.path, name: o.name, compareUrl: inputs.length === 1 ? inputs[0].url : null } as LightboxItem,
+            item: { url: o.url, path: o.path, name: o.name } as LightboxItem,
           }));
       }),
     [runs, details, trashed],

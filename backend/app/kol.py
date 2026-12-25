@@ -68,9 +68,12 @@ def with_identity_prompt(prompt: str, identity_prompt: str, reference_index: int
     return (
         f"{prompt.strip()}\n\nKOL IDENTITY LOCK (original input image {reference_index}): "
         f"Use attached reference image {reference_index} (or its tile in a combined grid) as the KOL identity anchor. "
-        "Preserve the same adult person's face and body proportions. Do not reproduce the reference-sheet layout. "
+        "Preserve the same adult person's face and body proportions, with face identity and facial clarity as the highest visual priority. "
+        "When the brief centers a person, keep the face recognizable, unobstructed and prominent; if full-body framing is requested, retain it while keeping the face clear. "
+        "Do not reproduce the reference-sheet layout or treat incidental clothes, accessories, swatches, poses or background items as required content. "
         f"{identity_prompt.strip()} "
-        "FINAL KOL PRIORITY: keep the same face identity and body proportions across shots; follow the user's brief for hairstyle, hair color, makeup, outfit, pose and scene. "
+        "FINAL KOL PRIORITY: keep the same face identity across shots; body proportions are secondary continuity only. Follow the user's explicit brief for hairstyle, hair color, makeup, outfit, pose and scene. "
+        "Include other styling or scene details only when requested or needed for the concept; otherwise keep them simple and subordinate to the face. "
         "Hairstyle and makeup may change; do not let reference-profile hair or makeup descriptions override explicit user styling."
     )
 

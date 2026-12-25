@@ -45,8 +45,10 @@ class KolSelectionTests(unittest.TestCase):
 
         self.assertIn("Preserve the same adult person's face and body proportions", prompt)
         self.assertIn("Profile describes long hair", prompt)
+        self.assertIn("face identity and facial clarity as the highest visual priority", prompt)
+        self.assertIn("incidental clothes, accessories, swatches", prompt)
         self.assertIn("Hairstyle and makeup may change", prompt)
-        self.assertIn("follow the user's brief for hairstyle, hair color, makeup", prompt)
+        self.assertIn("Follow the user's explicit brief for hairstyle, hair color, makeup", prompt)
 
     def test_missing_kol_reference_falls_back_to_text_only(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

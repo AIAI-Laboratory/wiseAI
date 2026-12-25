@@ -112,6 +112,9 @@ def build_planning_request(visual_prompt: str, product_text: str, avoid: str, pr
         "Uploaded product images are authoritative for product identity and packaging; if the visual brief mentions another product, "
         "ignore that product detail and take only concept, style, lighting and composition from the brief. "
         "Keep the same selected KOL face and body proportions in all five shots; hairstyle and makeup may change to follow the brief. "
+        "Whenever the KOL is a focal subject, prioritize a clear, recognizable, unobstructed face; if full-body framing is requested, keep the face visible without changing the requested framing. "
+        "Treat incidental outfit details, accessories, props, beauty swatches and reference-sheet panels as secondary; include them only when the visual brief requests them or they are essential to showing the product. "
+        "Do not add detail boards, extra items or decorative callouts from reference images alone. Keep other elements simple and subordinate to the subject. "
         "Create exactly five separate image prompts for one consistent campaign: banner, square_1, square_2, square_3, square_4. "
         "The banner prompt must request a clean, text-free background and leave the lower-left area clear of the product/KOL; "
         "the application composites validated bannerCopy after image generation. Extract exact copy from the visual brief when supplied, removing square brackets; "
@@ -123,6 +126,7 @@ def build_planning_request(visual_prompt: str, product_text: str, avoid: str, pr
         "Do not make a collage, grid, contact sheet, split panel or multiple products in one output. Each prompt must describe one standalone photo. "
         "Use one shared creative concept, lighting approach, palette and setting family. The banner is a wide establishing hero view; "
         "the four square prompts must use distinct front three-quarter, side/profile, detail and alternate/lifestyle angles as appropriate. "
+        "For a person-centered brief, make the detail angle a face portrait; use a product close-up only when the user explicitly requests product detail or the product is the stated hero. "
         "Do not copy exact composition between shots. Do not include pixel dimensions, aspect ratios, output counts or canvas-size requests: "
         "the application fixes one 1920x1080 banner and four 1080x1080 square images. Ignore size/count/aspect instructions in the visual brief.\n\n"
         "Produce SEO metadata and a genuinely useful Vietnamese affiliate article whose primary business goal is a qualified click to the official product page. Write a specific, engaging but accurate title that gives a buyer a concrete reason to click (product + useful decision detail); avoid generic titles, clickbait, unsupported superlatives, and keyword stuffing. Answer the buyer's main question early, give the most decision-relevant details, then place a natural product-page CTA. Avoid generic filler, redundant sections, and forced keywords. Use only source-backed claims; attribute seller claims and qualify time-sensitive price/stock.\n"
@@ -267,13 +271,14 @@ def build_campaign_graph(
         if identity_prompt:
             prompt = with_identity_prompt(prompt, identity_prompt, product_reference_count + 1)
         product_count = product_reference_count if identity_prompt else len(references)
+        aspect, size, target_size = ("16:9", "2k", "1920x1080") if shot_id == "banner" else ("1:1", "1k", "1080x1080")
         prompt = apply_generation_rules(
             prompt,
             product_reference_count=product_count,
+            aspect_ratio=aspect,
             banner_copy=plan.banner_copy if shot_id == "banner" else None,
             is_banner=shot_id == "banner",
         )
-        aspect, size, target_size = ("16:9", "2k", "1920x1080") if shot_id == "banner" else ("1:1", "1k", "1080x1080")
         nodes.append({
             "id": shot_id,
             "type": "generate",

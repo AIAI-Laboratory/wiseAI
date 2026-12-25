@@ -11,13 +11,30 @@ interface FolderState {
   refresh: () => Promise<void>;
 }
 
+// Folder refreshes recursively inspect saved directories. Coalesce concurrent callers,
+// but guarantee one follow-up read when a change arrives during an in-flight request.
+let refreshPromise: Promise<void> | null = null;
+let refreshAgain = false;
+
 export const useFolderStore = create<FolderState>((set) => ({
   folders: [],
   defaultFolder: null,
   loaded: false,
-  refresh: async () => {
-    const [folders, settings] = await Promise.all([api.folders(), api.settings()]);
-    set({ folders, defaultFolder: settings.defaultFolder, loaded: true });
+  refresh: () => {
+    if (refreshPromise) {
+      refreshAgain = true;
+      return refreshPromise;
+    }
+    refreshPromise = (async () => {
+      do {
+        refreshAgain = false;
+        const [folders, settings] = await Promise.all([api.folders(), api.settings()]);
+        set({ folders, defaultFolder: settings.defaultFolder, loaded: true });
+      } while (refreshAgain);
+    })().finally(() => {
+      refreshPromise = null;
+    });
+    return refreshPromise;
   },
 }));
 
@@ -29,12 +46,34 @@ useLive.subscribe((state, previous) => {
   refreshTimer = setTimeout(() => useFolderStore.getState().refresh().catch(() => undefined), 400);
 });
 
-/** Loads the folder list once and returns it. */
+/** Loads folder state and re-checks saved paths when returning from Finder. */
 export function useFolders() {
   const state = useFolderStore();
+  const { loaded, refresh } = state;
+
   useEffect(() => {
-    if (!state.loaded) state.refresh().catch(() => undefined);
-  }, [state]);
+    if (!loaded) refresh().catch(() => undefined);
+  }, [loaded, refresh]);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sync = () => {
+      if (document.visibilityState !== "visible") return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        refresh().catch(() => undefined);
+      }, 100);
+    };
+    window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
+      clearTimeout(timer);
+    };
+  }, [refresh]);
+
   return state;
 }
 

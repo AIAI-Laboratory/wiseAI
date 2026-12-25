@@ -49,10 +49,15 @@ export function Library() {
   const { folders, defaultFolder, refresh, loaded } = useFolders();
   const [params, setParams] = useSearchParams();
   const sorted = useMemo(
-    () => [...folders].sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0)),
+    () => folders
+      .filter((folder) => folder.exists !== false)
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0)),
     [folders],
   );
-  const path = params.get("path") ?? defaultFolder ?? sorted[0]?.path ?? null;
+  const requestedPath = params.get("path");
+  const selectedPath = requestedPath && sorted.some((f) => f.path === requestedPath) ? requestedPath : null;
+  const savedDefault = defaultFolder && sorted.some((f) => f.path === defaultFolder) ? defaultFolder : null;
+  const path = selectedPath ?? savedDefault ?? sorted[0]?.path ?? null;
   const folder = folders.find((f) => f.path === path);
   const version = useFolderVersion();
 
@@ -70,6 +75,7 @@ export function Library() {
   const loadedPath = useRef<string | null>(null);
   const folderMissing = useRef(false);
   folderMissing.current = folder?.exists === false;
+  const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const select = (p: string) => setParams({ path: p });
 
@@ -100,13 +106,20 @@ export function Library() {
   // Re-scan when returning from Finder so external file deletions/additions are reflected.
   useEffect(() => {
     const sync = () => {
-      if (document.visibilityState === "visible") setReload((n) => n + 1);
+      if (document.visibilityState !== "visible") return;
+      if (syncTimer.current) clearTimeout(syncTimer.current);
+      syncTimer.current = setTimeout(() => {
+        syncTimer.current = null;
+        setReload((n) => n + 1);
+      }, 100);
     };
     window.addEventListener("focus", sync);
     document.addEventListener("visibilitychange", sync);
     return () => {
       window.removeEventListener("focus", sync);
       document.removeEventListener("visibilitychange", sync);
+      if (syncTimer.current) clearTimeout(syncTimer.current);
+      syncTimer.current = null;
     };
   }, []);
 
@@ -162,8 +175,12 @@ export function Library() {
     try {
       await api.forgetFolder(f.id);
       await refresh();
-      if (f.path === path) setParams({});
-      toast("Removed from the list — the folder and its images stay on your Mac");
+      if (f.path === path) {
+        const next = sorted.find((candidate) => candidate.id !== f.id && candidate.path === defaultFolder)
+          ?? sorted.find((candidate) => candidate.id !== f.id);
+        setParams(next ? { path: next.path } : { path: "" });
+      }
+      toast("Removed from Library — the folder and its images stay on your Mac");
     } catch (e) {
       errorToast(e);
     }
@@ -302,7 +319,7 @@ export function Library() {
                 text="It was moved, renamed or deleted in Finder."
                 action={
                   <Button icon={<X size={15} />} onClick={() => forget(folder)}>
-                    Remove from the list
+                    Remove from Library
                   </Button>
                 }
               />
@@ -435,7 +452,7 @@ function FolderRow({ folder, selected, isDefault, onSelect, onPin, onRename, onF
             items={[
               { label: folder.pinned ? "Unpin" : "Pin to top", icon: <Star size={16} />, onSelect: onPin },
               { label: "Rename label", icon: <Pencil size={16} />, onSelect: onRename },
-              { label: "Remove from list", icon: <X size={16} />, onSelect: onForget, danger: true, separatorBefore: true },
+              { label: "Remove from Library", icon: <X size={16} />, onSelect: onForget, danger: true, separatorBefore: true },
             ]}
           />
         </div>

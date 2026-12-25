@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Copy, Download, X } from "lucide-react";
 import { api, type FileInfo } from "../../lib/api";
@@ -10,8 +10,6 @@ export interface LightboxItem {
   url: string;
   path: string;
   name: string;
-  /** The input image, for a before/after slider. */
-  compareUrl?: string | null;
 }
 
 interface Props {
@@ -65,7 +63,7 @@ export function Lightbox({ items, index, onIndex, actions }: Props) {
           <X size={20} />
         </IconButton>
         <div className={`${s.stageImage} checker`}>
-          {item.compareUrl ? <Compare before={item.compareUrl} after={item.url} /> : <img src={item.url} alt={item.name} />}
+          <img src={item.url} alt={item.name} />
         </div>
         {index > 0 && (
           <button type="button" className={`${s.nav} ${s.prev}`} aria-label="Previous" onClick={() => onIndex(index - 1)}>
@@ -111,38 +109,5 @@ export function Lightbox({ items, index, onIndex, actions }: Props) {
       </aside>
     </div>,
     document.body,
-  );
-}
-
-/** Drag the line to compare the input (left) with the result (right). */
-function Compare({ before, after }: { before: string; after: string }) {
-  const [x, setX] = useState(50);
-  const box = useRef<HTMLDivElement>(null);
-  const move = (clientX: number) => {
-    const r = box.current?.getBoundingClientRect();
-    if (r) setX(Math.min(100, Math.max(0, ((clientX - r.left) / r.width) * 100)));
-  };
-  return (
-    <div
-      ref={box}
-      style={{ position: "relative", touchAction: "none" }}
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        move(e.clientX);
-      }}
-      onPointerMove={(e) => e.buttons && move(e.clientX)}
-    >
-      <img src={after} alt="Result" draggable={false} />
-      <div className={s.compareTop} style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }}>
-        <img src={before} alt="Before" draggable={false} />
-      </div>
-      <div className={s.compareHandle} style={{ left: `${x}%` }} />
-      <span className={s.compareLabel} style={{ left: 10 }}>
-        Before
-      </span>
-      <span className={s.compareLabel} style={{ right: 10 }}>
-        After
-      </span>
-    </div>
   );
 }

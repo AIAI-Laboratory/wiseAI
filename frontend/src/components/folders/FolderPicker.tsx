@@ -10,26 +10,33 @@ import s from "./folders.module.css";
 interface Props {
   /** Chosen folder path; null means the app's default folder. */
   value: string | null;
-  onChange: (path: string) => void;
+  onChange: (path: string | null) => void;
   /** Text before the chip, e.g. "Saving to". */
   prefix?: string;
 }
 
 /** "Save to" chip: saved folders one click away, and Browse Mac… for any other folder. */
 export function FolderPicker({ value, onChange, prefix }: Props) {
-  const { folders, defaultFolder, refresh } = useFolders();
+  const { folders, defaultFolder, refresh, loaded } = useFolders();
   const pop = usePopover();
   const [browsing, setBrowsing] = useState(false);
-  const current = value ?? defaultFolder;
-  const known = folders.find((f) => f.path === current);
+  const available = folders.filter((folder) => folder.exists);
+  const validDefault = available.some((folder) => folder.path === defaultFolder) ? defaultFolder : null;
+  const current = value && available.some((folder) => folder.path === value) ? value : validDefault;
+  const known = available.find((folder) => folder.path === current);
   const name = known?.name ?? (current ? basename(current) : "Default folder");
+
+  // Never leave Create pointing at a destination that disappeared from disk.
+  useEffect(() => {
+    if (loaded && value && !available.some((folder) => folder.path === value)) onChange(validDefault);
+  }, [available, loaded, onChange, validDefault, value]);
 
   // Image counts change as images are saved; reload the list each time it is opened.
   useEffect(() => {
     if (pop.open) refresh().catch(() => undefined);
   }, [pop.open, refresh]);
 
-  const sorted = [...folders].sort(
+  const sorted = [...available].sort(
     (a, b) => Number(b.pinned) - Number(a.pinned) || (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0),
   );
 

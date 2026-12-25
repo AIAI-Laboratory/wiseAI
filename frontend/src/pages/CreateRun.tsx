@@ -48,7 +48,6 @@ export function CreateRunView({ run }: { run: RunDetail }) {
     url: o.url,
     path: o.path,
     name: o.name,
-    compareUrl: inputs.length === 1 ? inputs[0].url : null,
   }));
   const openIndex = openPath ? items.findIndex((i) => i.path === openPath) : -1;
 

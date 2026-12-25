@@ -9,7 +9,7 @@ import s from "./Shell.module.css";
 
 const NAV = [
   { to: "/", label: "Create", icon: Sparkles, end: true },
-  { to: "/activity", label: "Activity", icon: Activity, end: false },
+  { to: "/workflows", label: "Workflows", icon: Activity, end: false },
   { to: "/library", label: "Library", icon: Images, end: false },
 ];
 
@@ -32,7 +32,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <NavLink key={to} to={to} end={end} className={({ isActive }) => cx(s.item, isActive && s.active)}>
             <Icon size={20} strokeWidth={1.9} />
             {label}
-            {to === "/activity" && active > 0 && <span className={s.badge}>{active}</span>}
+            {to === "/workflows" && active > 0 && <span className={s.badge}>{active}</span>}
           </NavLink>
         ))}
         <div className={s.spacer} />

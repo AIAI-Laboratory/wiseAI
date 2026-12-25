@@ -1,0 +1,558 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Copy, Download, ImagePlus, Mountain, Pencil, Scissors, Sparkles, Square, Sticker, Trash2, Type, X } from "lucide-react";
+import {
+  api,
+  defaultSettings,
+  type Asset,
+  type GenerateSettings,
+  type OutputImage,
+  type RunDetail,
+} from "../lib/api";
+import { useLive } from "../lib/events";
+import { takeHandoff, useHandoff } from "../lib/handoff";
+import { inTextField, isMod, shortcut } from "../lib/keys";
+import { load, save } from "../lib/prefs";
+import { ImageStrip, MAX_IMAGES, useImageDrop } from "../components/composer/ImageStrip";
+import { OptionsBar } from "../components/composer/OptionsBar";
+import { ImproveButton, PromptBox } from "../components/composer/PromptBox";
+import { FolderPicker } from "../components/folders/FolderPicker";
+import { CardAction } from "../components/media/ImageCard";
+import { Lightbox, type LightboxItem } from "../components/media/Lightbox";
+import {
+  RunGroup,
+  downloadFile,
+  generateData,
+  isActive,
+  outputAsset,
+  primeRun,
+  runInputs,
+  runSlots,
+  useRunDetails,
+  useTrash,
+} from "../components/media/RunResults";
+import { Button, Chip, IconButton, textareaClass, toast } from "../components/ui";
+import s from "./create.module.css";
+
+interface CreatePrefs {
+  settings: GenerateSettings;
+  folder: string | null;
+  settingsVersion?: number;
+}
+
+function loadPrefs(): CreatePrefs {
+  const p = load<CreatePrefs>("create", { settings: defaultSettings, folder: null });
+  const saved = p.settings as Partial<GenerateSettings> | undefined;
+  const settings: GenerateSettings = {
+    ...defaultSettings,
+    ...saved,
+    quality: "standard",
+    size: "1k",
+    transparent: false,
+    avoid: "",
+  };
+  const savedCount = p.settingsVersion === 2 ? settings.count : defaultSettings.count;
+  settings.count = Math.min(5, Math.max(1, Math.round(savedCount) || defaultSettings.count));
+  return { settings, folder: typeof p.folder === "string" ? p.folder : null, settingsVersion: 2 };
+}
+
+const EXAMPLES: { icon: typeof Type; label: string; prompt: string; apply: (v: GenerateSettings) => GenerateSettings }[] = [
+  {
+    icon: Type,
+    label: "Text in the picture",
+    prompt: 'A cozy café chalkboard sign that says "Fresh Coffee · Open Late", warm morning light, photo',
+    apply: (v) => v,
+  },
+  {
+    icon: Sticker,
+    label: "Sticker illustration",
+    prompt: "A cute cartoon dragon sticker with a thick white outline",
+    apply: (v) => ({ ...v, aspect: "1:1" }),
+  },
+  {
+    icon: Mountain,
+    label: "Landscape",
+    prompt: "A misty fjord at sunrise with a red wooden cabin by the water, cinematic landscape photo",
+    apply: (v) => ({ ...v, size: "1k", aspect: "16:9" }),
+  },
+];
+
+const RESULT_LIMIT = 24;
+const errorToast = (e: unknown) => toast((e as Error).message, { tone: "error" });
+
+export function Workflows() {
+  const navigate = useNavigate();
+  const initial = useMemo(loadPrefs, []);
+  const [prompt, setPrompt] = useState("");
+  const [images, setImages] = useState<Asset[]>([]);
+  const [settings, setSettings] = useState<GenerateSettings>(initial.settings);
+  const [folder, setFolder] = useState<string | null>(initial.folder);
+  const [productText, setProductText] = useState("");
+  const [improving, setImproving] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [generated, setGenerated] = useState(0);
+  const [openPath, setOpenPath] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
+
+  useEffect(() => save("create", { settings, folder, settingsVersion: 2 }), [settings, folder]);
+
+  // An edit follows image 1 unless an aspect is picked: attaching the first image switches to "Match image 1".
+  const matchFirstImage = useCallback(() => setSettings((st) => (st.aspect === "auto" ? st : { ...st, aspect: "auto" })), []);
+
+  const changeImages = useCallback((next: Asset[]) => {
+    setImages(next);
+  }, []);
+
+  // Images (and a prompt) handed over from Library, Activity or a run.
+  const handoffSeq = useHandoff((st) => st.seq);
+  useEffect(() => {
+    const handed = takeHandoff();
+    if (handed.images.length) {
+      if (!imagesRef.current.length) matchFirstImage();
+      changeImages(handed.images.slice(0, MAX_IMAGES));
+    }
+    if (handed.prompt) setPrompt(handed.prompt);
+  }, [handoffSeq, matchFirstImage, changeImages]);
+
+  const addImages = useCallback(
+    (assets: Asset[]) => {
+      if (!assets.length) return;
+      if (!imagesRef.current.length) matchFirstImage();
+      const next = [...imagesRef.current, ...assets];
+      if (next.length > MAX_IMAGES) toast(`Up to ${MAX_IMAGES} images — the rest were left out`);
+      changeImages(next.slice(0, MAX_IMAGES));
+    },
+    [matchFirstImage, changeImages],
+  );
+  const drop = useImageDrop(addImages);
+
+  const runsMap = useLive((st) => st.runs);
+  const runs = useMemo(
+    () =>
+      Object.values(runsMap)
+        .filter((r) => r.kind === "create")
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, RESULT_LIMIT),
+    [runsMap],
+  );
+  const details = useRunDetails(runs);
+  const latestCampaign = runs.find((run) =>
+    details[run.id]?.graph.nodes.some(
+      (node) => node.type === "caption" && "campaignContent" in node.data && node.data.campaignContent
+        && "product" in node.data && node.data.product === productText.trim(),
+    ),
+  );
+  const latestCampaignDetail = latestCampaign ? details[latestCampaign.id] : undefined;
+  const campaignContentNode = latestCampaignDetail?.graph.nodes.find(
+    (node) => node.type === "caption" && "campaignContent" in node.data && node.data.campaignContent,
+  );
+  const campaignText = campaignContentNode
+    ? latestCampaignDetail?.nodes[campaignContentNode.id]?.result?.trim() ?? ""
+    : "";
+  const { trashed, trash } = useTrash();
+
+  const hasImages = images.length > 0;
+  const hasCampaignContent = productText.trim().length > 0;
+  const campaignReferenceLimit = 8;
+  const tooManyCampaignReferences = hasCampaignContent && images.length > campaignReferenceLimit;
+  const canGenerate = prompt.trim().length > 0 && !improving;
+
+  const generate = async () => {
+    if (!canGenerate || submitting) return;
+    setSubmitting(true);
+    try {
+      const request = {
+        ...settings,
+        quality: "standard" as const,
+        size: "1k" as const,
+        transparent: false,
+        avoid: "",
+        prompt: prompt.trim(),
+        images: images.map((image) => image.id),
+        folder,
+      };
+      const productFacts = productText.trim();
+      const result = productFacts
+        ? await api.campaign({ ...request, productText: productFacts })
+        : await api.create(request);
+      setGenerated((n) => n + 1);
+      toast(`${productFacts ? "Campaign" : "Run"} folder: ${result.folder.split("/").slice(-2).join("/")}`);
+      await primeRun(result.runId);
+    } catch (e) {
+      errorToast(e);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  async function copyProductText() {
+    if (!campaignText) return;
+    try {
+      await navigator.clipboard.writeText(campaignText);
+      toast("Campaign content copied");
+    } catch {
+      toast("Couldn't copy campaign content", { tone: "error" });
+    }
+  }
+
+  const generateRef = useRef(generate);
+  generateRef.current = generate;
+
+  // ⌘↵ or Ctrl+Enter anywhere on the page (the prompt box handles it itself and marks the event handled).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !isMod(e) || e.defaultPrevented || inTextField(e)) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      void generateRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  async function removeBackground() {
+    const first = images[0];
+    if (!first) return;
+    try {
+      const { runId, folder: runFolder } = await api.removeBackground(first.id, folder, "standard");
+      await primeRun(runId);
+      toast(`Removing background · ${runFolder.split("/").slice(-2).join("/")}`);
+    } catch (e) {
+      errorToast(e);
+    }
+  }
+
+  async function addAsInput(output: OutputImage) {
+    try {
+      addImages([await outputAsset(output)]);
+      toast("Added as an input image");
+      top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) {
+      errorToast(e);
+    }
+  }
+
+  async function editAgain(detail: RunDetail) {
+    try {
+      const inputs = await Promise.all(runInputs(detail).map(outputAsset));
+      setImages(inputs.slice(0, MAX_IMAGES));
+      const g = generateData(detail);
+      if (g) {
+        const batchCount = detail.graph.nodes.filter(
+          (node) => node.type === "generate" && "batchShotId" in node.data && !!node.data.batchShotId,
+        ).length;
+        setPrompt(g.batchBrief ?? g.campaignBrief ?? g.prompt);
+        setSettings({
+          aspect: g.aspect ?? defaultSettings.aspect,
+          size: "1k",
+          quality: "standard",
+          count: batchCount || g.count || defaultSettings.count,
+          transparent: false,
+          avoid: "",
+        });
+      }
+      top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) {
+      errorToast(e);
+    }
+  }
+
+  async function cancel(runId: string) {
+    try {
+      await api.cancelRun(runId);
+      toast("Canceled");
+    } catch (e) {
+      errorToast(e);
+    }
+  }
+
+  async function dismiss(runId: string) {
+    try {
+      await api.deleteRun(runId);
+      useLive.setState((st) => {
+        const rest = { ...st.runs };
+        delete rest[runId];
+        return { runs: rest };
+      });
+    } catch (e) {
+      errorToast(e);
+    }
+  }
+
+  // Every finished image on the page, in display order, for the lightbox.
+  const entries = useMemo(
+    () =>
+      runs.flatMap((r) => {
+        const d = details[r.id];
+        const inputs = runInputs(d);
+        const outputs = runSlots(r, d).map((slot) => slot.output).filter((o): o is OutputImage => !!o);
+        return outputs
+          .filter((o) => !trashed.has(o.path))
+          .map((o) => ({
+            runId: r.id,
+            output: o,
+            item: { url: o.url, path: o.path, name: o.name, compareUrl: inputs.length === 1 ? inputs[0].url : null } as LightboxItem,
+          }));
+      }),
+    [runs, details, trashed],
+  );
+  const openIndex = openPath ? entries.findIndex((e) => e.item.path === openPath) : -1;
+
+  async function trashFromLightbox(index: number) {
+    const entry = entries[index];
+    const next = entries[index + 1] ?? entries[index - 1];
+    if (entry && (await trash(entry.output.path))) setOpenPath(next && next !== entry ? next.item.path : null);
+  }
+
+  const cardActions = (o: OutputImage) => (
+    <>
+      <CardAction label="Use as input" onClick={() => addAsInput(o)}>
+        <ImagePlus size={15} />
+      </CardAction>
+      <CardAction label="Download" onClick={() => downloadFile(o.url, o.name)}>
+        <Download size={15} />
+      </CardAction>
+      <CardAction label="Delete" onClick={() => trash(o.path)}>
+        <Trash2 size={15} />
+      </CardAction>
+    </>
+  );
+
+  return (
+    <div className={s.page} {...drop.handlers}>
+      <div className={s.column} ref={top}>
+        <h1 className={s.title}>Workflows</h1>
+
+        <div className={s.composer}>
+          {(hasImages || drop.busy) && (
+            <ImageStrip assets={images} onChange={changeImages} uploading={drop.busy} onAddFiles={(files) => drop.accept(files)} />
+          )}
+          <PromptBox
+            value={prompt}
+            onChange={setPrompt}
+            placeholder={hasCampaignContent
+              ? "Campaign concept. Optional tags: {{PRODUCT_NAME}}, {{COLOR}}, {{MATERIAL}}, {{KEY_FEATURES}}, {{TARGET_AUDIENCE}}. Campaign sizes are fixed."
+              : hasImages ? "Describe the change — e.g. put image 2 on the table in image 1" : "Describe an image…"}
+            onSubmit={generate}
+            readOnly={improving}
+            autoFocus
+          />
+          <div className={s.bar}>
+            <div className={s.barLeft}>
+              <IconButton label="Add images" onClick={() => fileInput.current?.click()}>
+                <ImagePlus size={18} />
+              </IconButton>
+              <ImproveButton
+                prompt={prompt}
+                images={images.map((i) => i.id)}
+                onChange={setPrompt}
+                onBusyChange={setImproving}
+                resetKey={generated}
+              />
+            </div>
+            <div className={s.barRight}>
+              {hasCampaignContent ? (
+                <Chip title="Fixed parallel output: one 1920×1080 banner and four 1080×1080 square shots">
+                  Banner + 4 square
+                </Chip>
+              ) : (
+                <OptionsBar value={settings} onChange={setSettings} hasImages={hasImages} />
+              )}
+              <Button
+                variant="primary"
+                className={s.generate}
+                icon={<Sparkles size={16} />}
+                shortcut={shortcut("Enter")}
+                onClick={generate}
+                loading={submitting}
+                disabled={!canGenerate || tooManyCampaignReferences}
+                title={hasCampaignContent ? "Plans the SEO copy, then generates five different shots in parallel. CKEY calls may incur charges." : settings.count > 1 ? "Plans distinct prompts, then generates the images in parallel. CKEY calls may incur charges." : undefined}
+              >
+                {hasCampaignContent ? "Run campaign" : "Generate"}
+              </Button>
+            </div>
+          </div>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              if (e.target.files?.length) void drop.accept(e.target.files);
+              e.target.value = "";
+            }}
+          />
+        </div>
+
+        <div className={s.below}>
+          <FolderPicker value={folder} onChange={setFolder} prefix="Saving to" />
+          {hasImages && (
+            <div className={s.suggestions}>
+              <Chip icon={<Scissors size={15} />} onClick={removeBackground} title="Cut out the subject of image 1 as a transparent PNG">
+                Remove background
+              </Chip>
+            </div>
+          )}
+        </div>
+
+        <section className={s.composer} aria-labelledby="product-copy-title">
+          <div className={s.resultsHead}>
+            <div>
+              <h2 id="product-copy-title" className={s.sectionTitle}>Content</h2>
+            </div>
+            {hasCampaignContent && <span className={s.welcomeText}>SEO · clear Vietnamese</span>}
+          </div>
+          <textarea
+            className={textareaClass}
+            rows={5}
+            value={productText}
+            maxLength={32000}
+            onChange={(event) => setProductText(event.target.value)}
+            placeholder="Paste product name, features, materials, ingredients, and other crawled details…"
+            aria-label="Raw product information"
+          />
+          <div className={s.bar}>
+            <div className={s.barLeft}>
+              <span className={s.welcomeText}>{productText.length.toLocaleString()} / 32,000 characters</span>
+            </div>
+          </div>
+          {tooManyCampaignReferences && (
+            <p className={s.welcomeText}>A campaign supports up to 8 reference images so the generated angles can stay consistent.</p>
+          )}
+          {latestCampaign && isActive(latestCampaign.status) && (
+            <p className={s.welcomeText}>Campaign running — images and content will be saved together.</p>
+          )}
+          {campaignText && (
+            <div>
+              <div className={s.resultsHead}>
+                <span className={s.welcomeText}>Saved in {latestCampaignDetail?.folder.split("/").slice(-2).join("/")}</span>
+                <Button size="sm" variant="ghost" icon={<Copy size={14} />} onClick={copyProductText}>Copy</Button>
+              </div>
+              <textarea className={textareaClass} rows={6} readOnly value={campaignText} aria-label="Generated campaign content" />
+            </div>
+          )}
+        </section>
+
+        {runs.length ? (
+          <div className={s.results}>
+            <div className={s.resultsHead}>
+              <h2 className={s.sectionTitle}>Recent</h2>
+              <button type="button" className={s.link} onClick={() => navigate("/activity")}>
+                All activity
+              </button>
+            </div>
+            {runs.map((r) => {
+              const d = details[r.id];
+              return (
+                <RunGroup
+                  key={r.id}
+                  summary={r}
+                  detail={d}
+                  maxHeight={380}
+                  trashed={trashed}
+                  onOpen={(o) => setOpenPath(o.path)}
+                  cardActions={cardActions}
+                  headerActions={
+                    isActive(r.status) ? (
+                      <IconButton label="Cancel" onClick={() => cancel(r.id)}>
+                        <Square size={15} />
+                      </IconButton>
+                    ) : (
+                      <>
+                        {d && (
+                          <IconButton label="Edit again" onClick={() => editAgain(d)}>
+                            <Pencil size={16} />
+                          </IconButton>
+                        )}
+                        <IconButton label="Remove from the list (images stay in their folder)" onClick={() => dismiss(r.id)}>
+                          <X size={16} />
+                        </IconButton>
+                      </>
+                    )
+                  }
+                />
+              );
+            })}
+          </div>
+        ) : (
+          <div className={s.welcome}>
+            <div className={s.examples}>
+              {EXAMPLES.map((ex) => (
+                <button
+                  key={ex.label}
+                  type="button"
+                  className={s.example}
+                  onClick={() => {
+                    setPrompt(ex.prompt);
+                    setSettings((st) => ex.apply(st));
+                  }}
+                >
+                  <span className={s.exampleLabel}>
+                    <ex.icon size={14} />
+                    {ex.label}
+                  </span>
+                  {ex.prompt}
+                </button>
+              ))}
+            </div>
+            <p className={s.welcomeText}>
+              Tip: put words you want written in the picture in “double quotes”. Drop images anywhere to edit or combine them.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {drop.dragging && (
+        <div className={s.dropOverlay}>
+          <div className={s.dropMessage}>
+            <ImagePlus size={26} />
+            Drop images to add them
+            <span>Up to {MAX_IMAGES} — they are numbered in order</span>
+          </div>
+        </div>
+      )}
+
+      <Lightbox
+        items={entries.map((e) => e.item)}
+        index={openIndex >= 0 ? openIndex : null}
+        onIndex={(i) => setOpenPath(i === null ? null : entries[i]?.item.path ?? null)}
+        actions={(item) => {
+          const index = entries.findIndex((e) => e.item.path === item.path);
+          const entry = entries[index];
+          if (!entry) return null;
+          const detail = details[entry.runId];
+          return (
+            <>
+              <Button
+                icon={<ImagePlus size={16} />}
+                onClick={() => {
+                  setOpenPath(null);
+                  void addAsInput(entry.output);
+                }}
+              >
+                Use as input
+              </Button>
+              {detail && (
+                <Button
+                  icon={<Pencil size={16} />}
+                  onClick={() => {
+                    setOpenPath(null);
+                    void editAgain(detail);
+                  }}
+                >
+                  Edit again
+                </Button>
+              )}
+              <Button icon={<Trash2 size={16} />} onClick={() => trashFromLightbox(index)}>
+                Delete
+              </Button>
+            </>
+          );
+        }}
+      />
+    </div>
+  );
+}

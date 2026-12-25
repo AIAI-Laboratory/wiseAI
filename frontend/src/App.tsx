@@ -5,6 +5,7 @@ import { Toaster } from "./components/ui";
 import { startEvents } from "./lib/events";
 import { Activity } from "./pages/Activity";
 import { Create } from "./pages/Create";
+import { Workflows } from "./pages/Workflows";
 import { Library } from "./pages/Library";
 
 import { RunView } from "./pages/RunView";
@@ -17,6 +18,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<Create />} />
           <Route path="/runs/:id" element={<RunView />} />
+          <Route path="/workflows" element={<Workflows />} />
           <Route path="/activity" element={<Activity />} />
           <Route path="/library" element={<Library />} />
           <Route path="*" element={<Create />} />

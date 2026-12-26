@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
-import { Activity, Check, Images, Monitor, Moon, Settings2, Sparkles, Sun, Workflow } from "lucide-react";
+import { Activity, Check, Clapperboard, Images, Monitor, Moon, Settings2, Sparkles, Sun, Workflow } from "lucide-react";
 import { api, type Status } from "../lib/api";
 import { useActiveCount, useLive } from "../lib/events";
 import { applyTheme, loadTheme, type Theme } from "../lib/prefs";
@@ -11,6 +11,7 @@ import s from "./Shell.module.css";
 const NAV = [
   { to: "/", label: "Create", icon: Sparkles, end: true },
   { to: "/workflows", label: "Workflows", icon: Workflow, end: false },
+  { to: "/video3d", label: "Video", icon: Clapperboard, end: false },
   { to: "/activity", label: "Activity", icon: Activity, end: false },
   { to: "/library", label: "Library", icon: Images, end: false },
 ];
@@ -103,7 +104,9 @@ function ProviderIndicator() {
   const provider = useLive((st) => st.provider);
   const connected = useLive((st) => st.connected);
   const modalOpen = useLive((st) => st.providerModalOpen);
+  const modalTab = useLive((st) => st.providerModalTab);
   const setModalOpen = useLive((st) => st.setProviderModalOpen);
+  const openProviderModal = useLive((st) => st.openProviderModal);
   const active = useActiveCount();
   const pop = usePopover();
   const [status, setStatus] = useState<Status | null>(null);
@@ -135,30 +138,50 @@ function ProviderIndicator() {
             <div>Configure your API key, base URL, and models to start generating.</div>
           ) : (
             <div className={s.models}>
-              <div className={s.modelRow}>
-                <span>Mode</span>
-                <span className={s.ok}>{info?.providerMode}</span>
-              </div>
-              <div className={s.modelRow}>
-                <span>Image</span>
-                <span className={s.monoVal}>{info?.imageModel}</span>
-              </div>
-              {info?.imageEditModel && (
-                <div className={s.modelRow}>
-                  <span>Edit</span>
-                  <span className={s.monoVal}>{info.imageEditModel}</span>
-                </div>
-              )}
-              <div className={s.modelRow}>
-                <span>Text</span>
-                <span className={s.monoVal}>{info?.textModel}</span>
-              </div>
-              {info?.apiKeyPreview && (
-                <div className={s.modelRow}>
-                  <span>Key</span>
-                  <span className={s.monoVal}>{info.apiKeyPreview}</span>
-                </div>
-              )}
+              <button
+                type="button"
+                className={s.modelRow}
+                onClick={() => {
+                  pop.close();
+                  openProviderModal("llm");
+                }}
+              >
+                <span className={s.epLabel}>
+                  <span className={cx(s.dot, info?.endpoints?.llm.configured ?? configured ? s.online : s.offline)} />
+                  LLM
+                </span>
+                <span className={s.monoVal}>{info?.endpoints?.llm.model ?? info?.textModel}</span>
+              </button>
+              <button
+                type="button"
+                className={s.modelRow}
+                onClick={() => {
+                  pop.close();
+                  openProviderModal("image");
+                }}
+              >
+                <span className={s.epLabel}>
+                  <span className={cx(s.dot, info?.endpoints?.image.configured ?? configured ? s.online : s.offline)} />
+                  Image
+                </span>
+                <span className={s.monoVal}>{info?.endpoints?.image.model ?? info?.imageModel}</span>
+              </button>
+              <button
+                type="button"
+                className={s.modelRow}
+                onClick={() => {
+                  pop.close();
+                  openProviderModal("tts");
+                }}
+              >
+                <span className={s.epLabel}>
+                  <span className={cx(s.dot, info?.endpoints?.tts.configured ? s.online : s.offline)} />
+                  TTS
+                </span>
+                <span className={s.monoVal}>
+                  {info?.endpoints?.tts.configured ? info.endpoints.tts.model || "Custom TTS" : "Edge-TTS (Free)"}
+                </span>
+              </button>
             </div>
           )}
           <Button
@@ -167,14 +190,14 @@ function ProviderIndicator() {
             icon={<Settings2 size={14} />}
             onClick={() => {
               pop.close();
-              setModalOpen(true);
+              openProviderModal("llm");
             }}
           >
             Configure API…
           </Button>
         </div>
       </Popover>
-      <ProviderModal open={modalOpen} onClose={() => setModalOpen(false)} />
+      <ProviderModal open={modalOpen} initialTab={modalTab} onClose={() => setModalOpen(false)} />
     </>
   );
 }

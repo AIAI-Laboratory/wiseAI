@@ -95,6 +95,39 @@ export interface FileInfo {
   meta: StudioMeta | null;
 }
 
+export type EndpointKind = "llm" | "image" | "tts";
+
+export interface EndpointStatus {
+  configured: boolean;
+  hasStoredKey: boolean;
+  hasEnvKey: boolean;
+  apiKeyPreview: string;
+  providerMode: ProviderMode;
+  apiBase: string;
+  model: string;
+  editModel?: string;
+  multiImageEdit?: boolean;
+  maxConcurrency?: number;
+}
+
+export interface TtsEndpointStatus {
+  providerMode?: ProviderMode;
+  configured: boolean;
+  hasStoredKey: boolean;
+  hasEnvKey: boolean;
+  apiKeyPreview: string;
+  baseUrl: string;
+  model: string;
+  voice: string;
+  models: string[];
+}
+
+export interface ProviderEndpoints {
+  llm: EndpointStatus;
+  image: EndpointStatus;
+  tts: TtsEndpointStatus;
+}
+
 export interface ProviderStatus {
   configured: boolean;
   hasStoredKey: boolean;
@@ -107,6 +140,20 @@ export interface ProviderStatus {
   textModel: string;
   multiImageEdit: boolean;
   maxConcurrency: number;
+  endpoints?: ProviderEndpoints;
+}
+
+export interface EndpointSettingsPatch {
+  providerMode?: ProviderMode;
+  apiBase?: string;
+  apiKey?: string;
+  clearApiKey?: boolean;
+  copyKeyFrom?: EndpointKind;
+  model?: string;
+  editModel?: string;
+  voice?: string;
+  multiImageEdit?: boolean;
+  maxConcurrency?: number;
 }
 
 export interface ProviderSettingsPatch {
@@ -119,11 +166,15 @@ export interface ProviderSettingsPatch {
   textModel?: string;
   multiImageEdit?: boolean;
   maxConcurrency?: number;
+  llm?: EndpointSettingsPatch;
+  image?: EndpointSettingsPatch;
+  tts?: EndpointSettingsPatch;
 }
 
 export interface ProviderModels {
   imageModels: string[];
   textModels: string[];
+  ttsModels?: string[];
   allModels: string[];
   total: number;
   endpoint?: string;
@@ -144,11 +195,89 @@ export interface SettingsResponse {
 export interface Status {
   provider: ProviderStatus;
   defaultFolder: string;
+  buildId?: string;
 }
 
 // ---- Graph (shared by workflows and runs; the same shape React Flow uses) ----
 /** "note" is a sticky note on the canvas; it never runs and has no connections. */
-export type NodeType = "image" | "kol" | "product" | "generate" | "removeBackground" | "promptPlan" | "note";
+export type NodeType = "image" | "kol" | "product" | "generate" | "removeBackground" | "promptPlan" | "video3d" | "note";
+
+export type Video3DStyle = "stickman_light";
+export type Video3DAspect = "9:16" | "1:1" | "16:9" | "4:5";
+export type Video3DBgm = "upbeat" | "ambient" | "custom" | "none";
+
+export interface Video3DVoiceOption {
+  id: string;
+  label: string;
+  lang: string;
+}
+
+export interface Video3DPreset {
+  id: Video3DStyle;
+  label: string;
+  description: string;
+}
+
+export interface Video3DScene {
+  index: number;
+  layout?: string;
+  pose?: string;
+  stat?: string;
+  items?: { label: string; value?: number; good?: boolean | null }[];
+  title: string;
+  start: number;
+  end: number;
+  camera: string;
+  visual: string;
+  caption: string;
+  voiceover?: string;
+  visualPrompt?: string;
+  motion: string;
+}
+
+export interface Video3DProject {
+  id: string;
+  name: string;
+  idea: string;
+  style: Video3DStyle;
+  aspect: Video3DAspect;
+  duration: number;
+  fps: number;
+  assets: Asset[];
+  script: Video3DScene[];
+  sceneCode: string;
+  audioAsset: string | null;
+  voice: string;
+  voiceRate: string;
+  bgm: Video3DBgm;
+  hud: boolean;
+  captions: boolean;
+  status: "draft" | "scripting" | "scripted" | "generating" | "ready" | "rendering" | "done" | "failed";
+  progress: number;
+  error: string | null;
+  videoUrl: string | null;
+  thumbUrl: string | null;
+  sheetUrl: string | null;
+  sceneUrl: string | null;
+  folder: string | null;
+  groupId?: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Video3DNodeData {
+  prompt: string;
+  style: Video3DStyle;
+  aspect: Video3DAspect;
+  duration: number;
+  fps: number;
+  voice?: string;
+  bgm?: Video3DBgm;
+  hud?: boolean;
+  captions: boolean;
+  inputs: string[];
+  folder: string | null;
+}
 
 export interface MultiRefNodeData {
   assets: string[];
@@ -186,7 +315,14 @@ export interface RemoveBackgroundNodeData {
   quality?: Quality;
 }
 
-export type NodeData = ImageNodeData | MultiRefNodeData | GenerateNodeData | RemoveBackgroundNodeData | PromptPlanNodeData | NoteNodeData;
+export type NodeData =
+  | ImageNodeData
+  | MultiRefNodeData
+  | GenerateNodeData
+  | RemoveBackgroundNodeData
+  | PromptPlanNodeData
+  | Video3DNodeData
+  | NoteNodeData;
 
 export interface GraphNode {
   id: string;
@@ -213,6 +349,7 @@ export interface Workflow {
   name: string;
   graph: Graph;
   folder: string | null;
+  groupId?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -256,6 +393,7 @@ export interface OutputImage {
   thumb: string;
   path: string;
   name: string;
+  kind?: "image" | "video";
 }
 
 export interface NodeState {
@@ -282,6 +420,25 @@ export interface CreateRequest extends GenerateSettings {
   prompt: string;
   images: string[];
   folder: string | null;
+}
+
+export interface CkeyTtsConfig {
+  baseUrl: string;
+  configured: boolean;
+  apiKeyPreview: string;
+  model: string;
+  voice: string;
+  models: string[];
+}
+
+export interface Video3DPresetsResponse {
+  presets: Video3DPreset[];
+  voices: Video3DVoiceOption[];
+  ttsConfig?: CkeyTtsConfig;
+  bgmOptions: { id: Video3DBgm; label: string }[];
+  ttsAvailable: boolean;
+  playwrightAvailable: boolean;
+  ffmpegAvailable: boolean;
 }
 
 // ---- transport ----
@@ -320,8 +477,13 @@ export const api = {
   settings: () => request<SettingsResponse>("GET", "/api/settings"),
   saveSettings: (patch: { defaultFolder?: string; provider?: ProviderSettingsPatch }) =>
     request<SettingsResponse>("PUT", "/api/settings", patch),
-  listProviderModels: (override?: { providerMode?: ProviderMode; apiBase?: string; apiKey?: string }) =>
-    request<ProviderModels>("POST", "/api/provider/models", override ?? {}),
+  listProviderModels: (override?: {
+    kind?: EndpointKind;
+    copyKeyFrom?: EndpointKind;
+    providerMode?: ProviderMode;
+    apiBase?: string;
+    apiKey?: string;
+  }) => request<ProviderModels>("POST", "/api/provider/models", override ?? {}),
   testProvider: (kind: "text" | "image" = "text") =>
     request<ProviderTestResult>("POST", "/api/provider/test", { kind }),
 
@@ -355,7 +517,7 @@ export const api = {
     request<EnhanceResult>("POST", "/api/enhance", { prompt, images }, signal),
 
   workflows: () => request<WorkflowSummary[]>("GET", "/api/workflows"),
-  createWorkflow: (body: { name?: string; graph?: Graph; folder?: string | null; starter?: "blank" | "combine" | "cutout" | "social_set" }) =>
+  createWorkflow: (body: { name?: string; graph?: Graph; folder?: string | null; starter?: "blank" | "combine" | "cutout" | "social_set" | "video_3d" }) =>
     request<Workflow>("POST", "/api/workflows", body),
   workflow: (id: string) => request<Workflow>("GET", `/api/workflows/${id}`),
   saveWorkflow: (id: string, patch: { name?: string; graph?: Graph; folder?: string | null }) =>
@@ -373,6 +535,87 @@ export const api = {
   retryRun: (id: string, fresh = false) => request<{ runId: string }>("POST", `/api/runs/${id}/retry`, { fresh }),
   deleteRun: (id: string) => request<void>("DELETE", `/api/runs/${id}`),
   clearFinishedRuns: () => request<{ deleted: number }>("DELETE", "/api/runs"),
+
+  video3d: {
+    presets: () => request<Video3DPresetsResponse>("GET", "/api/video3d/presets"),
+    ttsConfig: () => request<CkeyTtsConfig>("GET", "/api/video3d/tts-config"),
+    saveTtsConfig: (body: { baseUrl?: string; apiKey?: string; model?: string; voice?: string }) =>
+      request<{ config: CkeyTtsConfig; voices: Video3DVoiceOption[] }>("PUT", "/api/video3d/tts-config", body),
+    loadTtsModels: (body: { baseUrl?: string; apiKey?: string }) =>
+      request<{ models: string[]; allModels: string[]; total: number; config: CkeyTtsConfig; voices: Video3DVoiceOption[] }>(
+        "POST",
+        "/api/video3d/tts-models",
+        body,
+      ),
+    previewVoice: async (body: { voice: string; rate?: string; text?: string }): Promise<Blob> => {
+      const res = await fetch("/api/video3d/tts-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        let message = `${res.status} ${res.statusText}`;
+        try {
+          const data = await res.json();
+          if (data?.error) message = data.error;
+        } catch {
+          /* keep status text */
+        }
+        throw new ApiError(message);
+      }
+      return await res.blob();
+    },
+    list: () => request<Video3DProject[]>("GET", "/api/video3d"),
+    create: (body: {
+      name?: string;
+      idea?: string;
+      style?: Video3DStyle;
+      aspect?: Video3DAspect;
+      duration?: number;
+      fps?: number;
+      assets?: string[];
+      voice?: string;
+      voiceRate?: string;
+      bgm?: Video3DBgm;
+      hud?: boolean;
+      captions?: boolean;
+      folder?: string | null;
+    }) => request<Video3DProject>("POST", "/api/video3d", body),
+    get: (id: string) => request<Video3DProject>("GET", `/api/video3d/${id}`),
+    patch: (
+      id: string,
+      body: Partial<{
+        name: string;
+        idea: string;
+        style: Video3DStyle;
+        aspect: Video3DAspect;
+        duration: number;
+        fps: number;
+        assets: string[];
+        script: Video3DScene[];
+        sceneCode: string;
+        audioAsset: string | null;
+        voice: string;
+        voiceRate: string;
+        bgm: Video3DBgm;
+        hud: boolean;
+        captions: boolean;
+        folder: string | null;
+      }>,
+    ) => request<Video3DProject>("PATCH", `/api/video3d/${id}`, body),
+    delete: (id: string, deleteVideo = false) =>
+      request<void>("DELETE", `/api/video3d/${id}${deleteVideo ? "?delete_video=true" : ""}`),
+    generateScript: (id: string) => request<Video3DProject>("POST", `/api/video3d/${id}/script`),
+    generateVisuals: (id: string) => request<Video3DProject>("POST", `/api/video3d/${id}/visuals`),
+    uploadAudio: (id: string, file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return request<Video3DProject>("POST", `/api/video3d/${id}/audio`, form);
+    },
+    generateScene: (id: string, codeOverride?: string) =>
+      request<Video3DProject>("POST", `/api/video3d/${id}/generate`, codeOverride ? { codeOverride } : {}),
+    render: (id: string) => request<Video3DProject>("POST", `/api/video3d/${id}/render`),
+  },
 };
 
 export const fileUrl = (path: string) => `/api/file?${q({ path })}`;

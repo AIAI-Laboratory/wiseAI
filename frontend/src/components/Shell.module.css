@@ -199,8 +199,32 @@
 
 .modelRow {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease);
+}
+
+.modelRow:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.epLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 560;
+  flex: none;
 }
 
 .ok {

@@ -34,7 +34,7 @@ interface Props {
 
 export function OutputLightbox({ outputs, index, onIndex, onRemoved }: Props) {
   const navigate = useNavigate();
-  const items = outputs.map((o) => ({ url: o.url, path: o.path, name: o.name }));
+  const items = outputs.map((o) => ({ url: o.url, path: o.path, name: o.name, kind: o.kind }));
 
   async function useInCreate(output: OutputImage) {
     try {
@@ -80,9 +80,11 @@ export function OutputLightbox({ outputs, index, onIndex, onRemoved }: Props) {
         if (!output) return null;
         return (
           <>
-            <Button variant="primary" icon={<Sparkles size={16} />} onClick={() => useInCreate(output)}>
-              Use in Create
-            </Button>
+            {output.kind !== "video" && (
+              <Button variant="primary" icon={<Sparkles size={16} />} onClick={() => useInCreate(output)}>
+                Use in Create
+              </Button>
+            )}
             <Button variant="ghost" icon={<Trash2 size={16} />} onClick={() => remove(output)}>
               Delete
             </Button>

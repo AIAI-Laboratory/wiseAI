@@ -15,6 +15,7 @@ import {
   type PromptPlanNodeData,
   type RemoveBackgroundNodeData,
   type RunStatus,
+  type Video3DNodeData,
 } from "../lib/api";
 
 type Data<T> = T & Record<string, unknown>;
@@ -26,15 +27,33 @@ export type ProductFlowNode = Node<Data<MultiRefNodeData>, "product">;
 export type GenerateFlowNode = Node<Data<GenerateNodeData>, "generate">;
 export type RemoveBgFlowNode = Node<Data<RemoveBackgroundNodeData>, "removeBackground">;
 export type PromptPlanFlowNode = Node<Data<PromptPlanNodeData>, "promptPlan">;
+export type Video3DFlowNode = Node<Data<Video3DNodeData>, "video3d">;
 export type NoteFlowNode = Node<Data<NoteData>, "note">;
-export type FlowNode = ImageFlowNode | KolFlowNode | ProductFlowNode | GenerateFlowNode | RemoveBgFlowNode | PromptPlanFlowNode | NoteFlowNode;
+export type FlowNode =
+  | ImageFlowNode
+  | KolFlowNode
+  | ProductFlowNode
+  | GenerateFlowNode
+  | RemoveBgFlowNode
+  | PromptPlanFlowNode
+  | Video3DFlowNode
+  | NoteFlowNode;
 
 export const MAX_INPUTS = 10;
 export const MAX_KOL_ASSETS = 3;
 export const MAX_PRODUCT_ASSETS = 5;
 export const NODE_WIDTH = 248;
 /** Card heights before React Flow has measured them. An Image card with a picture follows `imageCardSize` instead. */
-const NODE_HEIGHT: Record<NodeType, number> = { image: 236, kol: 240, product: 260, generate: 236, removeBackground: 214, promptPlan: 280, note: 160 };
+const NODE_HEIGHT: Record<NodeType, number> = {
+  image: 236,
+  kol: 240,
+  product: 260,
+  generate: 236,
+  removeBackground: 214,
+  promptPlan: 280,
+  video3d: 248,
+  note: 160,
+};
 
 /** An Image card's picture box when it has no picture yet; the card adds IMAGE_CHROME around the box. */
 const IMAGE_BOX = { width: 224, height: 156 };
@@ -67,6 +86,7 @@ export const TYPE_LABEL: Record<NodeType, string> = {
   promptPlan: "Prompt",
   generate: "Generate",
   removeBackground: "Cutout",
+  video3d: "Whiteboard Video",
   note: "Note",
 };
 
@@ -85,6 +105,20 @@ export function defaultData(type: NodeType): FlowNode["data"] {
   if (type === "kol" || type === "product") return { assets: [], notes: "" };
   if (type === "removeBackground") return { folder: null };
   if (type === "promptPlan") return { prompt: "", styleFormat: DEFAULT_PROMPT_FORMAT, count: 5, inputs: [] };
+  if (type === "video3d")
+    return {
+      prompt: "",
+      style: "stickman_light",
+      aspect: "9:16",
+      duration: 8,
+      fps: 24,
+      voice: "en-US-AndrewMultilingualNeural",
+      bgm: "upbeat",
+      hud: true,
+      captions: true,
+      inputs: [],
+      folder: null,
+    };
   if (type === "note") return { text: "", color: "yellow", ...NOTE_SIZE };
   return { ...defaultSettings, prompt: "", inputs: [], autoImprove: false, folder: null };
 }
@@ -230,7 +264,7 @@ export function fromFlow(nodes: FlowNode[], edges: Edge[]): Graph {
 export function syncInputs(nodes: FlowNode[], edges: Edge[]): FlowNode[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   return nodes.map((n) => {
-    if (n.type !== "generate" && n.type !== "promptPlan") return n;
+    if (n.type !== "generate" && n.type !== "promptPlan" && n.type !== "video3d") return n;
     const connected = edges
       .filter((e) => {
         if (e.target !== n.id) return false;
@@ -275,8 +309,8 @@ export function connectionProblem(source: string, target: string, nodes: FlowNod
   if (t.type === "image" || t.type === "kol" || t.type === "product")
     return "Reference nodes have no input — connect from them into Prompt, Generate, or Cutout";
   if (s.type === "promptPlan") {
-    if (t.type !== "generate") return "Prompt outputs connect to Generate nodes";
-    if (edges.some((e) => e.target === target && nodes.find((n) => n.id === e.source)?.type === "promptPlan"))
+    if (t.type !== "generate" && t.type !== "video3d") return "Prompt outputs connect to Generate or 3D Video nodes";
+    if (t.type === "generate" && edges.some((e) => e.target === target && nodes.find((n) => n.id === e.source)?.type === "promptPlan"))
       return "A Generate node can accept only one Prompt connection";
   }
   if (edges.some((e) => e.source === source && e.target === target)) return "Already connected";
@@ -310,8 +344,8 @@ export function nodeTitle(node: { id: string; type?: string }, nodes: { id: stri
 
 /** First problem that would stop a run, with the node to select. Notes are ignored. */
 export function validate(nodes: FlowNode[], edges: Edge[]): { nodeId: string | null; message: string } | null {
-  if (!nodes.some((n) => n.type === "generate" || n.type === "removeBackground" || n.type === "promptPlan"))
-    return { nodeId: null, message: "Add a Generate node — it makes the images" };
+  if (!nodes.some((n) => n.type === "generate" || n.type === "removeBackground" || n.type === "promptPlan" || n.type === "video3d"))
+    return { nodeId: null, message: "Add a Generate, Cutout, Prompt, or 3D Video node" };
   const byId = new Map(nodes.map((n) => [n.id, n]));
   for (const n of nodes) {
     const title = nodeTitle(n, nodes);
@@ -346,6 +380,14 @@ export function validate(nodes: FlowNode[], edges: Edge[]): { nodeId: string | n
         .reduce((sum, e) => sum + sourceAssetCount(byId.get(e.source)), 0);
       if (totalRefs < 1) return { nodeId: n.id, message: `Connect a photo to ${title}` };
     }
+    if (n.type === "video3d") {
+      const hasPromptEdge = edges.some((e) => e.target === n.id && byId.get(e.source)?.type === "promptPlan");
+      const totalRefs = edges
+        .filter((e) => e.target === n.id && byId.get(e.source)?.type !== "promptPlan")
+        .reduce((sum, e) => sum + sourceAssetCount(byId.get(e.source)), 0);
+      if (!hasPromptEdge && !n.data.prompt.trim() && totalRefs < 1)
+        return { nodeId: n.id, message: `Write a brief or connect an image source to ${title}` };
+    }
   }
   return null;
 }
@@ -378,7 +420,7 @@ export function runProgress(run: { graph: Graph; nodes: Record<string, NodeState
   if (run.total > 0) {
     let finished = 0;
     for (const n of run.graph.nodes) {
-      if (n.type !== "generate" && n.type !== "removeBackground") continue;
+      if (n.type !== "generate" && n.type !== "removeBackground" && n.type !== "video3d") continue;
       const units = n.type === "generate" ? Math.max(1, (n.data as GenerateNodeData).count || 1) : 1;
       const state = run.nodes[n.id];
       if (state?.status === "done") finished += units;
@@ -482,7 +524,7 @@ export function pasteNodes(clip: { nodes: GraphNode[]; edges: GraphEdge[] }, at:
   const minY = Math.min(...known.map((n) => n.position.y));
   const nodes = known.map((n) => {
     const data = structuredClone(n.data) as FlowNode["data"] & { inputs?: string[] };
-    if ((n.type === "generate" || n.type === "promptPlan") && Array.isArray(data.inputs))
+    if ((n.type === "generate" || n.type === "promptPlan" || n.type === "video3d") && Array.isArray(data.inputs))
       data.inputs = data.inputs.filter((i) => idMap.has(i)).map((i) => idMap.get(i)!);
     return withSize({
       id: idMap.get(n.id)!,

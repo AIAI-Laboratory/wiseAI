@@ -1,8 +1,8 @@
 // Settings for the selected node: the same prompt box, options and folder picker as Create.
 import { useRef, useState } from "react";
 import type { Edge } from "@xyflow/react";
-import { Brush, Copy, GripVertical, Image as ImageIcon, ImagePlus, MessageSquareText, Package, Scissors, Sparkles, Trash2, UserRound, X } from "lucide-react";
-import type { Asset, GenerateSettings, NodeState, RemoveBackgroundNodeData } from "../lib/api";
+import { Brush, Clapperboard, Copy, GripVertical, Image as ImageIcon, ImagePlus, MessageSquareText, Package, Scissors, Sparkles, Trash2, UserRound, X } from "lucide-react";
+import type { Asset, GenerateSettings, NodeState, RemoveBackgroundNodeData, Video3DAspect, Video3DBgm } from "../lib/api";
 import { isMac, shortcut } from "../lib/keys";
 import { ImproveButton, PromptBox } from "../components/composer/PromptBox";
 import { OptionsBar } from "../components/composer/OptionsBar";
@@ -24,6 +24,7 @@ import {
   type KolFlowNode,
   type ProductFlowNode,
   type PromptPlanFlowNode,
+  type Video3DFlowNode,
 } from "./graph";
 import s from "./flow.module.css";
 
@@ -57,6 +58,8 @@ export function NodePanel(props: Props) {
       <Sparkles size={17} />
     ) : node.type === "promptPlan" ? (
       <MessageSquareText size={17} />
+    ) : node.type === "video3d" ? (
+      <Clapperboard size={17} />
     ) : (
       <Scissors size={17} />
     );
@@ -72,6 +75,7 @@ export function NodePanel(props: Props) {
       <div className={s.panelBody}>
         {node.type === "generate" && <GenerateSettingsPanel {...props} node={node} />}
         {node.type === "promptPlan" && <PromptPlanSettingsPanel {...props} node={node} />}
+        {node.type === "video3d" && <Video3DSettingsPanel {...props} node={node} />}
         {node.type === "kol" && <MultiRefSettingsPanel node={node} maxCount={MAX_KOL_ASSETS} roleLabel="KOL" onChange={props.onChange} />}
         {node.type === "product" && <MultiRefSettingsPanel node={node} maxCount={MAX_PRODUCT_ASSETS} roleLabel="Product" onChange={props.onChange} />}
         {node.type === "image" && <ImageSettingsPanel {...props} node={node} />}
@@ -104,6 +108,95 @@ export function NodePanel(props: Props) {
         </Button>
       </div>
     </aside>
+  );
+}
+
+// ---------- 3D Video ----------
+function Video3DSettingsPanel({ node, onChange, workflowFolder }: Props & { node: Video3DFlowNode }) {
+  const data = node.data;
+  return (
+    <>
+      <p className={s.muted}>
+        Creates a hand-drawn Stickman Whiteboard explainer with sequential pen strokes, marker highlights, voiceover, SFX, and MP4 export.
+      </p>
+      <div className={s.section}>
+        <label className={s.label}>Video topic / idea</label>
+        <textarea
+          className={textareaClass}
+          rows={4}
+          placeholder="Describe the topic to explain on the whiteboard…"
+          value={data.prompt ?? ""}
+          onChange={(e) => onChange(node.id, { prompt: e.target.value }, "prompt")}
+        />
+      </div>
+      <div className={s.section}>
+        <Segmented<Video3DBgm>
+          label="Music"
+          value={data.bgm ?? "upbeat"}
+          onChange={(bgm) => onChange(node.id, { bgm })}
+          options={[
+            { value: "upbeat", label: "Upbeat" },
+            { value: "ambient", label: "Ambient" },
+            { value: "none", label: "Off" },
+          ]}
+        />
+      </div>
+      <div className={s.section}>
+        <Switch
+          checked={data.hud ?? true}
+          onChange={(hud) => onChange(node.id, { hud })}
+          label="Captions HUD"
+        />
+      </div>
+      <div className={s.section}>
+        <Segmented<Video3DAspect>
+          label="Aspect"
+          value={data.aspect ?? "9:16"}
+          onChange={(aspect) => onChange(node.id, { aspect })}
+          options={[
+            { value: "9:16", label: "9:16" },
+            { value: "1:1", label: "1:1" },
+            { value: "16:9", label: "16:9" },
+            { value: "4:5", label: "4:5" },
+          ]}
+        />
+      </div>
+      <div className={s.section}>
+        <Segmented<string>
+          label="Duration"
+          value={String(data.duration ?? 8)}
+          onChange={(duration) => onChange(node.id, { duration: Number(duration) })}
+          options={[
+            { value: "4", label: "4s" },
+            { value: "8", label: "8s" },
+            { value: "12", label: "12s" },
+            { value: "15", label: "15s" },
+          ]}
+        />
+      </div>
+      <div className={s.section}>
+        <Segmented<string>
+          label="FPS"
+          value={String(data.fps ?? 24)}
+          onChange={(fps) => onChange(node.id, { fps: Number(fps) })}
+          options={[
+            { value: "24", label: "24" },
+            { value: "30", label: "30" },
+          ]}
+        />
+      </div>
+      <div className={s.section}>
+        <Switch
+          checked={data.captions ?? true}
+          onChange={(captions) => onChange(node.id, { captions })}
+          label="Burn captions (.srt)"
+        />
+      </div>
+      <div className={s.section}>
+        <label className={s.label}>Output folder</label>
+        <FolderPicker value={data.folder ?? workflowFolder} onChange={(folder) => onChange(node.id, { folder })} />
+      </div>
+    </>
   );
 }
 
@@ -347,7 +440,10 @@ function MultiRefSettingsPanel({
     setBusy(true);
     try {
       const uploaded = await uploadImages(files);
-      if (!uploaded.length) return toast("No valid images selected", { tone: "error" });
+      if (!uploaded.length) {
+        toast("No valid images selected", { tone: "error" });
+        return;
+      }
       uploaded.forEach(rememberAsset);
       const next = [...assets, ...uploaded.slice(0, remaining).map((a) => a.id)];
       if (uploaded.length > remaining) toast(`Kept first ${remaining} photo(s) (limit ${maxCount})`);
@@ -559,7 +655,10 @@ function ImageSettingsPanel({ node, onChange, onMask }: Props & { node: ImageFlo
     setBusy(true);
     try {
       const [first] = await uploadImages(files);
-      if (!first) return toast("That file isn't an image", { tone: "error" });
+      if (!first) {
+        toast("That file isn't an image", { tone: "error" });
+        return;
+      }
       rememberAsset(first);
       onChange(node.id, { asset: first.id });
     } catch (e) {

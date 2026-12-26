@@ -20,6 +20,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  Clapperboard,
   Columns3,
   Copy,
   Eraser,
@@ -627,7 +628,10 @@ function Editor({ workflow }: { workflow: Workflow }) {
       const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
       try {
         const assets = await uploadImages(e.dataTransfer.files);
-        if (!assets.length) return toast("Only images can be dropped here", { tone: "error" });
+        if (!assets.length) {
+          toast("Only images can be dropped here", { tone: "error" });
+          return;
+        }
         addImages(assets, { x: at.x - NODE_WIDTH / 2, y: at.y - 80 });
       } catch (err) {
         toast((err as Error).message, { tone: "error" });
@@ -1010,6 +1014,17 @@ function Editor({ workflow }: { workflow: Workflow }) {
                 <Scissors size={13} />
               </span>
               <span>Cutout</span>
+            </button>
+            <button
+              type="button"
+              className={s.dockBtn}
+              title="Add 3D Video (Three.js + FFmpeg MP4)"
+              onClick={() => addFromToolbar("video3d")}
+            >
+              <span className={cx(s.dockIcon, s.dockIcon_video3d)}>
+                <Clapperboard size={13} />
+              </span>
+              <span>3D Video</span>
             </button>
             <span className={s.toolbarSep} aria-hidden />
             <button type="button" className={s.dockBtn} title="Add Note" onClick={() => addFromToolbar("note")}>

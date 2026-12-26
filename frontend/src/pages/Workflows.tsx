@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  Clapperboard,
   Copy,
   CopyPlus,
   FileDown,
@@ -24,7 +25,7 @@ import { Button, Empty, IconButton, Menu, Modal, Popover, ProgressRing, Spinner,
 import { copyWorkflow, exportWorkflowFile, isWorkflowExport, jsonFileIn, readWorkflowFile } from "../flow/transfer";
 import s from "./workflows.module.css";
 
-type Starter = "social_set" | "blank" | "combine" | "cutout";
+type Starter = "social_set" | "video_3d" | "blank" | "combine" | "cutout";
 
 const STARTERS: { key: Starter; title: string; text: string; icon: typeof Plus }[] = [
   {
@@ -32,6 +33,12 @@ const STARTERS: { key: Starter; title: string; text: string; icon: typeof Plus }
     title: "Social Campaign (KOL + Product)",
     text: "KOL (1–3) + Product (1–5) → Prompt preserves your blueprint → 16:9 banner & 1:1 shots.",
     icon: LayoutGrid,
+  },
+  {
+    key: "video_3d",
+    title: "3D Video Promo Reel",
+    text: "KOL + Product → Prompt → Generate shots → Three.js 3D video + FFmpeg MP4.",
+    icon: Clapperboard,
   },
   { key: "combine", title: "Combine two images", text: "Two images and a prompt make a new image.", icon: Layers },
   { key: "cutout", title: "Cut out and place", text: "Cut a subject out, then place it in a new scene.", icon: Scissors },
@@ -173,7 +180,10 @@ export function Workflows() {
       setFileOver(false);
       if (!e.dataTransfer.files.length) return;
       e.preventDefault();
-      if (!file) return toast("Drop a workflow file (.studio.json) here", { tone: "error" });
+      if (!file) {
+        toast("Drop a workflow file (.studio.json) here", { tone: "error" });
+        return;
+      }
       try {
         await importData(await readWorkflowFile(file), "Imported");
       } catch (err) {

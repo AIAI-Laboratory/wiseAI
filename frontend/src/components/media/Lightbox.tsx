@@ -10,9 +10,12 @@ export interface LightboxItem {
   url: string;
   path: string;
   name: string;
+  kind?: "image" | "video";
   /** The input image, for a before/after slider. */
   compareUrl?: string | null;
 }
+
+const VIDEO_EXT_RE = /\.(mp4|webm|mov)$/i;
 
 interface Props {
   items: LightboxItem[];
@@ -27,11 +30,12 @@ export function Lightbox({ items, index, onIndex, actions }: Props) {
   const item = index !== null ? items[index] : undefined;
   const [info, setInfo] = useState<FileInfo | null>(null);
   const path = item?.path;
+  const isVideo = Boolean(item && (item.kind === "video" || VIDEO_EXT_RE.test(item.path)));
 
   useEffect(() => {
     setInfo(null);
-    if (path) api.fileInfo(path).then(setInfo).catch(() => setInfo(null));
-  }, [path]);
+    if (path && !isVideo) api.fileInfo(path).then(setInfo).catch(() => setInfo(null));
+  }, [path, isVideo]);
 
   useEffect(() => {
     if (index === null) return;
@@ -60,8 +64,21 @@ export function Lightbox({ items, index, onIndex, actions }: Props) {
         <IconButton label="Close" className={s.close} onClick={() => onIndex(null)}>
           <X size={20} />
         </IconButton>
-        <div className={`${s.stageImage} checker`}>
-          {item.compareUrl ? <Compare before={item.compareUrl} after={item.url} /> : <img src={item.url} alt={item.name} />}
+        <div className={isVideo ? s.stageImage : `${s.stageImage} checker`}>
+          {isVideo ? (
+            <video
+              key={item.url}
+              src={item.url}
+              controls
+              playsInline
+              preload="metadata"
+              style={{ maxWidth: "100%", maxHeight: "100%", borderRadius: "var(--radius)" }}
+            />
+          ) : item.compareUrl ? (
+            <Compare before={item.compareUrl} after={item.url} />
+          ) : (
+            <img src={item.url} alt={item.name} />
+          )}
         </div>
         {index > 0 && (
           <button type="button" className={`${s.nav} ${s.prev}`} aria-label="Previous" onClick={() => onIndex(index - 1)}>

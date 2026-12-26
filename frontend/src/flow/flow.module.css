@@ -289,6 +289,9 @@
 .node[data-type="removeBackground"]::before {
   background: linear-gradient(90deg, #10b981, #34d399);
 }
+.node[data-type="video3d"]::before {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
 .node:hover {
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06), 0 10px 24px rgba(15, 23, 42, 0.08);
 }
@@ -844,6 +847,13 @@
 }
 :global([data-theme="dark"]) .dockIcon_note {
   color: #facc15;
+}
+.dockIcon_video3d {
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  color: #b45309;
+}
+:global([data-theme="dark"]) .dockIcon_video3d {
+  color: #fbbf24;
 }
 .toolbarSep {
   width: 1px;

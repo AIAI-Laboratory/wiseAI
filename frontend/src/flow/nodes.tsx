@@ -2,7 +2,7 @@
 import "@xyflow/react/dist/style.css";
 import { createContext, memo, useContext, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Handle, NodeResizer, Position, useEdges, useNodes, type NodeProps } from "@xyflow/react";
-import { AlertCircle, Check, Clock, ImagePlus, MessageSquareText, Package, Plus, Scissors, Sparkles, StickyNote, UserRound, Wand2, X } from "lucide-react";
+import { AlertCircle, Check, Clapperboard, Clock, ImagePlus, MessageSquareText, Package, Plus, Scissors, Sparkles, StickyNote, UserRound, Wand2, X } from "lucide-react";
 import type { Asset, NodeState, NoteColor } from "../lib/api";
 import { usePreview } from "../lib/events";
 import { uploadImages } from "../components/composer/ImageStrip";
@@ -27,6 +27,7 @@ import {
   type ProductFlowNode,
   type PromptPlanFlowNode,
   type RemoveBgFlowNode,
+  type Video3DFlowNode,
 } from "./graph";
 import s from "./flow.module.css";
 
@@ -734,6 +735,71 @@ export const NoteNode = memo(function NoteNode({ id, data, selected }: NodeProps
   );
 });
 
+// ---------- Whiteboard Video ----------
+const VIDEO_STYLE_LABEL: Record<string, string> = {
+  stickman_light: "Whiteboard",
+};
+
+export const Video3DNode = memo(function Video3DNode({ id, data, selected }: NodeProps<Video3DFlowNode>) {
+  const { ctx, state } = useNodeRun(id);
+  const edges = useEdges();
+  const refCount = edges.filter((e) => e.target === id).length;
+  let parsedResult: { projectId?: string; videoUrl?: string; thumbUrl?: string } | null = null;
+  if (state?.result) {
+    try {
+      parsedResult = JSON.parse(state.result);
+    } catch {
+      parsedResult = null;
+    }
+  }
+  const videoUrl = parsedResult?.videoUrl ?? state?.outputs.find((o) => o.kind === "video")?.url ?? null;
+
+  return (
+    <NodeCard id={id} type="video3d" selected={selected} icon={<Clapperboard size={15} />} input state={state}>
+      <div className={s.chips}>
+        <span className={s.chip}>{VIDEO_STYLE_LABEL[data.style] ?? "Whiteboard"}</span>
+        <span className={s.chip}>{data.aspect}</span>
+        <span className={s.chip}>{data.duration}s</span>
+        {refCount > 0 && <span className={s.chip}>{refCount} in</span>}
+      </div>
+      {data.prompt?.trim() && (
+        <div className={s.muted} style={{ fontSize: 12, lineHeight: 1.35, marginTop: 6, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
+          {data.prompt}
+        </div>
+      )}
+      <div className={s.result} style={{ marginTop: 8, overflow: "hidden" }}>
+        {videoUrl ? (
+          <video src={videoUrl} controls muted loop style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+        ) : state?.status === "running" ? (
+          <div className={s.resultHint}>
+            <ProgressRing size={20} stroke={2.5} value={state.progress || undefined} />
+            <span>Rendering… {Math.round((state.progress || 0) * 100)}%</span>
+          </div>
+        ) : state?.status === "failed" ? (
+          <div className={s.resultError}>
+            <AlertCircle size={15} />
+            <span>{state.error || "3D render failed"}</span>
+          </div>
+        ) : (
+          <div className={s.resultHint}>
+            <Clapperboard size={16} />
+            <span>{ctx.readOnly ? "No video" : "Three.js + FFmpeg"}</span>
+          </div>
+        )}
+      </div>
+      {parsedResult?.projectId && (
+        <a
+          href={`/video3d/${parsedResult.projectId}`}
+          className="nodrag"
+          style={{ display: "inline-block", marginTop: 6, fontSize: 11, fontWeight: 600, color: "var(--accent-soft-text)", textDecoration: "none" }}
+        >
+          Open in 3D Studio →
+        </a>
+      )}
+    </NodeCard>
+  );
+});
+
 /** Stable node-type map for <ReactFlow nodeTypes>. */
 export const nodeTypes = {
   image: ImageNode,
@@ -742,5 +808,6 @@ export const nodeTypes = {
   generate: GenerateNode,
   removeBackground: RemoveBackgroundNode,
   promptPlan: PromptPlanNode,
+  video3d: Video3DNode,
   note: NoteNode,
 };

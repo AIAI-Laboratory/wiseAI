@@ -1,7 +1,7 @@
 // Live state from the server-sent event stream: provider status, runs, node progress and folders.
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { api, type NodeState, type ProviderStatus, type RunDetail, type RunSummary } from "./api";
+import { api, type EndpointKind, type NodeState, type ProviderStatus, type RunDetail, type RunSummary, type Video3DProject } from "./api";
 
 type NodeEvent = { runId: string; nodeId: string } & Partial<NodeState>;
 
@@ -9,33 +9,48 @@ interface LiveState {
   connected: boolean;
   provider: ProviderStatus | null;
   providerModalOpen: boolean;
+  providerModalTab: EndpointKind;
   runs: Record<string, RunSummary>;
   nodes: Record<string, Record<string, Partial<NodeState>>>;
   previews: Record<string, string>;
   folderVersion: Record<string, number>;
+  video3d: Record<string, Partial<Video3DProject>>;
   setRuns: (runs: RunSummary[]) => void;
   setProviderModalOpen: (open: boolean) => void;
+  openProviderModal: (tab?: EndpointKind) => void;
 }
 
 export const useLive = create<LiveState>((set) => ({
   connected: false,
   provider: null,
   providerModalOpen: false,
+  providerModalTab: "llm",
   runs: {},
   nodes: {},
   previews: {},
   folderVersion: {},
+  video3d: {},
   setRuns: (list) => set({ runs: Object.fromEntries(list.map((r) => [r.id, r])) }),
   setProviderModalOpen: (open) => set({ providerModalOpen: open }),
+  openProviderModal: (tab = "llm") => set({ providerModalOpen: true, providerModalTab: tab }),
 }));
 
 const isActive = (r: RunSummary) => r.status === "queued" || r.status === "running";
 
 let source: EventSource | null = null;
+let initialBuildId: string | null = null;
 
 async function refresh() {
   try {
     const [status, runs] = await Promise.all([api.status(), api.runs()]);
+    if (status.buildId) {
+      if (initialBuildId === null) {
+        initialBuildId = status.buildId;
+      } else if (status.buildId !== initialBuildId) {
+        window.location.reload();
+        return;
+      }
+    }
     useLive.setState({ provider: status.provider });
     useLive.getState().setRuns(runs);
   } catch {
@@ -72,6 +87,17 @@ export function startEvents() {
     const { path } = JSON.parse((e as MessageEvent).data);
     useLive.setState((s) => ({ folderVersion: { ...s.folderVersion, [path]: (s.folderVersion[path] ?? 0) + 1 } }));
   });
+  source.addEventListener("video3d", (e) => {
+    const patch: Partial<Video3DProject> & { id: string } = JSON.parse((e as MessageEvent).data);
+    if (!patch?.id) return;
+    useLive.setState((s) => ({
+      video3d: { ...s.video3d, [patch.id]: { ...s.video3d[patch.id], ...patch } },
+    }));
+  });
+}
+
+export function useVideo3DLive(projectId: string | undefined): Partial<Video3DProject> | undefined {
+  return useLive((s) => (projectId ? s.video3d[projectId] : undefined));
 }
 
 export function useRunList(): RunSummary[] {

@@ -1,7 +1,7 @@
 // Tiny menu shown where a dragged connection was dropped on empty canvas.
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { ImagePlus, MessageSquareText, Package, Scissors, Sparkles, UserRound } from "lucide-react";
+import { Clapperboard, ImagePlus, MessageSquareText, Package, Scissors, Sparkles, UserRound } from "lucide-react";
 import type { NodeType } from "../lib/api";
 import { Menu, type MenuItem } from "../components/ui";
 import s from "./flow.module.css";
@@ -34,6 +34,7 @@ export function DropMenu({ state, onPick, onClose }: { state: DropMenuState; onP
           { label: "Generate", icon: <Sparkles size={16} />, onSelect: () => onPick("generate") },
           { label: "Prompt", icon: <MessageSquareText size={16} />, onSelect: () => onPick("promptPlan") },
           { label: "Cutout", icon: <Scissors size={16} />, onSelect: () => onPick("removeBackground") },
+          { label: "Whiteboard Video", icon: <Clapperboard size={16} />, onSelect: () => onPick("video3d") },
         ]
       : [
           { label: "KOL", icon: <UserRound size={16} />, onSelect: () => onPick("kol") },

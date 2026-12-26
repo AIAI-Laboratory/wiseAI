@@ -905,14 +905,14 @@ class Executor:
         if not idea:
             idea = "Create a sleek 3D showcase video highlighting the attached reference image(s) with smooth camera motion."
 
-        style = "stickman_light"
+        style = video3d.normalize_style(data.get("style"))
         aspect = str(data.get("aspect") or "9:16")
         duration = max(2.0, min(60.0, float(data.get("duration") or 8.0)))
         fps = max(12, min(60, int(data.get("fps") or 24)))
         voice = str(data.get("voice") or "en-US-AndrewMultilingualNeural")
         bgm = str(data.get("bgm") or "upbeat")
-        hud = bool(data.get("hud", True))
-        captions = bool(data.get("captions", True))
+        hud = bool(data.get("hud", False))
+        captions = bool(data.get("captions", False))
         asset_ids = [str(a["id"]) for a in inputs if a.get("id")]
 
         project = db.insert_video3d(

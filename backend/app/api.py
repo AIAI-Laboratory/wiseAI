@@ -727,7 +727,7 @@ async def delete_run(run_id: str) -> Response:
 
 # ---------- 3D video studio ----------
 Video3DAspect = Literal["9:16", "1:1", "16:9", "4:5"]
-Video3DStyle = Literal["stickman_light"]
+Video3DStyle = Literal["editorial", "hybrid", "stickman_light"]
 Video3DBgm = Literal["upbeat", "ambient", "custom", "none"]
 _video3d_tasks: dict[str, asyncio.Task[None]] = {}
 
@@ -735,16 +735,16 @@ _video3d_tasks: dict[str, asyncio.Task[None]] = {}
 class Video3DCreateBody(BaseModel):
     name: str | None = Field(None, max_length=120)
     idea: str = Field("", max_length=8000)
-    style: Video3DStyle = "stickman_light"
+    style: Video3DStyle = "editorial"
     aspect: Video3DAspect = "9:16"
     duration: float = Field(45.0, ge=4.0, le=120.0)
-    fps: int = Field(24, ge=12, le=60)
+    fps: int = Field(30, ge=12, le=60)
     assets: list[str] = Field(default_factory=list)
     voice: str = Field("en-US-AndrewMultilingualNeural", max_length=180)
-    voiceRate: str = Field("+6%", max_length=16)
-    bgm: Video3DBgm = "upbeat"
-    hud: bool = True
-    captions: bool = True
+    voiceRate: str = Field("+0%", max_length=16)
+    bgm: Video3DBgm = "ambient"
+    hud: bool = False
+    captions: bool = False
     folder: str | None = None
 
 
@@ -803,7 +803,7 @@ def _video3d_json(row: dict[str, Any]) -> dict[str, Any]:
         "id": row["id"],
         "name": row["name"],
         "idea": row["idea"],
-        "style": video3d.DEFAULT_STYLE,
+        "style": video3d.normalize_style(row.get("style")),
         "aspect": row["aspect"],
         "duration": row["duration"],
         "fps": row["fps"],
@@ -889,9 +889,9 @@ async def video3d_list() -> list[dict[str, Any]]:
 async def video3d_create(body: Video3DCreateBody) -> dict[str, Any]:
     folder = run_folder(body.folder) if body.folder else default_folder()
     row = db.insert_video3d(
-        name=body.name or "Untitled 3D Video",
+        name=body.name or "Untitled Video",
         idea=body.idea,
-        style=body.style,
+        style=video3d.normalize_style(body.style),
         aspect=body.aspect,
         duration=body.duration,
         fps=body.fps,
@@ -920,7 +920,7 @@ async def video3d_patch(project_id: str, body: Video3DPatchBody) -> dict[str, An
     if body.idea is not None:
         fields["idea"] = body.idea
     if body.style is not None:
-        fields["style"] = body.style
+        fields["style"] = video3d.normalize_style(body.style)
     if body.aspect is not None:
         fields["aspect"] = body.aspect
     if body.duration is not None:
@@ -992,55 +992,6 @@ async def video3d_generate_script(project_id: str) -> dict[str, Any]:
         broker.publish("video3d", _video3d_json(_require_video3d(project_id)))
         raise HTTPException(400, str(err)) from err
     updated = _require_updated(db.update_video3d(project_id, script=scenes, status="scripted", progress=0.25, error=None), "Video project")
-    payload = _video3d_json(updated)
-    broker.publish("video3d", payload)
-    return payload
-
-
-@router.post("/video3d/{project_id}/visuals")
-async def video3d_generate_visuals(project_id: str) -> dict[str, Any]:
-    """Generate up to 3 cohesive AI visuals from storyboard visualPrompts in parallel and attach them."""
-    row = _require_video3d(project_id)
-    scenes = row.get("script") or []
-    prompts = [str(sc.get("visualPrompt") or sc.get("visual") or "").strip() for sc in scenes]
-    prompts = [p for p in prompts if p][:3]
-    if not prompts:
-        raise HTTPException(400, "Generate a storyboard script first so visual prompts are available")
-    folder = Path(row.get("folder") or default_folder())
-    aspect = str(row.get("aspect") or "9:16")
-
-    async def _gen_one(idx: int, ptext: str) -> str:
-        full_prompt = f"Commercial editorial photography, crisp lighting, clean composition, no text or watermark. {ptext}"
-        batch = await provider_client.generate(
-            prompt=full_prompt,
-            image_paths=[],
-            aspect=aspect if aspect in ("9:16", "1:1", "16:9", "4:5") else "9:16",
-            size="1k",
-            quality="standard",
-            count=1,
-            transparent=False,
-        )
-        fname = f"v3d-{project_id}-s{idx + 1}-{time.strftime('%H%M%S')}.png"
-        target, width, height, alpha = await asyncio.to_thread(
-            files.save_result, batch[0], folder, fname, {"kind": "video3d_visual", "prompt": full_prompt}, False
-        )
-        asset = db.insert_asset(str(target), "generated", width, height, alpha, {"name": target.name, "kind": "video3d_visual"})
-        return str(asset["id"])
-
-    db.update_video3d(project_id, status="generating", progress=0.25, error=None)
-    broker.publish("video3d", _video3d_json(_require_video3d(project_id)))
-    try:
-        new_ids = list(await asyncio.gather(*(_gen_one(i, p) for i, p in enumerate(prompts))))
-    except (ProviderError, OSError) as err:
-        db.update_video3d(project_id, status="failed", error=str(err))
-        broker.publish("video3d", _video3d_json(_require_video3d(project_id)))
-        raise HTTPException(400, str(err)) from err
-
-    merged = (list(row.get("assets") or []) + new_ids)[:8]
-    updated = _require_updated(
-        db.update_video3d(project_id, assets=merged, status="scripted", progress=0.32, error=None),
-        "Video project",
-    )
     payload = _video3d_json(updated)
     broker.publish("video3d", payload)
     return payload
@@ -1154,7 +1105,7 @@ async def _run_video3d_render(project_id: str, *, reuse_voice_path: Path | None 
                     "fps": clamped_fps,
                     "frames": frames,
                     "hud": hud_enabled,
-                    "style": video3d.DEFAULT_STYLE,
+                    "style": video3d.normalize_style(row.get("style")),
                 },
                 scenes=scenes,
                 asset_paths=_video3d_asset_paths(row),
@@ -1179,7 +1130,7 @@ async def _run_video3d_render(project_id: str, *, reuse_voice_path: Path | None 
                     "fps": clamped_fps,
                     "frames": frames,
                     "hud": hud_enabled,
-                    "style": video3d.DEFAULT_STYLE,
+                    "style": video3d.normalize_style(row.get("style")),
                 },
                 scenes=scenes,
                 asset_paths=_video3d_asset_paths(row),
@@ -1222,7 +1173,7 @@ async def _run_video3d_render(project_id: str, *, reuse_voice_path: Path | None 
                 "kind": "video3d",
                 "projectId": project_id,
                 "name": target.name,
-                "style": video3d.DEFAULT_STYLE,
+                "style": video3d.normalize_style(row.get("style")),
                 "aspect": row["aspect"],
                 "duration": duration,
                 "fps": row["fps"],

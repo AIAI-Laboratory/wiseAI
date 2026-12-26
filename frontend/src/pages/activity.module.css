@@ -1,6 +1,6 @@
 .page {
   min-height: 100%;
-  padding: var(--space-10) var(--space-8) var(--space-10);
+  padding: var(--page-pad-y) var(--page-pad-x) var(--space-10);
   background-image: var(--ambient-glow);
   background-repeat: no-repeat;
 }
@@ -9,13 +9,13 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  max-width: 960px;
+  max-width: var(--page-max);
   margin: 0 auto;
 }
 
 .title {
   font-size: var(--text-2xl);
-  font-weight: 680;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 

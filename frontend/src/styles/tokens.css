@@ -19,6 +19,11 @@
   --space-8: 32px;
   --space-10: 44px;
 
+  --topbar-h: 56px;
+  --page-pad-x: 32px;
+  --page-pad-y: 32px;
+  --page-max: 1120px;
+
   --radius-sm: 10px;
   --radius: 14px;
   --radius-lg: 18px;

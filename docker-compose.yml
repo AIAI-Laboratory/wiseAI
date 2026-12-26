@@ -7,9 +7,13 @@ services:
     container_name: wiseai-studio
     user: "${STUDIO_UID:-1000}:${STUDIO_GID:-1000}"
     restart: unless-stopped
+    mem_limit: ${STUDIO_MEM_LIMIT:-3g}
+    cpus: ${STUDIO_CPUS:-4}
+    shm_size: 256m
     ports:
       - "127.0.0.1:8989:8989"
     environment:
+      MALLOC_ARENA_MAX: "2"
       STUDIO_HOME: ${HOME}
       STUDIO_RUNTIME_DIR: ${STUDIO_RUNTIME_DIR:-${PWD}/data/runtime}
       STUDIO_DEFAULT_FOLDER: ${STUDIO_DEFAULT_FOLDER:-${PWD}/outputs}
@@ -21,6 +25,15 @@ services:
       STUDIO_IMAGE_EDIT_MODEL: ${STUDIO_IMAGE_EDIT_MODEL:-}
       STUDIO_TEXT_MODEL: ${STUDIO_TEXT_MODEL:-openai/gpt-4o-mini}
       STUDIO_MULTI_IMAGE_EDIT: ${STUDIO_MULTI_IMAGE_EDIT:-false}
+      STUDIO_MAX_CONCURRENCY: ${STUDIO_MAX_CONCURRENCY:-4}
+      STUDIO_FFMPEG_THREADS: ${STUDIO_FFMPEG_THREADS:-}
+      VIENEU_API_KEY: ${VIENEU_API_KEY:-}
+      VIENEU_BASE_URL: ${VIENEU_BASE_URL:-}
+      VIENEU_MODEL: ${VIENEU_MODEL:-}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      CKEY_TTS_API_KEY: ${CKEY_TTS_API_KEY:-}
+      CKEY_TTS_BASE_URL: ${CKEY_TTS_BASE_URL:-}
+      CKEY_TTS_MODEL: ${CKEY_TTS_MODEL:-}
       # Legacy CKEY fallbacks if an older .env is present
       CKEY_API_KEY: ${CKEY_API_KEY:-}
       CKEY_API_BASE_URL: ${CKEY_API_BASE_URL:-}

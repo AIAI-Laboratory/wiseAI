@@ -1,7 +1,8 @@
 #!/bin/bash
 # WiseAI Studio: build, start and stop the local Docker web app (Custom API Key via LiteLLM).
 #   ./studio setup    prepare .env (optional) and start the app
-#   ./studio start    build and start the app
+#   ./studio start    build and start the app (Docker, capped for 8-16GB RAM)
+#   ./studio local    run natively without Docker (lowest RAM overhead)
 #   ./studio stop     stop the app
 #   ./studio status   show app and API configuration status
 #   ./studio logs     follow app logs
@@ -46,6 +47,35 @@ open_url() {
   fi
 }
 
+start_local() {
+  local venv_uvicorn="$PWD/backend/.venv/bin/uvicorn"
+  [ -x "$venv_uvicorn" ] || { echo "Missing $venv_uvicorn — run backend virtualenv setup first." >&2; exit 1; }
+  [ -d "$PWD/frontend/dist" ] || { echo "Missing frontend/dist — run: cd frontend && npm run build" >&2; exit 1; }
+  mkdir -p "$PWD/outputs" "$PWD/data/runtime"
+  if [ -f .env ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . ./.env
+    set +a
+  fi
+  export MALLOC_ARENA_MAX=2
+  export STUDIO_RUNTIME_DIR="${STUDIO_RUNTIME_DIR:-$PWD/data/runtime}"
+  export STUDIO_DEFAULT_FOLDER="${STUDIO_DEFAULT_FOLDER:-$PWD/outputs}"
+  export STUDIO_ALLOWED_ROOTS="${STUDIO_ALLOWED_ROOTS:-$PWD}"
+  export STUDIO_STATIC_DIR="$PWD/frontend/dist"
+  export STUDIO_MAX_CONCURRENCY="${STUDIO_MAX_CONCURRENCY:-4}"
+  if [ -z "${STUDIO_CHROMIUM_EXECUTABLE:-}" ]; then
+    for cand in /usr/bin/chromium /usr/bin/chromium-browser /usr/bin/google-chrome; do
+      if [ -x "$cand" ]; then
+        export STUDIO_CHROMIUM_EXECUTABLE="$cand"
+        break
+      fi
+    done
+  fi
+  say "Starting WiseAI Studio natively on $APP_URL (low-RAM CPU mode)…"
+  exec "$venv_uvicorn" app.main:app --app-dir "$PWD/backend" --host 127.0.0.1 --port 8989 --no-access-log
+}
+
 case "${1:-}" in
   setup)
     if [ ! -f .env ] && [ -f .env.example ]; then
@@ -56,6 +86,7 @@ case "${1:-}" in
     start_app
     ;;
   start) start_app ;;
+  local) start_local ;;
   stop)
     docker compose stop || true
     say "Stopped."
@@ -71,7 +102,7 @@ case "${1:-}" in
   open) open_url ;;
   *)
     printf '%s\n' \
-      'Usage: ./studio {setup|start|stop|status|logs|open}' \
+      'Usage: ./studio {setup|start|local|stop|status|logs|open}' \
       'Configure your API key in the web UI or optionally in .env.'
     exit 1
     ;;

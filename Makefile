@@ -34,10 +34,11 @@ setup-dev: ## Install backend dev tools (venv, ruff, mypy, httpx) and frontend d
 		cd frontend && npm ci --no-audit --no-fund; \
 	fi
 
-check-syntax: _require-venv ## Check Python bytecode syntax, shell script, JSON configs, and Docker Compose config
+check-syntax: _require-venv ## Check Python bytecode syntax, shell script, JS vendor syntax, JSON configs, and Docker Compose config
 	$(PYTHON) -m compileall -q backend/app backend/tests
 	bash -n studio
 	$(PYTHON) -c "import json, pathlib; [json.loads(pathlib.Path(p).read_text(encoding='utf-8')) for p in ('frontend/package.json', 'frontend/tsconfig.json')]"
+	@if command -v node >/dev/null 2>&1; then node --check backend/app/vendor/three.module.js; fi
 	docker compose config -q
 
 format: _require-venv ## Format backend Python code with ruff format

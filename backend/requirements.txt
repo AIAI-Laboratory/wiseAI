@@ -5,3 +5,5 @@ pillow==12.3.0
 pillow-heif==1.8.0
 python-multipart==0.0.32
 litellm==1.115.1
+playwright==1.52.0
+edge-tts==7.4.2

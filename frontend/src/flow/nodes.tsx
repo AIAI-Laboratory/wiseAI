@@ -735,9 +735,11 @@ export const NoteNode = memo(function NoteNode({ id, data, selected }: NodeProps
   );
 });
 
-// ---------- Whiteboard Video ----------
+// ---------- 3D Studio Motion Video ----------
 const VIDEO_STYLE_LABEL: Record<string, string> = {
-  stickman_light: "Whiteboard",
+  editorial: "3D Studio Motion",
+  hybrid: "3D Studio Motion",
+  stickman_light: "3D Studio Motion",
 };
 
 export const Video3DNode = memo(function Video3DNode({ id, data, selected }: NodeProps<Video3DFlowNode>) {
@@ -757,7 +759,7 @@ export const Video3DNode = memo(function Video3DNode({ id, data, selected }: Nod
   return (
     <NodeCard id={id} type="video3d" selected={selected} icon={<Clapperboard size={15} />} input state={state}>
       <div className={s.chips}>
-        <span className={s.chip}>{VIDEO_STYLE_LABEL[data.style] ?? "Whiteboard"}</span>
+        <span className={s.chip}>{VIDEO_STYLE_LABEL[data.style] ?? "3D Studio Motion"}</span>
         <span className={s.chip}>{data.aspect}</span>
         <span className={s.chip}>{data.duration}s</span>
         {refCount > 0 && <span className={s.chip}>{refCount} in</span>}
@@ -782,8 +784,8 @@ export const Video3DNode = memo(function Video3DNode({ id, data, selected }: Nod
           </div>
         ) : (
           <div className={s.resultHint}>
-            <Clapperboard size={16} />
-            <span>{ctx.readOnly ? "No video" : "Three.js + FFmpeg"}</span>
+            <Clapperboard size={16} aria-hidden="true" />
+            <span>{ctx.readOnly ? "No video" : "3D Canvas + FFmpeg"}</span>
           </div>
         )}
       </div>

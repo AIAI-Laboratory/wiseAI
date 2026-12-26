@@ -37,7 +37,7 @@ const STARTERS: { key: Starter; title: string; text: string; icon: typeof Plus }
   {
     key: "video_3d",
     title: "3D Video Promo Reel",
-    text: "KOL + Product → Prompt → Generate shots → Three.js 3D video + FFmpeg MP4.",
+    text: "KOL + Product → Prompt → Generate shots → 3D Studio Motion + FFmpeg MP4.",
     icon: Clapperboard,
   },
   { key: "combine", title: "Combine two images", text: "Two images and a prompt make a new image.", icon: Layers },

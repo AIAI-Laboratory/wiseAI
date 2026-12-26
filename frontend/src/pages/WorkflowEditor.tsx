@@ -1018,7 +1018,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
             <button
               type="button"
               className={s.dockBtn}
-              title="Add 3D Video (Three.js + FFmpeg MP4)"
+              title="Add 3D Video (3D Studio Motion + FFmpeg MP4)"
               onClick={() => addFromToolbar("video3d")}
             >
               <span className={cx(s.dockIcon, s.dockIcon_video3d)}>

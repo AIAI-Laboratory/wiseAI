@@ -202,7 +202,7 @@ export interface Status {
 /** "note" is a sticky note on the canvas; it never runs and has no connections. */
 export type NodeType = "image" | "kol" | "product" | "generate" | "removeBackground" | "promptPlan" | "video3d" | "note";
 
-export type Video3DStyle = "stickman_light";
+export type Video3DStyle = "editorial" | "hybrid" | "stickman_light";
 export type Video3DAspect = "9:16" | "1:1" | "16:9" | "4:5";
 export type Video3DBgm = "upbeat" | "ambient" | "custom" | "none";
 
@@ -222,8 +222,12 @@ export interface Video3DScene {
   index: number;
   layout?: string;
   pose?: string;
+  eyebrow?: string;
   stat?: string;
-  items?: { label: string; value?: number; good?: boolean | null }[];
+  subtitle?: string;
+  badge?: string;
+  imageKey?: string;
+  items?: { label: string; detail?: string; value?: number; unit?: string; good?: boolean | null }[];
   title: string;
   start: number;
   end: number;
@@ -606,7 +610,6 @@ export const api = {
     delete: (id: string, deleteVideo = false) =>
       request<void>("DELETE", `/api/video3d/${id}${deleteVideo ? "?delete_video=true" : ""}`),
     generateScript: (id: string) => request<Video3DProject>("POST", `/api/video3d/${id}/script`),
-    generateVisuals: (id: string) => request<Video3DProject>("POST", `/api/video3d/${id}/visuals`),
     uploadAudio: (id: string, file: File) => {
       const form = new FormData();
       form.append("file", file);

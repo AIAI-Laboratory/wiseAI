@@ -20,10 +20,18 @@ import {
   Volume2,
   Wand2,
 } from "lucide-react";
-import { api, type Video3DAspect, type Video3DBgm, type Video3DProject, type Video3DScene, type Video3DVoiceOption } from "../lib/api";
+import {
+  api,
+  type Video3DAspect,
+  type Video3DBgm,
+  type Video3DProject,
+  type Video3DScene,
+  type Video3DStyle,
+  type Video3DVoiceOption,
+} from "../lib/api";
 import { useLive, useVideo3DLive } from "../lib/events";
 import { FolderPicker } from "../components/folders/FolderPicker";
-import { Button, IconButton, Segmented, Spinner, Switch, cx, selectClass, textareaClass, toast } from "../components/ui";
+import { Button, IconButton, Segmented, Spinner, cx, selectClass, textareaClass, toast } from "../components/ui";
 import s from "./Video3D.module.css";
 
 type StageTab = "video" | "preview" | "storyboard" | "code";
@@ -33,7 +41,7 @@ const STATUS_LABEL: Record<Video3DProject["status"], string> = {
   draft: "Draft",
   scripting: "Writing script…",
   scripted: "Script ready",
-  generating: "Building board…",
+  generating: "Building scenes…",
   ready: "Ready to render",
   rendering: "Rendering MP4…",
   done: "Ready",
@@ -52,6 +60,18 @@ const DEFAULT_VOICES: Video3DVoiceOption[] = [
 
 const STARTER_CHIPS: { label: string; aspect: Video3DAspect; name: string; idea: string }[] = [
   {
+    label: "Affiliate · Review sản phẩm",
+    aspect: "9:16",
+    name: "Affiliate · Máy pha cà phê mini",
+    idea: "Video affiliate 30 giây review Máy pha cà phê Espresso mini cầm tay áp suất 20 bar: mở đầu sốc tiết kiệm 15 triệu/năm, cấu tạo 3 tầng nhỏ gọn, 4 lõi công nghệ, 3 bước pha trong 30 giây, so sánh cà phê quán 50k vs tự pha 5k, biểu đồ tiết kiệm và CTA gắn giỏ hàng.",
+  },
+  {
+    label: "Giới thiệu Repo GitHub",
+    aspect: "9:16",
+    name: "Google Harness² · AI Agent tự nâng cấp",
+    idea: "Giới thiệu rõ ràng repo https://github.com/google-research/harness2 cho người mới hiểu: Harness là gì, vòng lặp đệ quy Propose → Probe → Compose hoạt động thế nào, so sánh với cách cũ, số liệu benchmark thật và 3 điểm áp dụng.",
+  },
+  {
     label: "Giải thích 1% = ×37",
     aspect: "9:16",
     name: "Tại sao 1% mỗi ngày = ×37",
@@ -62,12 +82,6 @@ const STARTER_CHIPS: { label: string; aspect: Video3DAspect; name: string; idea:
     aspect: "9:16",
     name: "So sánh A vs B",
     idea: "So sánh trực quan cách làm A (thủ công chậm, tốn chi phí) vs cách làm B (tự động hóa bằng AI, nhanh hơn gấp 10 lần), có bảng so sánh, số liệu minh họa và kết luận rõ ràng.",
-  },
-  {
-    label: "Chứng minh 3 bước",
-    aspect: "9:16",
-    name: "Chứng minh 3 bước",
-    idea: "Giải thích và chứng minh 1 nguyên lý quan trọng theo cấu trúc Hook → Ví dụ đời thường → So sánh → Biểu đồ số liệu → 3 bước áp dụng cụ thể.",
   },
 ];
 
@@ -172,12 +186,12 @@ export function Video3D() {
   }, []);
 
   const ensureProject = useCallback(
-    async (overrides?: Partial<{ name: string; idea: string; aspect: Video3DAspect }>): Promise<Video3DProject> => {
+    async (overrides?: Partial<{ name: string; idea: string; aspect: Video3DAspect; style: Video3DStyle }>): Promise<Video3DProject> => {
       if (project) return project;
       const created = await api.video3d.create({
-        name: overrides?.name ?? `Whiteboard ${projects.length + 1}`,
+        name: overrides?.name ?? `Video ${projects.length + 1}`,
         idea: overrides?.idea ?? "",
-        style: "stickman_light",
+        style: overrides?.style ?? "editorial",
         aspect: overrides?.aspect ?? "9:16",
         duration: 45,
       });
@@ -191,9 +205,9 @@ export function Video3D() {
   async function createNew() {
     try {
       const created = await api.video3d.create({
-        name: `Whiteboard ${projects.length + 1}`,
+        name: `Video ${projects.length + 1}`,
         idea: "",
-        style: "stickman_light",
+        style: "editorial",
         aspect: "9:16",
         duration: 45,
       });
@@ -219,7 +233,7 @@ export function Video3D() {
       setPlayTime(0);
       setPlaying(false);
       navigate(next[0] ? `/video3d/${next[0].id}` : "/video3d", { replace: true });
-      toast("Deleted whiteboard video");
+      toast("Deleted video project");
     } catch (e) {
       toast((e as Error).message, { tone: "error" });
     }
@@ -262,7 +276,7 @@ export function Video3D() {
     if (voice === "none") return;
     setPreviewBusy(true);
     try {
-      const blob = await api.video3d.previewVoice({ voice, rate: project?.voiceRate ?? "+6%" });
+      const blob = await api.video3d.previewVoice({ voice, rate: project?.voiceRate ?? "+0%" });
       previewAudioRef.current?.pause();
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
       const url = URL.createObjectURL(blob);
@@ -280,11 +294,11 @@ export function Video3D() {
   async function applyStarter(chip: (typeof STARTER_CHIPS)[number]) {
     try {
       if (!project) {
-        const created = await ensureProject({ name: chip.name, idea: chip.idea, aspect: chip.aspect });
+        const created = await ensureProject({ name: chip.name, idea: chip.idea, aspect: chip.aspect, style: "editorial" });
         const updated = await api.video3d.patch(created.id, {
           name: chip.name,
           idea: chip.idea,
-          style: "stickman_light",
+          style: "editorial",
           aspect: chip.aspect,
         });
         syncProject(updated);
@@ -292,7 +306,7 @@ export function Video3D() {
         await savePatch({
           name: project.idea.trim() ? project.name : chip.name,
           idea: chip.idea,
-          style: "stickman_light",
+          style: "editorial",
           aspect: chip.aspect,
         });
       }
@@ -329,14 +343,14 @@ export function Video3D() {
       await api.video3d.patch(cur.id, {
         name: cur.name,
         idea: cur.idea,
-        style: "stickman_light",
+        style: "editorial",
         aspect: cur.aspect,
         duration: cur.duration,
       });
       const updated = await api.video3d.generateScript(cur.id);
       syncProject(updated);
       setStageTab("storyboard");
-      toast(`Generated ${updated.script.length} whiteboard scenes`);
+      toast(`Generated ${updated.script.length} editorial scenes`);
     } catch (e) {
       toast((e as Error).message, { tone: "error" });
     } finally {
@@ -363,7 +377,7 @@ export function Video3D() {
         let latest = await api.video3d.patch(cur.id, {
           name: cur.name,
           idea: cur.idea,
-          style: "stickman_light",
+          style: "editorial",
           aspect: cur.aspect,
           duration: cur.duration,
           fps: cur.fps,
@@ -397,7 +411,7 @@ export function Video3D() {
         latest = await api.video3d.render(latest.id);
         syncProject(latest);
         setStageTab("video");
-        toast("Creating your Whiteboard video with voiceover & SFX…");
+        toast("Rendering 3D Studio Motion video with MC voice & SFX…");
       } catch (e) {
         toast((e as Error).message, { tone: "error" });
         setPipelineStep(null);
@@ -455,11 +469,11 @@ export function Video3D() {
         title: `Scene ${project.script.length + 1}`,
         start: Number(lastEnd.toFixed(1)),
         end: Number(nextEnd.toFixed(1)),
-        camera: "Whiteboard",
-        visual: "Stickman whiteboard diagram supporting the voiceover line",
+        camera: "Editorial push-in",
+        visual: "Editorial motion card supporting the voiceover line",
         caption: "",
         voiceover: "",
-        motion: "Sequential pen draw",
+        motion: "Staggered ease-out entrance",
       },
     ];
     void savePatch({ script: next });
@@ -535,9 +549,9 @@ export function Video3D() {
 
   const stepLabel =
     activeStep === "script"
-      ? "1/3 Writing script…"
+      ? "1/3 Writing MC script…"
       : activeStep === "build"
-        ? "2/3 Building Whiteboard…"
+        ? "2/3 Building 3D Studio Motion…"
         : activeStep === "render"
           ? `3/3 Rendering MP4 (${Math.round((project?.progress ?? 0) * 100)}%)…`
           : null;
@@ -581,7 +595,7 @@ export function Video3D() {
               </option>
             ))}
           </select>
-          <IconButton label="New Whiteboard video" onClick={() => void createNew()}>
+          <IconButton label="New Video" onClick={() => void createNew()}>
             <Plus size={17} />
           </IconButton>
           {project && (
@@ -609,17 +623,6 @@ export function Video3D() {
               </Button>
             </a>
           )}
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Sparkles size={14} />}
-            loading={isWorking}
-            disabled={isWorking || !caps.playwright || !caps.ffmpeg}
-            shortcut={modShortcut}
-            onClick={() => void handleCreateVideo()}
-          >
-            Create Video
-          </Button>
         </div>
       </header>
 
@@ -628,12 +631,12 @@ export function Video3D() {
           <div className={s.composerBody}>
             <div className={s.section}>
               <div className={s.sectionHead}>
-                <span className={s.label}>Stickman Whiteboard</span>
+                <span className={s.label}>Video Studio</span>
                 <span className={s.hint}>Voice + SFX + BGM</span>
               </div>
               <textarea
                 className={cx(textareaClass, s.ideaBox)}
-                placeholder="Mô tả chủ đề cần giải thích bằng Stickman Whiteboard…"
+                placeholder="Mô tả chủ đề hoặc dán link GitHub repo (ví dụ: https://github.com/google-research/harness2)…"
                 value={project?.idea ?? ""}
                 onChange={(e) => {
                   const value = e.target.value;
@@ -702,10 +705,10 @@ export function Video3D() {
                 <div className={s.quickBgm}>
                   <Segmented<Video3DBgm>
                     label="Background Music"
-                    value={project?.bgm ?? "upbeat"}
+                    value={project?.bgm ?? "ambient"}
                     options={[
+                      { value: "ambient", label: "Cinematic" },
                       { value: "upbeat", label: "Upbeat" },
-                      { value: "ambient", label: "Ambient" },
                       { value: "none", label: "Off" },
                     ]}
                     onChange={(bgm) => project && void savePatch({ bgm })}
@@ -729,9 +732,14 @@ export function Video3D() {
             </div>
 
             <div className={s.section}>
-              <button type="button" className={s.disclosureToggle} onClick={() => setAdvancedOpen((v) => !v)}>
-                {advancedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                <SlidersHorizontal size={13} />
+              <button
+                type="button"
+                className={s.disclosureToggle}
+                aria-expanded={advancedOpen}
+                onClick={() => setAdvancedOpen((v) => !v)}
+              >
+                {advancedOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                <SlidersHorizontal size={13} aria-hidden="true" />
                 <span>Advanced settings</span>
               </button>
 
@@ -755,7 +763,7 @@ export function Video3D() {
                     <span className={s.advLabel}>Frame Rate</span>
                     <Segmented<string>
                       label="Frame Rate"
-                      value={String(project?.fps ?? 24)}
+                      value={String(project?.fps ?? 30)}
                       options={[
                         { value: "24", label: "24 fps" },
                         { value: "30", label: "30 fps" },
@@ -767,7 +775,7 @@ export function Video3D() {
                     <span className={s.advLabel}>Voice Speed</span>
                     <Segmented<string>
                       label="Voice Speed"
-                      value={project?.voiceRate ?? "+6%"}
+                      value={project?.voiceRate ?? "+0%"}
                       options={[
                         { value: "+0%", label: "1.0×" },
                         { value: "+6%", label: "1.06×" },
@@ -775,13 +783,6 @@ export function Video3D() {
                       ]}
                       onChange={(voiceRate) => project && void savePatch({ voiceRate })}
                     />
-                  </div>
-                  <div className={s.advSwitchRow}>
-                    <div>
-                      <div className={s.advLabel}>Captions HUD</div>
-                      <div className={s.hint}>Subtitles, progress bar & scene badge</div>
-                    </div>
-                    <Switch checked={project?.hud ?? true} onChange={(hud) => project && void savePatch({ hud })} label="Captions HUD" />
                   </div>
                   <div className={s.advField}>
                     <span className={s.advLabel}>Output Folder</span>
@@ -823,22 +824,42 @@ export function Video3D() {
 
         <section className={s.stagePane}>
           <div className={s.stageBar}>
-            <div className={s.tabGroup}>
-              <button type="button" className={cx(s.tabBtn, stageTab === "video" && s.tabActive)} onClick={() => setStageTab("video")}>
-                <Film size={14} /> Video
-              </button>
-              <button type="button" className={cx(s.tabBtn, stageTab === "preview" && s.tabActive)} onClick={() => setStageTab("preview")}>
-                <Play size={14} /> Preview
+            <div className={s.tabGroup} role="tablist" aria-label="Video stage view">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={stageTab === "video"}
+                className={cx(s.tabBtn, stageTab === "video" && s.tabActive)}
+                onClick={() => setStageTab("video")}
+              >
+                <Film size={14} aria-hidden="true" /> Video
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={stageTab === "preview"}
+                className={cx(s.tabBtn, stageTab === "preview" && s.tabActive)}
+                onClick={() => setStageTab("preview")}
+              >
+                <Play size={14} aria-hidden="true" /> Preview
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={stageTab === "storyboard"}
                 className={cx(s.tabBtn, stageTab === "storyboard" && s.tabActive)}
                 onClick={() => setStageTab("storyboard")}
               >
-                <LayoutList size={14} /> Storyboard{project?.script.length ? ` (${project.script.length})` : ""}
+                <LayoutList size={14} aria-hidden="true" /> Storyboard{project?.script.length ? ` (${project.script.length})` : ""}
               </button>
-              <button type="button" className={cx(s.tabBtn, stageTab === "code" && s.tabActive)} onClick={() => setStageTab("code")}>
-                <Code2 size={14} /> Code
+              <button
+                type="button"
+                role="tab"
+                aria-selected={stageTab === "code"}
+                className={cx(s.tabBtn, stageTab === "code" && s.tabActive)}
+                onClick={() => setStageTab("code")}
+              >
+                <Code2 size={14} aria-hidden="true" /> Code
               </button>
             </div>
             {project?.videoUrl && stageTab === "video" && (
@@ -847,7 +868,7 @@ export function Video3D() {
           </div>
 
           {stepLabel && (
-            <div className={s.progressBanner}>
+            <div className={s.progressBanner} aria-live="polite">
               <div className={s.progressTop}>
                 <span className={s.progressText}>
                   <Spinner size={13} />
@@ -861,7 +882,11 @@ export function Video3D() {
             </div>
           )}
 
-          {project?.error && <div className={s.errorBox}>{project.error}</div>}
+          {project?.error && (
+            <div className={s.errorBox} role="alert">
+              {project.error}
+            </div>
+          )}
 
           <div className={s.stageBox}>
             {stageTab === "video" &&
@@ -874,10 +899,10 @@ export function Video3D() {
                   <div className={s.emptyIcon}>
                     <Clapperboard size={26} />
                   </div>
-                  <div className={s.emptyTitle}>Your Whiteboard video appears here</div>
+                  <div className={s.emptyTitle}>Your 3D Studio Motion video appears here</div>
                   <p className={s.emptyDesc}>
-                    Pick a starter chip or type a topic on the left, then click <strong>Create Video</strong>. Script, hand-drawn Stickman
-                    Whiteboard animation, HD voiceover, SFX &amp; MP4 run automatically.
+                    Pick a starter chip, paste a GitHub repo URL, or describe your topic — then click <strong>Create Video</strong>. Pure-code{" "}
+                    <strong>Light-Mode 3D Studio Motion + Stickman + MC Voice &amp; SFX ($0)</strong> runs automatically.
                   </p>
                 </div>
               ))}
@@ -889,16 +914,16 @@ export function Video3D() {
                   ref={iframeRef}
                   src={`${project.sceneUrl}?v=${sceneRev}`}
                   className={s.stageFrame}
-                  title="Interactive Whiteboard Preview"
+                  title="Interactive 3D Studio Motion Preview"
                   sandbox="allow-scripts allow-same-origin"
                 />
               ) : (
                 <div className={s.emptyStage}>
                   <div className={s.emptyIcon}>
-                    <Play size={24} />
+                    <Play size={24} aria-hidden="true" />
                   </div>
-                  <div className={s.emptyTitle}>No board built yet</div>
-                  <p className={s.emptyDesc}>Click Create Video to generate your interactive Whiteboard preview and MP4.</p>
+                  <div className={s.emptyTitle}>No preview built yet</div>
+                  <p className={s.emptyDesc}>Click Create Video to generate your interactive 3D Studio Motion preview and MP4.</p>
                 </div>
               ))}
 
@@ -939,6 +964,7 @@ export function Video3D() {
                           <span className={s.sceneBadge}>
                             #{idx + 1} · {sc.start}–{sc.end}s
                           </span>
+                          {sc.layout && <span className={s.layoutBadge}>{sc.layout}</span>}
                           <input
                             className={s.sbTitleInput}
                             aria-label={`Scene ${idx + 1} title`}
@@ -965,7 +991,7 @@ export function Video3D() {
                             <span>Voiceover</span>
                             <textarea
                               className={s.sbArea}
-                              placeholder="Spoken narration line for TTS & captions"
+                              placeholder="MC narration line for TTS voiceover"
                               value={sc.voiceover ?? ""}
                               onChange={(e) => updateScene(idx, { voiceover: e.target.value })}
                               onBlur={() => void savePatch({ script: project.script })}
@@ -994,10 +1020,11 @@ export function Video3D() {
                   </Button>
                 </div>
                 <textarea
+                  aria-label="Scene JavaScript code"
                   className={s.codeEditor}
                   spellCheck={false}
                   value={codeDraft}
-                  placeholder="// Scene code will appear here..."
+                  placeholder="// Scene code will appear here…"
                   onChange={(e) => setCodeDraft(e.target.value)}
                 />
               </div>
@@ -1012,6 +1039,7 @@ export function Video3D() {
                 </IconButton>
                 <input
                   type="range"
+                  aria-label="Preview timeline"
                   className={s.scrubber}
                   min={0}
                   max={maxDuration}

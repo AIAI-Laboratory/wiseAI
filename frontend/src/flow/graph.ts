@@ -108,14 +108,14 @@ export function defaultData(type: NodeType): FlowNode["data"] {
   if (type === "video3d")
     return {
       prompt: "",
-      style: "stickman_light",
+      style: "editorial",
       aspect: "9:16",
       duration: 8,
       fps: 24,
       voice: "en-US-AndrewMultilingualNeural",
       bgm: "upbeat",
-      hud: true,
-      captions: true,
+      hud: false,
+      captions: false,
       inputs: [],
       folder: null,
     };

@@ -1,4 +1,5 @@
 .env
+.env.genz
 node_modules/
 dist/
 __pycache__/
@@ -6,3 +7,7 @@ __pycache__/
 .DS_Store
 .playwright-cli/
 .idea/
+.mypy_cache/
+.ruff_cache/
+outputs/
+data/runtime/

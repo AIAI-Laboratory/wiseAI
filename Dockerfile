@@ -13,5 +13,5 @@ COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
 COPY --from=web /web/dist ./static
-EXPOSE 4747
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "4747", "--no-access-log"]
+EXPOSE 8989
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8989", "--no-access-log"]

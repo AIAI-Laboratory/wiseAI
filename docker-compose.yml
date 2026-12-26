@@ -1,22 +1,33 @@
-name: image-studio
+name: wiseai-studio
 
 services:
   app:
     build: .
-    image: image-studio:latest
-    container_name: image-studio
+    image: wiseai-studio:latest
+    container_name: wiseai-studio
+    user: "${STUDIO_UID:-1000}:${STUDIO_GID:-1000}"
     restart: unless-stopped
     ports:
-      - "127.0.0.1:4747:4747"
+      - "127.0.0.1:8989:8989"
     environment:
       STUDIO_HOME: ${HOME}
-      STUDIO_RUNTIME_DIR: ${STUDIO_RUNTIME_DIR}
-      STUDIO_ENGINE_URL: http://host.docker.internal:8199
+      STUDIO_RUNTIME_DIR: ${STUDIO_RUNTIME_DIR:-${PWD}/data/runtime}
+      STUDIO_DEFAULT_FOLDER: ${STUDIO_DEFAULT_FOLDER:-${PWD}/outputs}
+      STUDIO_ALLOWED_ROOTS: ${STUDIO_ALLOWED_ROOTS:-${PWD}}
+      STUDIO_PROVIDER_MODE: ${STUDIO_PROVIDER_MODE:-auto}
+      STUDIO_API_KEY: ${STUDIO_API_KEY:-}
+      STUDIO_API_BASE: ${STUDIO_API_BASE:-}
+      STUDIO_IMAGE_MODEL: ${STUDIO_IMAGE_MODEL:-openai/gpt-image-1}
+      STUDIO_IMAGE_EDIT_MODEL: ${STUDIO_IMAGE_EDIT_MODEL:-}
+      STUDIO_TEXT_MODEL: ${STUDIO_TEXT_MODEL:-openai/gpt-4o-mini}
+      STUDIO_MULTI_IMAGE_EDIT: ${STUDIO_MULTI_IMAGE_EDIT:-false}
+      # Legacy CKEY fallbacks if an older .env is present
+      CKEY_API_KEY: ${CKEY_API_KEY:-}
+      CKEY_API_BASE_URL: ${CKEY_API_BASE_URL:-}
+      CKEY_IMAGE_MODEL: ${CKEY_IMAGE_MODEL:-}
+      CKEY_TEXT_MODEL: ${CKEY_TEXT_MODEL:-}
       TZ: ${TZ:-UTC}
     volumes:
-      # Same absolute paths inside and outside, so folders show as real Mac paths
-      # and the engine's input/output folders are shared without translation.
       - ${HOME}:${HOME}
-      - /Volumes:/Volumes
     extra_hosts:
       - "host.docker.internal:host-gateway"

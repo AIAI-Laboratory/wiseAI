@@ -24,9 +24,9 @@ Request and response types match `backend/app/api.py` and `frontend/src/lib/api.
 
 ## Workflows
 
-Node types: `kol` (**KOL Reference**, 1–3 photos), `product` (**Product Reference**, 1–5 photos), `image` (**Reference Image**), `promptPlan` (**Prompt Engine**), `generate` (**Image Generator**), `removeBackground` (**Cutout**), `note` (**Note**).
+Node types: `kol` (**KOL Reference**, 1–3 photos), `product` (**Product Reference**, 1–5 photos), `image` (**Reference Image**), `promptPlan` (**Prompt Engine**), `generate` (**Image Generator**), `removeBackground` (**Cutout**), `video3d` (**3D Video**), `note` (**Note**).
 
-Starter keys for `POST /api/workflows`: `social_set` (**Social Campaign · KOL + Product**, 1 Banner `16:9` + 4 Square `1:1`), `combine`, `cutout`, `blank`.
+Starter keys for `POST /api/workflows`: `social_set` (**Social Campaign · KOL + Product**, 1 Banner `16:9` + 4 Square `1:1`), `video_3d` (**3D Video Promo Reel**), `combine`, `cutout`, `blank`.
 
 | Method | Route | Description |
 |---|---|---|
@@ -51,6 +51,23 @@ Starter keys for `POST /api/workflows`: `social_set` (**Social Campaign · KOL +
 | `DELETE` | `/api/runs/{id}` | Deletes one run (`204`). Cancels first if active. |
 | `DELETE` | `/api/runs` | Deletes all finished runs (`status NOT IN ('queued', 'running')`). Returns `{ deleted }`. Active runs are never touched. |
 | `GET` | `/api/events` | Server-Sent Events stream (`provider`, `run`, `node`, `preview` events). |
+
+## 3D Video Studio
+
+| Method | Route | Description |
+|---|---|---|
+| `GET` | `/api/video3d/presets` | Returns the focused `stickman_light` (**Whiteboard**) style preset, `voices`, `bgmOptions`, and runtime availability (`ttsAvailable`, `playwrightAvailable`, `ffmpegAvailable`). |
+| `GET` | `/api/video3d` | Lists saved Whiteboard video projects (newest updated first). |
+| `POST` | `/api/video3d` | Creates a new Whiteboard video project (`voice`, `voiceRate`, `bgm`, `hud`, `captions`). |
+| `GET` | `/api/video3d/{id}` | Returns project details, storyboard `script`, `sceneCode`, audio/HUD settings, and preview/video URLs. |
+| `PATCH` | `/api/video3d/{id}` | Updates idea, aspect, duration, fps, voice, voiceRate, bgm, hud, script, sceneCode, captions, or output folder. |
+| `DELETE` | `/api/video3d/{id}` | Deletes a video project and its workspace (`204`). Pass `?delete_video=true` to also delete its rendered `.mp4`. |
+| `POST` | `/api/video3d/{id}/script` | Auto-generates an editable 5-scene explainer storyboard (`hook → example → compare → chart → proof`) with `voiceover` & `items` via LLM API. |
+| `POST` | `/api/video3d/{id}/visuals` | Optional helper to generate visual images from storyboard `visualPrompt`s. |
+| `POST` | `/api/video3d/{id}/audio` | Uploads a custom MP3/WAV/M4A/AAC/OGG background music track (`bgm: "custom"`). |
+| `POST` | `/api/video3d/{id}/generate` | Builds the B9/Rough.js Whiteboard SVG scene + HUD workspace, validates in Playwright Chromium, and creates a 5-frame contact sheet. |
+| `POST` | `/api/video3d/{id}/render` | Synthesizes cloud TTS voiceover + FFmpeg SFX (`whoosh`, `pop`, `tick`, `ding`), mixes ducked BGM (`-16 LUFS`), encodes MP4 via JPEG pipe, and streams live `video3d` SSE events. |
+| `GET` | `/api/video3d/{id}/scene/{file_path}` | Safely serves `case/*`, `assets/*`, and `vendor/three.module.js` for the interactive 3D iframe preview. |
 
 ## Assets, Folders & Files
 

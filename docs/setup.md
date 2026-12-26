@@ -14,6 +14,8 @@ You can also skip `.env` and configure any provider directly inside the app via 
 
 ## 2. Start WiseAI Studio
 
+### Option A: Docker (recommended, capped for 8–16 GB RAM CPU hosts)
+
 ```bash
 ./studio start
 ```
@@ -24,6 +26,25 @@ Or build and start explicitly with Docker Compose using your host UID/GID so out
 STUDIO_UID="$(id -u)" STUDIO_GID="$(id -g)" docker compose up -d --build
 ```
 
+Docker Compose defaults to `mem_limit: 3g`, `cpus: 4`, `shm_size: 256m`, `MALLOC_ARENA_MAX=2`, and `STUDIO_MAX_CONCURRENCY=4` so the app stays responsive on 8–16 GB RAM laptops without a GPU. Override via `STUDIO_MEM_LIMIT`, `STUDIO_CPUS`, or `STUDIO_FFMPEG_THREADS` in `.env`.
+
+### Option B: Native low-RAM mode (no Docker overhead)
+
+On an 8 GB RAM machine where Docker Desktop / daemon consumes extra memory, run FastAPI directly from `backend/.venv` against the built `frontend/dist`:
+
+```bash
+cd frontend && npm run build && cd ..
+./studio local
+```
+
+Native mode runs in ~200–400 MB idle RAM on `http://127.0.0.1:8989` and reuses `./data/runtime` and `./outputs`.
+
+### Lowest-cost stack (\$0 video/voice)
+
+- **Voiceover**: Edge-TTS MultilingualNeural (`Andrew` / `Brian` / `Ava` / `Emma`) is **\$0** with exact `WordBoundary` captions and automatic FFmpeg silence trimming. For expressive studio narration, click **CKEY TTS** right inside **Video Studio** (from `https://ckey.vn/llm-api?kind=tts`, default base `https://api.xah.io/v1`), paste your key, click **Load giọng**, pick an ElevenLabs/TTS model & voice ID, and audition with **Nghe thử** (or set `CKEY_TTS_API_KEY` / `VIENEU_API_KEY` / `ELEVENLABS_API_KEY` in `.env`).
+- **SFX, BGM & Video render**: **\$0** local CPU — Stickman Whiteboard uses pure 2D SVG (no WebGL/SwiftShader overhead) with `--disable-gpu`, single renderer process, and capped FFmpeg H.264 threads.
+- **Script LLM**: Use any inexpensive text model (e.g., `claude-haiku`, `gpt-4o-mini`, or `deepseek-chat`).
+
 Check health:
 
 ```bash
@@ -32,19 +53,15 @@ Check health:
 
 Then open **http://127.0.0.1:8989**.
 
-## 3. Connect a Provider & Auto-load Models
+## 3. Connect Providers (3 Tabs: LLM · Image · TTS)
 
 1. Click **API** at the bottom of the left rail.
-2. Select a **Provider mode** (`Auto / OpenAI-compatible`, `OpenAI`, `Gemini`, `OpenRouter`, `Azure`, or `Custom OpenAI`).
-3. Enter your **API Base URL** (optional for official OpenAI/Gemini/OpenRouter endpoints; required for custom gateways such as `https://1gw.gwai.cloud/v1` or `http://localhost:4000/v1`).
-4. Paste your **API Key** (use the eye icon to toggle visibility).
-5. Click **Load models** — WiseAI Studio probes `/models` (with automatic `/v1/models` fallback) and categorizes available image and text/vision models into searchable pickers.
-6. Choose:
-   - **Image model** — used for `/images/generations`.
-   - **Edit model** *(optional)* — leave blank to keep all generations on `/images/generations` with automatic vision grounding when reference images are attached.
-   - **Text / Prompt-improve model** — used by **Improve**, **Auto-improve**, and **Prompt** nodes.
-   - **Parallel tasks** — defaults to `6` (override via `STUDIO_MAX_CONCURRENCY` in `.env`, clamped `1–12`). Increase for faster multi-image workflow batches if your provider gateway allows higher concurrency.
-7. Use **Test text** or **Test image** to verify connectivity, then click **Save**.
+2. Configure each tab independently (**LLM**, **Image**, **TTS**) — each has its own **API Base URL**, **API Key**, and **Model ID** (with 1-click **Copy URL & Key** from either other tab if they share a gateway):
+   - **LLM** — Text/vision model for prompt planning, script generation, and safety audits.
+   - **Image** — Image generation model, optional edit model, and **Parallel tasks** (`STUDIO_MAX_CONCURRENCY`, default `4` in Docker Compose).
+   - **TTS** — Provider mode, Base URL, API Key, TTS model ID, and Voice ID for any OpenAI-compatible `/audio/speech` endpoint.
+3. Click **Load models** on any tab to probe `/models` (with `/v1/models` fallback) and assign models in 1 click.
+4. Click **Test LLM** / **Test Image** / **Test TTS** (plays audio preview), then **Save all**.
 
 ## 4. Data & Storage
 

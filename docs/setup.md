@@ -1,134 +1,71 @@
-# Setup
+# Setup & Operations
 
-This guide installs Image Studio on a Mac, from a fresh clone to the first image. It also covers updating, uninstalling and fixing common problems.
+WiseAI Studio runs as a single Docker container (`wiseai-studio`) serving both the React web app and the FastAPI backend at **`http://127.0.0.1:8989`**.
 
-An AI coding agent can do these steps for you. The [README](../README.md#install-with-an-ai-coding-agent) has the prompt to give it.
+## 1. Configure `.env` (optional)
 
-## What you need
+Copy `.env.example` to `.env` if you want fallback credentials before opening the UI:
 
-| | Requirement |
-|---|---|
-| **Mac** | Apple silicon. Setup stops if PyTorch can't use the Apple GPU (MPS). Built and tested on an M5 Max. |
-| **Memory** | 64 GB or more is a sensible minimum. The engine used 38 GB while generating on an M5 Max with 128 GB, and the prompt enhancer loads another 19 GB of weights. |
-| **Disk** | About 95 GB for the models, plus 1.5 GB for the engine. |
-| **Software** | [Docker Desktop](https://www.docker.com/products/docker-desktop/), [uv](https://docs.astral.sh/uv/) (`brew install uv`), and `git`. `uv` installs the engine's Python 3.13 by itself. |
-
-## 1. Get the code
-
-```sh
-git clone https://github.com/tamimKTH/image-studio.git
-cd image-studio
+```bash
+cp .env.example .env
 ```
 
-## 2. Download the models
+You can also skip `.env` and configure any provider directly inside the app via the **API** button on the left rail. Settings saved in the UI are stored in SQLite (`./data/runtime/app/studio.db`) and override `.env`.
 
-Image Studio reads its models from `~/ComfyUI-Shared/models`.
+## 2. Start WiseAI Studio
 
-| File | Folder | Size | Source |
-|---|---|---|---|
-| `qwen-image-2.1-UC-Q8_0.gguf` | `diffusion_models/` | 7.6 GB | [abenzerps/Qwen-Image-2.1-Uncensored-GGUF](https://huggingface.co/abenzerps/Qwen-Image-2.1-Uncensored-GGUF) |
-| `qwen_image_2.1_vae_bf16.safetensors` | `vae/` | 0.7 GB | [Comfy-Org/Qwen-Image-2.1](https://huggingface.co/Comfy-Org/Qwen-Image-2.1) |
-| `qwen3vl_8b_int8_convrot.safetensors` | `text_encoders/` | 9.4 GB | Comfy-Org/Qwen-Image-2.1 |
-| `qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors` | `text_encoders/` | 9.5 GB | Comfy-Org/Qwen-Image-2.1 |
-| `qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors` | `text_encoders/` | 9.5 GB | Comfy-Org/Qwen-Image-2.1 |
-
-The two `pe` files are the prompt enhancers behind **Improve**. The app generates images without them, but Improve and Auto-improve need them.
-
-To download all five files with the Hugging Face CLI, run:
-
-```sh
-M=~/ComfyUI-Shared/models
-
-uvx --from huggingface_hub hf download abenzerps/Qwen-Image-2.1-Uncensored-GGUF \
-	qwen-image-2.1-UC-Q8_0.gguf --local-dir "$M/diffusion_models"
-
-uvx --from huggingface_hub hf download Comfy-Org/Qwen-Image-2.1 \
-	vae/qwen_image_2.1_vae_bf16.safetensors \
-	text_encoders/qwen3vl_8b_int8_convrot.safetensors \
-	text_encoders/qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors \
-	text_encoders/qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors \
-	--local-dir "$M"
-```
-
-The model weights are under the Qwen Research License, which allows non-commercial research use only. Read it on the [Qwen-Image-2.1 model page](https://huggingface.co/Qwen/Qwen-Image-2.1) before you download.
-
-## 3. Install and start
-
-Start Docker Desktop, then run:
-
-```sh
-./studio setup
-```
-
-`setup` does the following, and it is safe to run again:
-
-1. Checks that Docker is installed.
-2. Installs ComfyUI v0.37.4, ComfyUI-GGUF and PyTorch 2.10 into `~/Library/Application Support/ImageStudio/engine`, and checks that PyTorch can use the Apple GPU.
-3. Converts the three int8 text encoders to bf16 copies (`*.dequant-bf16.safetensors`, about 55 GB together). The Apple GPU can't run the int8 files. See [why](architecture.md#why-the-engine-runs-outside-docker).
-4. Creates `~/Pictures/Image Studio`.
-5. Installs the engine as a login service (`~/Library/LaunchAgents/com.majed.imagestudio.engine.plist`) and starts it.
-6. Builds and starts the Docker container.
-
-When it finishes, it prints `Image Studio is running: http://127.0.0.1:4747`. Open that address.
-
-After setup, the three int8 files are no longer needed, and you can delete them to free 28 GB. Keep the bf16 copies. `setup` can make a missing copy again only while its int8 file is still there.
-
-## 4. Make your first image
-
-Type a prompt on the **Create** screen and press **Generate**. Watch the step counter. A 1K image at Standard quality took 85 to 100 seconds on an M5 Max. When the models aren't loaded, the engine loads them first, which took about 20 seconds more.
-
-The [product guide](product.md) shows everything else the app can do.
-
-## Everyday commands
-
-| Command | What it does |
-|---|---|
-| `./studio setup` | First install, or repair. Safe to run again. |
-| `./studio start` | Starts the engine and the app. Rebuilds the app image first. |
-| `./studio stop` | Stops both |
-| `./studio status` | Shows whether the engine is online and the app is running |
-| `./studio logs` | Follows the engine and app logs |
-| `./studio open` | Opens the app in your browser |
-
-The engine starts by itself when you log in. Docker restarts the app when Docker Desktop starts, unless you stopped it with `./studio stop`.
-
-## Update
-
-```sh
-git pull
+```bash
 ./studio start
 ```
 
-`start` rebuilds the app image, so the new code runs straight away. Wait until Activity shows no running work first. A run that is active during a rebuild ends with "Interrupted by an app restart", and **Retry** resumes it.
+Or build and start explicitly with Docker Compose using your host UID/GID so output files belong to your user:
 
-If an update changes the engine's flags in `studio`, run `./studio setup` instead of `start`, because only `setup` rewrites the login service.
-
-`./studio setup` doesn't replace a ComfyUI install that already exists. To install a new engine version after a change to `engine/setup.sh`, run `./studio stop`, delete `~/Library/Application Support/ImageStudio/engine`, and run `./studio setup`.
-
-## Uninstall
-
-The following commands remove the app, the engine and the app's data. Your images and the model files stay where they are.
-
-```sh
-./studio stop
-rm ~/Library/LaunchAgents/com.majed.imagestudio.engine.plist
-docker compose down --rmi all
-rm -rf ~/Library/Application\ Support/ImageStudio
+```bash
+STUDIO_UID="$(id -u)" STUDIO_GID="$(id -g)" docker compose up -d --build
 ```
 
-The last command also empties the app's trash of deleted images. To remove the models too, delete the files listed in [step 2](#2-download-the-models) and the three `*.dequant-bf16.safetensors` copies in `~/ComfyUI-Shared/models/text_encoders`.
+Check health:
 
-## Troubleshooting
+```bash
+./studio status
+```
 
-| Problem | What to do |
-|---|---|
-| The dot at the bottom of the left rail is red | The engine or the app is offline. Run `./studio status`, then `./studio start`. Click the dot to see which model files the app found. |
-| `setup` says `uv is required` | Run `brew install uv`. |
-| `setup` says `Docker Desktop is required` | Install Docker Desktop and start it. |
-| `setup` says `Apple GPU (MPS) not available` | The engine needs an Apple silicon Mac. |
-| `setup` says `Missing .../qwen-image-2.1-UC-Q8_0.gguf` | Download the models ([step 2](#2-download-the-models)). |
-| `The engine did not start; see ./studio logs` | Run `./studio logs`. The engine's own log is `~/Library/Application Support/ImageStudio/logs/engine.log`. |
-| The page says "Open Image Studio at http://127.0.0.1:4747" | The app answers only on local addresses. Open `http://127.0.0.1:4747` or `http://localhost:4747`. |
-| A run says "Interrupted by an app restart" or "The engine restarted while this was running" | Press **Retry**. Steps that had finished are reused. |
-| The first image after a break is slow | After 10 idle minutes the app unloads the models to free memory. The next image loads them again, which took about 20 seconds on an M5 Max. |
-| You deleted an image by mistake | Press **Undo** on the notice. Within 30 days you can also copy it back from `~/Library/Application Support/ImageStudio/trash`. |
+Then open **http://127.0.0.1:8989**.
+
+## 3. Connect a Provider & Auto-load Models
+
+1. Click **API** at the bottom of the left rail.
+2. Select a **Provider mode** (`Auto / OpenAI-compatible`, `OpenAI`, `Gemini`, `OpenRouter`, `Azure`, or `Custom OpenAI`).
+3. Enter your **API Base URL** (optional for official OpenAI/Gemini/OpenRouter endpoints; required for custom gateways such as `https://1gw.gwai.cloud/v1` or `http://localhost:4000/v1`).
+4. Paste your **API Key** (use the eye icon to toggle visibility).
+5. Click **Load models** — WiseAI Studio probes `/models` (with automatic `/v1/models` fallback) and categorizes available image and text/vision models into searchable pickers.
+6. Choose:
+   - **Image model** — used for `/images/generations`.
+   - **Edit model** *(optional)* — leave blank to keep all generations on `/images/generations` with automatic vision grounding when reference images are attached.
+   - **Text / Prompt-improve model** — used by **Improve**, **Auto-improve**, and **Prompt** nodes.
+   - **Parallel tasks** — defaults to `6` (override via `STUDIO_MAX_CONCURRENCY` in `.env`, clamped `1–12`). Increase for faster multi-image workflow batches if your provider gateway allows higher concurrency.
+7. Use **Test text** or **Test image** to verify connectivity, then click **Save**.
+
+## 4. Data & Storage
+
+All persistent data stays inside the workspace by default when running in Docker:
+
+- `./data/runtime/` — SQLite database (`app/studio.db`), uploaded reference assets, thumbnails, and 30-day trash.
+- `./outputs/` — generated PNG images (pinned automatically in **Library**).
+
+## 5. Updating & Restarting
+
+Before restarting, check `http://127.0.0.1:8989/api/runs` to ensure no run is currently `queued` or `running`:
+
+```bash
+STUDIO_UID="$(id -u)" STUDIO_GID="$(id -g)" docker compose up -d --build
+```
+
+## 6. Stopping & Troubleshooting
+
+- Stop container: `./studio stop`
+- Inspect recent logs: `docker logs --tail 100 wiseai-studio`
+- **API key rejected / 401**: reopen **API**, confirm the key and base URL, and click **Load models**.
+- **Provider does not support `/images/edits`**: leave **Edit model** blank so WiseAI Studio grounds reference images with your vision/text model and calls `/images/generations` instead (it also falls back automatically if an edit model rejects `/images/edits`).
+- **Library shows "Missing on disk"**: verify `./outputs` exists and is writable by your UID/GID.
+- **Uninstalling**: run `./studio stop`, then remove `./data/runtime` and `./outputs` only after backing up any images you want to keep.

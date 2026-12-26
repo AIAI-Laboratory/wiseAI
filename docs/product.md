@@ -1,193 +1,91 @@
-# Product guide
+# Product Guide
 
-Image Studio has four screens, listed in the left rail: **Create**, **Workflows**, **Activity** and **Library**. This guide walks through each one and ends with the keyboard shortcuts.
+WiseAI Studio features an **Antigravity-inspired** UI with four main screens in the left rail plus the **API** provider settings button at the bottom.
 
-All screenshots show the app as it is in this repository, with images made by the model.
+## API Settings Modal
+
+Click **API** on the left rail to configure any AI provider:
+
+- **Provider mode**: `Auto / OpenAI-compatible`, `OpenAI`, `Gemini`, `OpenRouter`, `Azure`, or `Custom OpenAI`.
+- **API Base URL & API Key**: Enter your gateway URL and key (with eye toggle). Saved keys are masked as `sk-•••xxxx`.
+- **Load models**: Automatically fetches and categorizes image and text/vision models from your provider with searchable dropdowns.
+- **Models**: Pick an **Image model**, optional **Edit model** (leave blank to use vision-grounded `/images/generations` for everything), and **Text / Prompt-improve model**.
+- **Parallel tasks**: Choose how many images (`2` / `4` / `6` / `8` / `10`, default `6`) generate simultaneously across workflow nodes and `×2`–`×4` variations. Text/LLM calls run on a separate pool so they never block behind image generation.
+- **Test text / Test image**: Verify live connectivity before saving.
 
 ## Create
 
-Create is one prompt box. Type what you want and press **Generate** (⌘↵, or Ctrl+Enter). The image forms live in **Recent** below the box, with a step counter.
+Fast single-shot image generation and editing:
 
-![Create: typing a prompt about a café chalkboard sign and watching the image sharpen step by step](images/create-live.gif)
-
-When Recent is empty, three example prompts sit below the box. Click one to try it.
-
-### Edit and combine images
-
-To edit an image, or to combine several, add them to the box:
-
-- drop them anywhere on the page,
-- paste them with ⌘V,
-- click the image button in the box,
-- click **Use as input** on a result, or
-- click **Use in Create** on an image in the Library.
-
-You can add up to 10 images. They are numbered 1, 2, 3 in order, and you can drag them to reorder. The prompt refers to them by number: "image 2", "img 2" and "picture 2" all work.
-
-![Two images in the prompt box, numbered 1 and 2, with the prompt "Hang image 2 as a framed poster on the wall above the sofa in image 1"](images/create-inputs.webp)
-
-Image 1 is the one being edited. The result keeps its shape (**Match image 1**) unless you pick another aspect ratio.
-
-With images attached, two more tools appear:
-
-- **Mark an area.** Hover over an input and click the brush. Circle or paint the part to change, then keep the marks on the image or save them as a separate mask. The original file stays untouched.
-- **Remove background.** Cuts the subject out of image 1 into a transparent PNG.
-
-### Options
-
-The row under the prompt holds the options you change most:
-
-| Option | Choices |
-|---|---|
-| Aspect ratio | 1:1, 4:3, 3:4, 3:2, 2:3, 16:9, 9:16, and **Match image 1** when images are attached |
-| Size | **1K** (about 1 megapixel) or **2K** (2048 × 2048 at 1:1) |
-| Variations | ×1 to ×4 |
-| **Transparent** | Makes a PNG with a transparent background. It turns on by itself when image 1 is transparent, and off again when image 1 stops being transparent. |
-
-The sliders button opens **More settings**:
-
-![More settings: Quality, Seed, Avoid, Guidance, Steps, and Sampler and scheduler](images/more-settings.webp)
-
-| Setting | What it does |
-|---|---|
-| Quality | Fast, Standard or Best: 16, 28 or 40 sampling steps |
-| Seed | **Random** makes a new image every time. **Fixed** repeats a result. |
-| Avoid | A negative prompt: what to keep out of the image. The app marks it "about 2× slower". |
-| Guidance | How closely the model follows the prompt. Auto is 1, or 4 when Avoid is filled in. |
-| Steps | Overrides the step count that Quality sets |
-| Sampler and scheduler | The options the engine offers. The default is Euler with Simple. |
-| Reference detail | With images attached: how much detail the model reads from them. Standard, High (2K) or Original size. |
-
-When any of these differs from its default, **Reset to defaults** appears at the bottom and puts them back. The app remembers your settings and save folder in this browser.
-
-Only a result made with **Transparent** on keeps transparency. With it off, transparent input images are flattened onto white first, so the result is a complete picture. That is what you want when you place a cut-out subject into a new scene.
-
-### Improve a prompt
-
-**Improve** sends your prompt to Qwen's own prompt enhancer, which rewrites it in detail and sets the aspect ratio it suggests. With images attached it uses the image-aware enhancer, which looks at them too. On an M5 Max it took about 45 seconds, or about 65 seconds when the enhancer had to load first. Click it again to stop, or click **Undo improve** to get your words back.
-
-### Choose where images go
-
-**Saving to** shows the current folder. Click it to pick a saved folder, or browse your Mac, make a new folder and choose it. New images go to `~/Pictures/Image Studio` until you change it.
-
-### Recent
-
-Recent lists up to 24 of your latest Create runs. Each finished one has **Edit again**, which puts its prompt, settings and input images back in the box. **All activity** opens the Activity screen.
-
-Click a result to open it large. A result made from exactly one input image has a slider that compares the two.
+- Enter a prompt, optionally attach reference images, pick aspect ratio (`Auto`, `1:1`, `4:3`, `3:4`, `4:5`, `3:2`, `2:3`, `16:9`, `9:16`), resolution (`1K`/`2K`), quality (`Fast`/`Standard`/`Best`), count (`×1`–`×4`), transparency, and **Avoid** terms.
+- Use **Improve** to rewrite prompts with your configured vision/text model.
+- Outputs are saved automatically to the selected folder (default: `./outputs`).
 
 ## Workflows
 
-A workflow is a chain of steps on a canvas. Each step's result feeds the next one. In the example below, a room photo and a sticker go into one Generate step that hangs the sticker on the wall, and a second step turns the room to evening, all in one run.
+Visual DAG editor for repeatable multi-image pipelines.
 
-![A workflow on the canvas: a room photo and a dragon sticker feed Generate 1, which hangs the sticker as a poster, and Generate 2 turns the room to evening](images/hero-light.webp)
+### Standardized Nodes
 
-### Nodes
+- **KOL** (`kol`) — optional multi-image node for 1–3 KOL face/identity reference photos + optional identity notes.
+- **Product** (`product`) — optional multi-image node for 1–5 product packaging/angle photos + optional product notes.
+- **Image** (`image`) — single reference image with **Mark area** support.
+- **Prompt** (`promptPlan`) — keeps your original prompt structure intact while producing 1–6 slot-aligned variations (`TARGET OUTPUT SLOTS`).
+- **Generate** (`generate`) — consumes both the generated prompt and all attached KOL/Product references (3–5+ images per call) to generate outputs.
+- **Cutout** (`removeBackground`) — cuts out the subject to a transparent PNG.
+- **Note** (`note`) — sticky note on the canvas.
 
-The toolbar at the bottom of the canvas adds nodes:
+### Starter Templates
 
-| Node | What it does | Inputs |
-|---|---|---|
-| **Image** | A picture from your Mac. The card takes the picture's shape, and clicking the picture shows it full size. **Replace image** and **Mark area** are in its settings. | None |
-| **Generate** | Makes images from a prompt and the images connected to it | Up to 10 |
-| **Remove background** | Cuts out the subject of one image | Exactly 1 |
-| **Note** | A sticky note in yellow, blue, green, pink or gray. Drag its corner to resize it. | None |
+- **Social Campaign (KOL + Product)** — **KOL** (1–3 photos) + **Product** (1–5 photos) → **Prompt** → 1 `16:9` banner + 4 `1:1` square shots generated in parallel (**7 clean zero-crossing edges**; KOL + Product references connected to Prompt are automatically inherited by every downstream Generate node).
+- **Combine two images** — Combine two inputs into one image.
+- **Cut out and place** — Remove background and place the subject into a new scene.
+- **Blank** — Empty canvas.
 
-### Connect nodes
+### Canvas & Layout
 
-- Drag from the dot on the right of a node onto another node. The connection's number is the input's position: input 1 is "image 1" in the prompt.
-- Drop a connection on empty canvas to open a menu that adds the next step there.
-- Click a connection and press Delete to remove it. To move it, drag the end that touches the receiving node onto another node.
-- The canvas refuses loops, and notes don't connect to anything.
+- **3-zone editor topbar**:
+  - **Left**: Back button, workflow title, save indicator.
+  - **Center toolbar pill**: `Undo` / `Redo`, **Auto-layout** (3 clean columns, undoable via `Ctrl+Z` / `⌘Z`), **Fit view**, **MiniMap** toggle, plus quick-inspect **`Prompts`** (modal with per-prompt copy) and **`Gallery`** (full-run lightbox) buttons when a run has results.
+  - **Right**: save folder picker, `…` menu, active run pill, and **Run**.
+- **Compact Studio Dock (bottom floating bar)**: role-colored icons grouped into `KOL · Product · Image | Prompt · Generate · Cutout | Note` with hover tooltips.
+- **Compact node cards & clean previews**: 3px role-colored top accent strips, inline `Prompt N` slot chip, friendly aspect chips (`Banner 16:9`, `Square 1:1`, etc.), and color-coded reference pills (`1 KOL`, `3 Product`). Opaque images fill cards edge-to-edge (`object-fit: cover`) — transparency checkerboards appear only for `Cutout` or transparent outputs. Clicking any output opens the **all-outputs Lightbox** so arrow keys cycle seamlessly across the Banner and all Squares.
+- The **Generate** settings panel shows **Inherited from Prompt** references above any direct **Additional input images**.
 
-### Node settings
+### `Prompt` Node
 
-Click a node to open its settings on the right. A Generate node has the same prompt box and options as Create, plus:
+- Type your product/concept brief directly inside the node card **or** in the right-hand settings panel.
+- Pick **Number of prompts (`1`–`6`)** — adding or reducing the count automatically creates/prunes and wires `Generate` nodes (Slot 1 defaults to `16:9`, subsequent slots to `1:1`).
+- Customize **Style & format instructions** or click **Reset default** to restore the built-in template.
+- During a run, your vision/text model analyzes attached reference images and writes distinct, full-bleed English prompts aligned to each connected `Generate` node's exact aspect ratio (`TARGET OUTPUT SLOTS`).
 
-- the order of its inputs, which you can drag to change,
-- **Auto-improve**, which runs Improve with the node's actual input images when the node starts, after the steps before it finish, and
-- **Save to**, a folder for this node's results.
+### Clear, Reset & Undo Controls
 
-A Generate node keeps its own **Transparent** setting. Unlike Create, it doesn't switch on by itself.
+Open the **`…` (More)** menu on the workflow editor topbar (every action supports **Undo `Ctrl+Z` / `⌘Z`**):
 
-![The settings panel of Generate 1: its prompt, its two input images in order, options, Auto-improve and Save to](images/node-panel.webp)
+- **Clear inputs** — clears uploaded images and prompt text while keeping nodes, wiring, and settings.
+- **Reset to Social Set** — restores the clean default Social Set graph (`KOL + Product → Prompt (5) → 1 Banner 16:9 + 4 Square 1:1`).
+- **Clear canvas** — removes all nodes and edges to start fresh.
+- **Export file…** / **Copy workflow** — exports as `.studio.json` (`wiseai-studio.workflow`).
 
-### Run a workflow
+Individual panels also provide quick **Clear** buttons on **Image** and **Product / concept brief**, plus **Reset default** on **Style & format instructions**.
 
-Press **Run** (⌘↵, or Ctrl+Enter). The run starts in the background and the editor stays open. The notice that appears has a **View** button, which opens the run. The run view shows each node's state: done, running with a live preview, waiting for its inputs, failed, or skipped because an earlier step failed.
+## Activity & Run View
 
-![A running workflow: the first two steps are done, Generate 1 is at step 20 of 28, and Generate 2 waits for its input](images/run-view.webp)
-
-The editor saves as you work. **Undo** and **Redo** keep the last 50 changes.
-
-### Manage workflows
-
-The Workflows screen lists every workflow with its latest result.
-
-![The Workflows screen with two workflow cards](images/workflows.webp)
-
-- **New workflow** starts from a starter, **Combine two images** or **Cut out and place**, or from a **Blank** canvas.
-
-  ![The New workflow dialog with three choices: Combine two images, Cut out and place, and Blank](images/new-workflow.webp)
-
-- Each card's menu has **Open**, **Run**, **Duplicate**, **Copy**, **Export file…**, **Rename** and **Delete**. Delete can be undone for a few seconds.
-- **Export file…** saves a `.studio.json` file. To import one, click **Import**, drop the file on the page, or paste a copied workflow with ⌘V. A workflow file stores the paths of its images, not the images, so an import finds only images that are still at those paths.
-- You can also copy nodes in one workflow and paste them into another.
-
-## Activity
-
-Activity lists every run from Create and from workflows, with the running ones at the top.
-
-![Activity: six runs, one generating at step 14 of 28 and five in the queue, and two finished runs below](images/activity.webp)
-
-- Each running row shows its progress, for example "Generating image 2 of 5 · Step 12 of 28".
-- Runs keep going when you close the browser. The engine works through them in order.
-- Click a run to open it and see each step's state and results.
-- **Cancel** stops a run.
-- **Retry** starts a failed or canceled run again and reuses the steps that finished.
-- **Run again** makes a finished run's images again from scratch, with the same graph and settings, even if you edited the workflow since.
-- Activity starts with the newest 60 runs, and new runs join the list as they start.
+- **Activity** shows active and recent runs with live progress (e.g. `Planning prompts…` during `Prompt`, image counts excluding non-image steps).
+- Click **Clear finished** on the **Recent** header to remove all completed/failed/canceled runs at once without interrupting active runs.
+- In a workflow **Run View**, click **View prompts** in the topbar (or click the **Prompt** node) to inspect and copy all generated prompts.
 
 ## Library
 
-Library shows the folders you save to and the images in them, newest first.
+Browse `./outputs` and any additional folders on disk, inspect PNG metadata, download, send an image back to **Create**, or soft-delete into the 30-day trash.
 
-![Library: a folder of generated images in a grid](images/library.webp)
+## Keyboard Shortcuts
 
-- **Add folder…** browses your Mac. It shows your home folder and external drives, and can make a new folder.
-- Each folder's menu has **Pin to top**, **Rename label** and **Remove from list**. Removing a folder from the list leaves it on disk.
-- **Save new images here** makes the open folder the default. The folder that is already the default says "New images are saved here".
-- The button next to a folder's path copies the path.
-- Click an image to open it large, with its prompt, size, seed and sampling settings. From there you can **Use in Create**, **Copy prompt**, **Download** or **Delete**. ← and → move to the previous and next image.
-- **Delete** moves an image to the app's trash, and **Undo** brings it back. The trash keeps images for 30 days.
-
-![The lightbox: a large image with its prompt, size, seed and settings](images/lightbox.webp)
-
-## Theme and engine status
-
-Two buttons sit at the bottom of the left rail.
-
-- **The dot** shows the engine. It is green when ready, pulses purple while generating, and turns red when the engine or the app is offline. Click it to see whether each model is ready or missing. When something is offline, it also shows the command to run.
-- **The theme button** switches between System, Light and Dark. System follows your Mac's setting as it changes.
-
-## Keyboard shortcuts
-
-The table shows ⌘. Ctrl works in its place for every shortcut except pasting images into Create.
-
-| Where | Keys | Action |
-|---|---|---|
-| Create | ⌘↵ | Generate |
-| Create | ⌘V | Paste images from the clipboard |
-| Workflow editor | ⌘↵ | Run the workflow |
-| Workflow editor | ⌘Z, ⇧⌘Z or ⌘Y | Undo, redo |
-| Workflow editor | ⌘A | Select every node |
-| Workflow editor | ⌘C, ⌘X, ⌘V, ⌘D | Copy, cut, paste, duplicate the selection |
-| Workflow editor | Delete or Backspace | Delete the selected nodes or connection |
-| Workflow editor | Esc | Clear the selection |
-| Workflow editor | Drag on empty canvas | Select an area |
-| Workflow editor | Shift-click or ⌘-click | Add a node to the selection |
-| Workflow editor | Space-drag, scroll, or drag with the middle or right mouse button | Move around the canvas |
-| Workflow editor | ⌘ + scroll | Zoom |
-| Workflows | ⌘V | Paste a copied workflow |
-| Lightbox | ← and → | Previous and next image |
-| Anywhere | Esc | Close a menu, dialog or lightbox |
+- `Ctrl+Enter` / `⌘Enter` — Run Create or current workflow
+- `Ctrl+Z` / `⌘Z` — Undo in Workflow Editor
+- `Ctrl+Y` / `⇧⌘Z` — Redo in Workflow Editor
+- `Ctrl+D` / `⌘D` — Duplicate selected nodes
+- `Ctrl+A` / `⌘A` — Select all nodes
+- `Delete` / `Backspace` — Delete selected nodes or edges
+- `Space + Drag` — Pan canvas

@@ -1,83 +1,78 @@
-# Contributing
+# Contributing to WiseAI Studio
 
-Thanks for helping with Image Studio. This guide shows how to run the app from source, check your changes, and send them in.
+This guide covers running WiseAI Studio from source, checking changes, and keeping the codebase clean.
 
-Read [the architecture overview](docs/architecture.md) first. It explains the three parts and where each piece of code lives.
+## Prerequisites
 
-## Run the app from source
+- Python 3.12+
+- Node.js 20+ and npm
+- Docker with Compose plugin (for running the packaged container on port `8989`)
 
-You need the engine from [Setup](docs/setup.md): run `./studio setup` once so the engine is installed and listening on `127.0.0.1:8199`. For development you run the API server and the web app yourself, next to the installed app, without Docker.
+## First-time dev setup
 
-### 1. Start a development API server
-
-```sh
-cd backend
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -r requirements.txt
-
-STUDIO_APP_DIR=/tmp/image-studio-dev STUDIO_INSTANCE=dev STUDIO_IDLE_MINUTES=0 \
-	.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 4748 --reload
+```bash
+make setup-dev
 ```
 
-The three variables keep the development server apart from the installed app, which shares the same engine:
+This creates `backend/.venv`, installs backend + dev dependencies (`ruff`, `mypy`, `pytest`/`unittest`), and runs `npm ci` in `frontend/`.
 
-- `STUDIO_APP_DIR` gives it its own database, uploads, thumbnails and trash.
-- `STUDIO_INSTANCE` gives it its own subfolders in the engine's input and output folders. Don't use `studio`, the installed app's name. Every server deletes the files in its own subfolders at startup, and a server named `studio` can also clear the engine's whole queue.
-- `STUDIO_IDLE_MINUTES=0` stops it from unloading the models while the installed app uses them.
+## Running checks
 
-### 2. Start the web app
+Before finishing any change, run:
 
-```sh
+```bash
+make format   # Auto-format backend with ruff format
+make check    # Syntax, JSON/Compose validation, ruff lint+format, mypy, backend tests, tsc, vite build
+```
+
+Individual targets are available in `Makefile`: `check-syntax`, `lint-backend`, `typecheck-backend`, `test-backend`, `typecheck-frontend`, `build-frontend`.
+
+## Running from source
+
+Start the API server (port `4748` or `8989`):
+
+```bash
+cd backend
+STUDIO_RUNTIME_DIR="$(pwd)/../data/runtime-dev" \
+STUDIO_DEFAULT_FOLDER="$(pwd)/../outputs-dev" \
+./.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 4748 --reload
+```
+
+Start the Vite dev server (port `5173`):
+
+```bash
 cd frontend
-npm ci
 STUDIO_API=http://127.0.0.1:4748 npm run dev
 ```
 
-Open `http://localhost:5173`. Vite reloads the page when you change a file under `frontend/src`, and `--reload` restarts the API server when you change a file under `backend/app`.
+Without `STUDIO_API`, the Vite proxy sends `/api` requests to the Docker app at `http://127.0.0.1:8989`.
 
-Without `STUDIO_API`, the dev server sends `/api` requests to the installed app on port 4747.
+## Environment variables
 
-### Environment variables
-
-| Variable | Default | Read by | Meaning |
-|---|---|---|---|
-| `STUDIO_HOME` | your home folder | API server | The folder that file access is limited to, next to `/Volumes` |
-| `STUDIO_RUNTIME_DIR` | `~/Library/Application Support/ImageStudio` | API server, `studio`, `engine/setup.sh` | The engine, its `io/` folders, and app data |
-| `STUDIO_MODELS_DIR` | `~/ComfyUI-Shared/models` | API server, `studio` | Where the model files are |
-| `STUDIO_ENGINE_URL` | `http://127.0.0.1:8199` | API server | The engine. Docker sets it to `http://host.docker.internal:8199`. |
-| `STUDIO_APP_DIR` | `<runtime>/app` | API server | The database, uploads and thumbnails. When set, the trash moves here too. |
-| `STUDIO_INSTANCE` | `studio` | API server | This server's subfolder in the engine's input and output folders |
-| `STUDIO_IDLE_MINUTES` | `10` | API server | Minutes before idle models are unloaded. `0` turns it off. |
-| `STUDIO_STATIC_DIR` | `/srv/static` in Docker, else `frontend/dist` | API server | The built web app to serve |
-| `STUDIO_API` | `http://127.0.0.1:4747` | Vite dev server | Where `/api` requests go |
-
-Docker Compose passes only `STUDIO_HOME`, `STUDIO_RUNTIME_DIR`, `STUDIO_ENGINE_URL` and `TZ` into the container. A custom `STUDIO_MODELS_DIR` therefore reaches the engine but not the containerized API server, whose model check and Improve still look in the default folder.
-
-## Check your changes
-
-The repository has no automated tests yet. Before you send a change:
-
-1. Run `npm run build` in `frontend/`. It type-checks the code with `tsc` and builds the app into `frontend/dist`.
-2. Try the change in the running app, in both the light and the dark theme.
-3. If you changed the backend, generate at least one image, and run a workflow if you touched the executor.
-4. If you changed behavior that the docs describe, update the docs in the same change.
+| Variable | Default | Purpose |
+|---|---|---|
+| `STUDIO_API_KEY` | `""` | Fallback API key when none is saved in the UI (**API** modal) |
+| `STUDIO_API_BASE` | `""` | Fallback base URL (e.g. `https://api.openai.com/v1`) |
+| `STUDIO_PROVIDER_MODE` | `auto` | `auto`, `openai`, `gemini`, `openrouter`, `azure`, or `custom_openai` |
+| `STUDIO_IMAGE_MODEL` | `""` | Default model for image generation (`/images/generations`) |
+| `STUDIO_IMAGE_EDIT_MODEL` | `""` | Optional edit model for `/images/edits` (blank = vision-grounded generation) |
+| `STUDIO_TEXT_MODEL` | `""` | Default vision/text model for prompt improvement and `LLM Prompt` |
+| `STUDIO_RUNTIME_DIR` | `~/.local/share/wiseai-studio` (Docker: `./data/runtime`) | SQLite DB, uploads, thumbnails, trash |
+| `STUDIO_DEFAULT_FOLDER` | `~/Pictures/WiseAI Studio` (Docker: `./outputs`) | Default output directory |
+| `STUDIO_PORT` | `8989` | Host port mapped by Docker Compose |
+| `STUDIO_API` | `http://127.0.0.1:8989` | Proxy target for the Vite dev server |
 
 ## Where things go
 
-| To change | Edit |
+| Area | Location |
 |---|---|
-| A screen | `frontend/src/pages/` |
-| The workflow canvas | `frontend/src/flow/` |
-| The prompt box, image cards, lightbox or folder pickers | `frontend/src/components/` |
-| Colors, spacing and themes | `frontend/src/styles/tokens.css` |
-| An API route | `backend/app/api.py`, and its type in `frontend/src/lib/api.ts` |
-| How runs are scheduled or saved | `backend/app/executor.py` |
-| What the model receives | `backend/app/graphs.py` |
-| Which paths the app may use | `backend/app/files.py` |
-| Engine install or flags | `engine/setup.sh` and the `write_plist` function in `studio` |
-
-## Send a change
-
-1. Fork the repository and create a branch.
-2. Keep each pull request to one topic.
-3. Describe what changed for someone using the app, and how you checked it. Add a screenshot for UI changes.
+| FastAPI routes & validation | `backend/app/api.py` |
+| LiteLLM multi-provider client & model discovery | `backend/app/provider.py` |
+| Pure image request / aspect mapping | `backend/app/image_requests.py` |
+| DAG run scheduler & `promptPlan` executor | `backend/app/executor.py` |
+| Starter workflows (`social_set`, `combine`, `cutout`, `blank`) | `backend/app/starters.py` |
+| Backend unit tests | `backend/tests/` |
+| Typed API client | `frontend/src/lib/api.ts` |
+| Antigravity UI shell & API modal | `frontend/src/components/Shell.tsx`, `frontend/src/components/ProviderModal.tsx` |
+| Workflow canvas, nodes, settings panel, graph helpers | `frontend/src/flow/` |
+| Pages (`Create`, `Workflows`, `WorkflowEditor`, `Activity`, `RunView`, `Library`) | `frontend/src/pages/` |

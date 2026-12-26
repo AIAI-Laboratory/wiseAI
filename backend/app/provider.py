@@ -21,7 +21,7 @@ from urllib.parse import urljoin, urlsplit
 import aiohttp
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from . import config, db
+from . import config, db, tts
 from .image_requests import IMAGE_LIMIT, format_prompt, image_size, quality_level
 
 log = logging.getLogger("studio.provider")
@@ -34,17 +34,52 @@ MAX_MODELS_BYTES = 5 * 1024 * 1024
 REQUEST_TIMEOUT_SECONDS = 300
 MAX_TRANSIENT_RETRIES = 2
 TRANSIENT_RETRY_DELAYS = (2.0, 5.0)
+MAX_UPSTREAM_RETRIES = 2
+UPSTREAM_RETRY_DELAYS = (1.5, 3.0)
+MAX_SAFETY_REWRITES = 1
 TRANSIENT_STATUS_CODES = frozenset({429, 500, 502, 503, 504, 520, 521, 522, 523, 524})
 MAX_DOWNLOAD_REDIRECTS = 3
 _HTML_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
+_CODE_FENCE_RE = re.compile(r"^```[a-zA-Z0-9_-]*\s*\n(.*?)\n```$", re.DOTALL)
 _TRANSIENT_STATUS_RE = re.compile(r"\b(?:429|500|502|503|504|520|521|522|523|524)\b")
+_CONTENT_POLICY_MARKERS = (
+    "contentpolicyviolation",
+    "content_policy_violation",
+    "content safety policy",
+    "content policy",
+    "safety system",
+    "safety policy",
+    "safety filter",
+    "moderation",
+    "policy violation",
+    "violates our",
+    "nsfw",
+    "sensitive content",
+    "blocked by",
+)
+_UPSTREAM_REJECTED_MARKERS = (
+    "upstream rejected",
+    "check the request format",
+    "invalid_request_error",
+    "rejected the request",
+)
 VISION_GROUNDING_INSTRUCTIONS = (
     "You are a precision visual prompt engineer. Preserve the user's exact prompt structure, headings, wording, "
     "and creative rules intact. Only enrich or anchor the subject and product details using concrete visual "
     "observations from the attached KOL / Product reference image(s) (face, hair, skin tone, outfit, packaging, "
     "colors, logo, label) without rewriting, summarizing, or contradicting the user's blueprint. "
     "Output ONLY the final prompt text with no explanations or markdown fences."
+)
+SAFETY_AUDIT_INSTRUCTIONS = (
+    "You are a content-safety compliance editor for commercial AI image generation prompts. "
+    "Audit the prompt for anything that could trigger content-safety or moderation policies "
+    "(explicit, overly revealing, lingerie, intimate, suggestive, or voyeuristic framing; violence; hate; "
+    "self-harm; or sensitive phrasing) and rewrite it into a strictly safe-for-work (SFW), tasteful, "
+    "commercial/editorial photography prompt that legitimately complies with AI image-generation safety policies. "
+    "Preserve the benign subject/KOL identity lock, product details, lighting, mood, color palette, composition "
+    "quality, and the original language of the prompt. "
+    "Output ONLY the revised prompt text with no explanations, warnings, or markdown fences."
 )
 
 ProviderMode = Literal["auto", "openai", "gemini", "openrouter", "azure", "custom_openai"]
@@ -55,17 +90,23 @@ _IMAGE_MODEL_RE = re.compile(
     re.IGNORECASE,
 )
 _NON_CHAT_RE = re.compile(r"embedding|tts|whisper|veo|sora|moderation|audio", re.IGNORECASE)
+_TTS_MODEL_RE = re.compile(
+    r"tts|speech|elevenlabs|voice|audio|minimax|kokoro|playht|cartesia|fish|vieneu|speakvela",
+    re.IGNORECASE,
+)
 
 
 def classify_models(model_ids: list[str]) -> dict[str, Any]:
-    """Deduplicate, sort, and categorize model IDs into image and text lists."""
+    """Deduplicate, sort, and categorize model IDs into image, text, and TTS lists."""
     unique = sorted({mid.strip() for mid in model_ids if isinstance(mid, str) and mid.strip()})
+    tts_models = [mid for mid in unique if _TTS_MODEL_RE.search(mid)]
     image_models = [mid for mid in unique if _IMAGE_MODEL_RE.search(mid) and not _NON_CHAT_RE.search(mid)]
     image_set = set(image_models)
     text_models = [mid for mid in unique if mid not in image_set and not _NON_CHAT_RE.search(mid)]
     return {
         "imageModels": image_models,
         "textModels": text_models,
+        "ttsModels": tts_models,
         "allModels": unique,
         "total": len(unique),
     }
@@ -87,6 +128,11 @@ class ProviderConfig:
     max_concurrency: int = config.DEFAULT_MAX_CONCURRENCY
     has_stored_key: bool = False
     has_env_key: bool = False
+    llm_mode: ProviderMode = "auto"
+    llm_api_base: str = ""
+    llm_api_key: str = ""
+    llm_has_stored_key: bool = False
+    llm_has_env_key: bool = False
 
 
 def _import_litellm() -> Any:
@@ -179,6 +225,30 @@ def _is_size_rejection(error: Exception, secret: str) -> bool:
     return "size" in _sanitize_error_message(str(error), secret).lower()
 
 
+def _is_content_policy_error(error: Exception, secret: str) -> bool:
+    if type(error).__name__ == "ContentPolicyViolationError":
+        return True
+    low = _sanitize_error_message(str(error), secret).lower()
+    return any(marker in low for marker in _CONTENT_POLICY_MARKERS)
+
+
+def _is_upstream_rejected_error(error: Exception, secret: str) -> bool:
+    status_code = getattr(error, "status_code", None)
+    name = type(error).__name__
+    if name != "BadRequestError" and status_code != 400:
+        return False
+    low = _sanitize_error_message(str(error), secret).lower()
+    return any(marker in low for marker in _UPSTREAM_REJECTED_MARKERS)
+
+
+def _strip_code_fences(text: str) -> str:
+    stripped = text.strip()
+    match = _CODE_FENCE_RE.match(stripped)
+    if match:
+        return match.group(1).strip()
+    return stripped
+
+
 def _sanitize_error_message(message: str, secret: str) -> str:
     text = str(message or "").strip()
     if secret:
@@ -203,103 +273,288 @@ def _stored_settings() -> dict[str, Any]:
     return raw if isinstance(raw, dict) else {}
 
 
+def _normalize_mode(raw: Any, fallback: ProviderMode = "auto") -> ProviderMode:
+    val = str(raw or "").strip().lower()
+    return val if val in VALID_MODES else fallback  # type: ignore[return-value]
+
+
 def load_provider_config() -> ProviderConfig:
-    """Merge SQLite UI settings over optional environment defaults."""
+    """Merge SQLite UI settings (3-endpoint llm/image/tts + legacy flat keys) over env defaults."""
     stored = _stored_settings()
-    raw_mode = str(stored.get("providerMode") or config.DEFAULT_PROVIDER_MODE or "auto").strip().lower()
-    provider_mode: ProviderMode = raw_mode if raw_mode in VALID_MODES else "auto"  # type: ignore[assignment]
+    legacy_mode = _normalize_mode(stored.get("providerMode") or config.DEFAULT_PROVIDER_MODE or "auto")
+    legacy_base = str(stored.get("apiBase") or "").strip().rstrip("/") if "apiBase" in stored else config.DEFAULT_API_BASE
+    legacy_stored_key = str(stored.get("apiKey") or "").strip()
 
-    if "apiBase" in stored:
-        api_base = str(stored.get("apiBase") or "").strip().rstrip("/")
+    raw_img_sub = stored.get("image")
+    raw_llm_sub = stored.get("llm")
+    img_sub: dict[str, Any] = raw_img_sub if isinstance(raw_img_sub, dict) else {}
+    llm_sub: dict[str, Any] = raw_llm_sub if isinstance(raw_llm_sub, dict) else {}
+
+    img_env_mode = _normalize_mode(config.DEFAULT_IMAGE_PROVIDER_MODE, legacy_mode)
+    img_mode = _normalize_mode(img_sub.get("providerMode") or stored.get("providerMode") or img_env_mode, img_env_mode)
+    if "apiBase" in img_sub:
+        img_base = str(img_sub.get("apiBase") or "").strip().rstrip("/")
     else:
-        api_base = config.DEFAULT_API_BASE
+        img_base = config.DEFAULT_IMAGE_API_BASE or legacy_base
+    img_stored_key = str(img_sub.get("apiKey") or "").strip() or legacy_stored_key
+    img_env_key = config.DEFAULT_IMAGE_API_KEY or config.DEFAULT_API_KEY
+    img_key = img_stored_key or img_env_key
 
-    stored_key = str(stored.get("apiKey") or "").strip()
-    env_key = config.DEFAULT_API_KEY
-    api_key = stored_key or env_key
+    llm_env_mode = _normalize_mode(config.DEFAULT_LLM_PROVIDER_MODE, legacy_mode)
+    llm_mode = _normalize_mode(llm_sub.get("providerMode") or stored.get("providerMode") or llm_env_mode, llm_env_mode)
+    if "apiBase" in llm_sub:
+        llm_base = str(llm_sub.get("apiBase") or "").strip().rstrip("/")
+    else:
+        llm_base = config.DEFAULT_LLM_API_BASE or legacy_base
+    llm_stored_key = str(llm_sub.get("apiKey") or "").strip() or legacy_stored_key
+    llm_env_key = config.DEFAULT_LLM_API_KEY or config.DEFAULT_API_KEY
+    llm_key = llm_stored_key or llm_env_key
 
-    image_model = str(stored.get("imageModel") or "").strip() or config.DEFAULT_IMAGE_MODEL
-    if "imageEditModel" in stored:
+    image_model = str(img_sub.get("model") or stored.get("imageModel") or "").strip() or config.DEFAULT_IMAGE_MODEL
+    if "editModel" in img_sub:
+        image_edit_model = str(img_sub.get("editModel") or "").strip()
+    elif "imageEditModel" in stored:
         image_edit_model = str(stored.get("imageEditModel") or "").strip()
     else:
         image_edit_model = config.DEFAULT_IMAGE_EDIT_MODEL
-    text_model = str(stored.get("textModel") or "").strip() or config.DEFAULT_TEXT_MODEL
-    if "multiImageEdit" in stored:
+    text_model = str(llm_sub.get("model") or stored.get("textModel") or "").strip() or config.DEFAULT_TEXT_MODEL
+
+    if "multiImageEdit" in img_sub:
+        multi_image_edit = bool(img_sub.get("multiImageEdit"))
+    elif "multiImageEdit" in stored:
         multi_image_edit = bool(stored.get("multiImageEdit"))
     else:
         multi_image_edit = config.DEFAULT_MULTI_IMAGE_EDIT
 
-    raw_concurrency = stored.get("maxConcurrency")
+    raw_concurrency = img_sub.get("maxConcurrency") if "maxConcurrency" in img_sub else stored.get("maxConcurrency")
     try:
         max_concurrency = max(1, min(12, int(raw_concurrency))) if raw_concurrency is not None else config.DEFAULT_MAX_CONCURRENCY
     except (TypeError, ValueError):
         max_concurrency = config.DEFAULT_MAX_CONCURRENCY
 
     return ProviderConfig(
-        provider_mode=provider_mode,
-        api_base=api_base,
-        api_key=api_key,
+        provider_mode=img_mode,
+        api_base=img_base,
+        api_key=img_key,
         image_model=image_model,
         image_edit_model=image_edit_model,
         text_model=text_model,
         multi_image_edit=multi_image_edit,
         max_concurrency=max_concurrency,
-        has_stored_key=bool(stored_key),
-        has_env_key=bool(env_key),
+        has_stored_key=bool(img_stored_key),
+        has_env_key=bool(img_env_key),
+        llm_mode=llm_mode,
+        llm_api_base=llm_base,
+        llm_api_key=llm_key,
+        llm_has_stored_key=bool(llm_stored_key),
+        llm_has_env_key=bool(llm_env_key),
     )
 
 
-def save_provider_config(patch: dict[str, Any]) -> ProviderConfig:
-    """Persist provider settings to SQLite without erasing stored key unless asked."""
-    current = dict(_stored_settings())
+def _resolve_copy_key(source_kind: str, patch: dict[str, Any], prev_cfg: ProviderConfig) -> str:
+    """Resolve an API key from another endpoint server-side without ever exposing it to clients."""
+    src_patch = patch.get(source_kind)
+    if isinstance(src_patch, dict):
+        typed = str(src_patch.get("apiKey") or "").strip()
+        if typed:
+            return typed
+    if source_kind == "llm":
+        return prev_cfg.llm_api_key
+    if source_kind == "image":
+        return prev_cfg.api_key
+    if source_kind == "tts":
+        return str(tts.get_ckey_tts_secret_config().get("apiKey") or "").strip()
+    return ""
 
+
+def _apply_endpoint_patch(
+    target: dict[str, Any],
+    sub_patch: dict[str, Any],
+    *,
+    kind: Literal["llm", "image"],
+    full_patch: dict[str, Any],
+    prev_cfg: ProviderConfig,
+) -> dict[str, Any]:
+    out = dict(target)
+    if "providerMode" in sub_patch and sub_patch["providerMode"] is not None:
+        mode = str(sub_patch["providerMode"]).strip().lower()
+        if mode not in VALID_MODES:
+            raise ProviderError(f"Unsupported provider mode: {mode}")
+        out["providerMode"] = mode
+    if "apiBase" in sub_patch and sub_patch["apiBase"] is not None:
+        out["apiBase"] = _validate_api_base(str(sub_patch["apiBase"]))
+    if sub_patch.get("clearApiKey"):
+        out["apiKey"] = ""
+    elif isinstance(sub_patch.get("apiKey"), str) and str(sub_patch["apiKey"]).strip():
+        out["apiKey"] = str(sub_patch["apiKey"]).strip()
+    elif isinstance(sub_patch.get("copyKeyFrom"), str) and sub_patch["copyKeyFrom"] in ("llm", "image", "tts"):
+        copied = _resolve_copy_key(str(sub_patch["copyKeyFrom"]), full_patch, prev_cfg)
+        if copied:
+            out["apiKey"] = copied
+    if "model" in sub_patch and sub_patch["model"] is not None:
+        model = str(sub_patch["model"]).strip()
+        if model:
+            out["model"] = model
+    if kind == "image":
+        if "editModel" in sub_patch and sub_patch["editModel"] is not None:
+            out["editModel"] = str(sub_patch["editModel"]).strip()
+        if "multiImageEdit" in sub_patch and sub_patch["multiImageEdit"] is not None:
+            out["multiImageEdit"] = bool(sub_patch["multiImageEdit"])
+        if "maxConcurrency" in sub_patch and sub_patch["maxConcurrency"] is not None:
+            try:
+                out["maxConcurrency"] = max(1, min(12, int(sub_patch["maxConcurrency"])))
+            except (TypeError, ValueError) as error:
+                raise ProviderError("Parallel tasks must be a number between 1 and 12.") from error
+    return out
+
+
+def save_provider_config(patch: dict[str, Any]) -> ProviderConfig:
+    """Persist unified 3-endpoint settings (llm, image, tts) plus legacy flat keys to SQLite."""
+    prev_cfg = load_provider_config()
+    current = dict(_stored_settings())
+    img_cur = dict(current["image"]) if isinstance(current.get("image"), dict) else {}
+    llm_cur = dict(current["llm"]) if isinstance(current.get("llm"), dict) else {}
+
+    # Backfill sub-dicts from legacy flat keys so partial updates never wipe existing values.
+    if not img_cur and (current.get("apiBase") or current.get("apiKey") or current.get("providerMode")):
+        img_cur = {
+            "providerMode": current.get("providerMode", prev_cfg.provider_mode),
+            "apiBase": current.get("apiBase", prev_cfg.api_base),
+            "apiKey": current.get("apiKey", ""),
+            "model": current.get("imageModel", prev_cfg.image_model),
+            "editModel": current.get("imageEditModel", prev_cfg.image_edit_model),
+        }
+    if not llm_cur and (current.get("apiBase") or current.get("apiKey") or current.get("providerMode")):
+        llm_cur = {
+            "providerMode": current.get("providerMode", prev_cfg.llm_mode),
+            "apiBase": current.get("apiBase", prev_cfg.llm_api_base),
+            "apiKey": current.get("apiKey", ""),
+            "model": current.get("textModel", prev_cfg.text_model),
+        }
+
+    # Legacy flat field handling
     if "providerMode" in patch and patch["providerMode"] is not None:
         mode = str(patch["providerMode"]).strip().lower()
         if mode not in VALID_MODES:
             raise ProviderError(f"Unsupported provider mode: {mode}")
         current["providerMode"] = mode
+        img_cur.setdefault("providerMode", mode)
+        llm_cur.setdefault("providerMode", mode)
 
     if "apiBase" in patch and patch["apiBase"] is not None:
-        current["apiBase"] = _validate_api_base(str(patch["apiBase"]))
+        validated_base = _validate_api_base(str(patch["apiBase"]))
+        current["apiBase"] = validated_base
+        if not isinstance(patch.get("image"), dict):
+            img_cur["apiBase"] = validated_base
+        if not isinstance(patch.get("llm"), dict):
+            llm_cur["apiBase"] = validated_base
 
     if patch.get("clearApiKey"):
         current.pop("apiKey", None)
+        if not isinstance(patch.get("image"), dict):
+            img_cur["apiKey"] = ""
+        if not isinstance(patch.get("llm"), dict):
+            llm_cur["apiKey"] = ""
     elif "apiKey" in patch and patch["apiKey"] is not None:
         candidate = str(patch["apiKey"]).strip()
         if candidate:
             current["apiKey"] = candidate
+            if not isinstance(patch.get("image"), dict):
+                img_cur["apiKey"] = candidate
+            if not isinstance(patch.get("llm"), dict):
+                llm_cur["apiKey"] = candidate
 
     if "imageModel" in patch and patch["imageModel"] is not None:
         model = str(patch["imageModel"]).strip()
         if model:
             current["imageModel"] = model
+            img_cur["model"] = model
 
     if "imageEditModel" in patch and patch["imageEditModel"] is not None:
-        current["imageEditModel"] = str(patch["imageEditModel"]).strip()
+        edit_m = str(patch["imageEditModel"]).strip()
+        current["imageEditModel"] = edit_m
+        img_cur["editModel"] = edit_m
 
     if "textModel" in patch and patch["textModel"] is not None:
         model = str(patch["textModel"]).strip()
         if model:
             current["textModel"] = model
+            llm_cur["model"] = model
 
     if "multiImageEdit" in patch and patch["multiImageEdit"] is not None:
         current["multiImageEdit"] = bool(patch["multiImageEdit"])
+        img_cur["multiImageEdit"] = bool(patch["multiImageEdit"])
 
     if "maxConcurrency" in patch and patch["maxConcurrency"] is not None:
         try:
-            current["maxConcurrency"] = max(1, min(12, int(patch["maxConcurrency"])))
+            conc = max(1, min(12, int(patch["maxConcurrency"])))
         except (TypeError, ValueError) as error:
             raise ProviderError("Parallel tasks must be a number between 1 and 12.") from error
+        current["maxConcurrency"] = conc
+        img_cur["maxConcurrency"] = conc
+
+    # Structured 3-endpoint patches
+    if isinstance(patch.get("image"), dict):
+        img_cur = _apply_endpoint_patch(img_cur, patch["image"], kind="image", full_patch=patch, prev_cfg=prev_cfg)
+        if "providerMode" in img_cur:
+            current["providerMode"] = img_cur["providerMode"]
+        if "apiBase" in img_cur:
+            current["apiBase"] = img_cur["apiBase"]
+        if "model" in img_cur:
+            current["imageModel"] = img_cur["model"]
+        if "editModel" in img_cur:
+            current["imageEditModel"] = img_cur["editModel"]
+        if "multiImageEdit" in img_cur:
+            current["multiImageEdit"] = bool(img_cur["multiImageEdit"])
+        if "maxConcurrency" in img_cur:
+            current["maxConcurrency"] = img_cur["maxConcurrency"]
+        # Keep legacy flat apiKey cleared if user explicitly cleared image key
+        if patch["image"].get("clearApiKey"):
+            current.pop("apiKey", None)
+
+    if isinstance(patch.get("llm"), dict):
+        llm_cur = _apply_endpoint_patch(llm_cur, patch["llm"], kind="llm", full_patch=patch, prev_cfg=prev_cfg)
+        if "model" in llm_cur:
+            current["textModel"] = llm_cur["model"]
+        if patch["llm"].get("clearApiKey"):
+            current.pop("apiKey", None)
+
+    if img_cur:
+        current["image"] = img_cur
+    if llm_cur:
+        current["llm"] = llm_cur
 
     db.set_setting("provider", current)
+
+    if isinstance(patch.get("tts"), dict):
+        tts_patch = patch["tts"]
+        tts_base = _validate_api_base(str(tts_patch["apiBase"])) if tts_patch.get("apiBase") is not None else None
+        tts_key: str | None = None
+        if tts_patch.get("clearApiKey"):
+            tts_key = "__CLEAR__"
+        elif isinstance(tts_patch.get("apiKey"), str) and str(tts_patch["apiKey"]).strip():
+            tts_key = str(tts_patch["apiKey"]).strip()
+        elif isinstance(tts_patch.get("copyKeyFrom"), str) and tts_patch["copyKeyFrom"] in ("llm", "image", "tts"):
+            copied = _resolve_copy_key(str(tts_patch["copyKeyFrom"]), patch, prev_cfg)
+            if copied:
+                tts_key = copied
+        tts.save_ckey_tts_config(
+            provider_mode=str(tts_patch["providerMode"]) if tts_patch.get("providerMode") is not None else None,
+            base_url=tts_base,
+            api_key=tts_key,
+            model=str(tts_patch["model"]) if tts_patch.get("model") is not None else None,
+            voice=str(tts_patch["voice"]) if tts_patch.get("voice") is not None else None,
+        )
+
     return load_provider_config()
 
 
 def public_status(cfg: ProviderConfig | None = None) -> dict[str, Any]:
-    """Safe, non-secret status object suitable for API responses and SSE."""
+    """Safe, non-secret status object (legacy flat fields + structured 3-endpoint map)."""
     active = cfg or load_provider_config()
+    tts_status = tts.public_ckey_tts_config()
     return {
-        "configured": bool(active.api_key),
+        "configured": bool(active.api_key or active.llm_api_key),
         "hasStoredKey": active.has_stored_key,
         "hasEnvKey": active.has_env_key,
         "apiKeyPreview": mask_api_key(active.api_key),
@@ -310,24 +565,56 @@ def public_status(cfg: ProviderConfig | None = None) -> dict[str, Any]:
         "textModel": active.text_model,
         "multiImageEdit": active.multi_image_edit,
         "maxConcurrency": active.max_concurrency,
+        "endpoints": {
+            "llm": {
+                "configured": bool(active.llm_api_key),
+                "hasStoredKey": active.llm_has_stored_key,
+                "hasEnvKey": active.llm_has_env_key,
+                "apiKeyPreview": mask_api_key(active.llm_api_key),
+                "providerMode": active.llm_mode,
+                "apiBase": active.llm_api_base,
+                "model": active.text_model,
+            },
+            "image": {
+                "configured": bool(active.api_key),
+                "hasStoredKey": active.has_stored_key,
+                "hasEnvKey": active.has_env_key,
+                "apiKeyPreview": mask_api_key(active.api_key),
+                "providerMode": active.provider_mode,
+                "apiBase": active.api_base,
+                "model": active.image_model,
+                "editModel": active.image_edit_model,
+                "multiImageEdit": active.multi_image_edit,
+                "maxConcurrency": active.max_concurrency,
+            },
+            "tts": tts_status,
+        },
     }
 
 
-def build_litellm_kwargs(cfg: ProviderConfig, model: str) -> dict[str, Any]:
-    """Build common LiteLLM request arguments including custom_llm_provider routing."""
+def build_litellm_kwargs(cfg: ProviderConfig, model: str, *, kind: Literal["image", "llm"] = "image") -> dict[str, Any]:
+    """Build common LiteLLM request arguments routed to the matching endpoint (image vs llm)."""
+    if kind == "llm":
+        mode = cfg.llm_mode or cfg.provider_mode
+        api_base = cfg.llm_api_base or cfg.api_base
+        api_key = cfg.llm_api_key or cfg.api_key
+    else:
+        mode = cfg.provider_mode
+        api_base = cfg.api_base
+        api_key = cfg.api_key
     kwargs: dict[str, Any] = {
         "model": model,
-        "api_key": cfg.api_key,
+        "api_key": api_key,
         "drop_params": True,
         "timeout": REQUEST_TIMEOUT_SECONDS,
     }
-    if cfg.api_base:
-        kwargs["api_base"] = cfg.api_base
+    if api_base:
+        kwargs["api_base"] = api_base
 
-    if cfg.provider_mode == "custom_openai" or (cfg.provider_mode == "auto" and cfg.api_base):
+    if mode == "custom_openai" or (mode == "auto" and api_base):
         kwargs["custom_llm_provider"] = "openai"
-    elif cfg.provider_mode in {"openai", "gemini", "openrouter", "azure"}:
-        kwargs["custom_llm_provider"] = cfg.provider_mode
+    elif mode in {"openai", "gemini", "openrouter", "azure"}:
+        kwargs["custom_llm_provider"] = mode
     return kwargs
 
 
@@ -532,17 +819,18 @@ class ProviderClient:
             self._text_limit = None
             self._text_limit_cap = 0
 
-    def _require_config(self) -> ProviderConfig:
+    def _require_config(self, kind: Literal["image", "llm"] = "image") -> ProviderConfig:
         cfg = load_provider_config()
-        if not cfg.api_key:
-            raise ProviderError("No API key is configured. Open Provider settings or set STUDIO_API_KEY in .env.")
+        key = cfg.llm_api_key if kind == "llm" else cfg.api_key
+        if not key:
+            label = "LLM" if kind == "llm" else "Image"
+            raise ProviderError(f"No {label} API key is configured. Open API settings or set STUDIO_API_KEY in .env.")
         return cfg
 
     def _map_exception(self, error: Exception, secret: str) -> ProviderError:
         name = type(error).__name__
         detail = _sanitize_error_message(str(error), secret)
-        low = detail.lower()
-        if name == "ContentPolicyViolationError" or "contentpolicyviolation" in low or "content safety policy" in low:
+        if _is_content_policy_error(error, secret):
             return ProviderError("Blocked by the provider's content safety policy — revise the prompt and retry.")
         if name == "AuthenticationError":
             return ProviderError(f"API key rejected by provider: {detail}")
@@ -562,7 +850,8 @@ class ProviderClient:
 
     async def _download_result(self, url: str) -> bytes:
         await self.start()
-        assert self._session is not None
+        if self._session is None:
+            raise ProviderError("HTTP client session not initialized.")
         current_url = url
         try:
             for redirect_count in range(MAX_DOWNLOAD_REDIRECTS + 1):
@@ -622,6 +911,25 @@ class ProviderClient:
         with Image.open(image_paths[0]) as image:
             return ImageOps.exif_transpose(image).size
 
+    async def _audit_prompt_for_safety(self, cfg: ProviderConfig, prompt: str, reason: str) -> str | None:
+        if not cfg.text_model:
+            return None
+        original = prompt.strip()
+        if not original:
+            return None
+        audit_input = f"Provider rejection reason: {reason}\n\nOriginal prompt:\n{original}"
+        try:
+            revised_raw = await self.enhance(audit_input, [], SAFETY_AUDIT_INSTRUCTIONS, max_tokens=2048)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            log.warning("Safety prompt audit failed (%s); keeping original prompt", _sanitize_error_message(str(error), cfg.api_key))
+            return None
+        revised = _strip_code_fences(revised_raw)
+        if not revised or revised == original:
+            return None
+        return revised
+
     async def generate(
         self,
         *,
@@ -671,6 +979,7 @@ class ProviderClient:
         fallback_to_generate = False
         current_size = mapped_size
         std_size = _standard_openai_size(aspect)
+        current_text = text
         if image_paths:
             model = cfg.image_edit_model or cfg.image_model
             try:
@@ -680,10 +989,10 @@ class ProviderClient:
                     sheet_note = (
                         f"The single reference sheet combines {', '.join(labels)} in a labeled grid (left-to-right, top-to-bottom)."
                     )
-                    edit_text = f"{legend}\n{sheet_note}\n\n{text}" if legend else f"{sheet_note}\n\n{text}"
+                    edit_prefix = f"{legend}\n{sheet_note}" if legend else sheet_note
                     edit_streams: list[tuple[bytes, str]] = [(sheet_bytes, "reference-sheet.png")]
                 else:
-                    edit_text = f"{legend}\n\n{text}" if legend else text
+                    edit_prefix = legend
                     normalized = await asyncio.gather(
                         *(asyncio.to_thread(_normalized_image, path, not transparent) for path in image_paths)
                     )
@@ -691,32 +1000,54 @@ class ProviderClient:
                         (data, f"reference-{i + 1}.{'png' if mime == 'image/png' else 'jpg'}") for i, (data, mime) in enumerate(normalized)
                     ]
 
+                def _compose_edit_prompt(body: str) -> str:
+                    return f"{edit_prefix}\n\n{body}" if edit_prefix else body
+
                 transient_attempt = 0
-                tried_std_size = False
+                upstream_attempt = 0
+                safety_rewrites = 0
+                minimal_params = False
+                tried_std_size = current_size == std_size
                 while True:
                     streams = [_named_bytes_io(data, name) for data, name in edit_streams]
                     edit_images: Any = streams[0] if len(streams) == 1 else streams
+                    edit_call_kwargs: dict[str, Any] = {
+                        "image": edit_images,
+                        "prompt": _compose_edit_prompt(current_text),
+                        "n": n,
+                        "size": current_size,
+                        **kwargs,
+                    }
+                    if not minimal_params:
+                        edit_call_kwargs["quality"] = mapped_quality
+                        edit_call_kwargs["output_format"] = "png"
+                        edit_call_kwargs["background"] = "transparent" if transparent else "opaque"
+                    elif transparent:
+                        edit_call_kwargs["background"] = "transparent"
                     try:
                         async with image_limit:
-                            response = await litellm.aimage_edit(
-                                image=edit_images,
-                                prompt=edit_text,
-                                n=n,
-                                size=current_size,
-                                quality=mapped_quality,
-                                output_format="png",
-                                background="transparent" if transparent else "opaque",
-                                **kwargs,
-                            )
+                            response = await litellm.aimage_edit(**edit_call_kwargs)
                         return await self._extract_images(response)
                     except asyncio.CancelledError:
                         raise
                     except Exception as edit_error:
-                        sanitized_edit = _sanitize_error_message(str(edit_error), cfg.api_key).lower()
-                        if "images/edits" in sanitized_edit and not _is_transient_exception(edit_error):
+                        sanitized_edit = _sanitize_error_message(str(edit_error), cfg.api_key)
+                        sanitized_edit_low = sanitized_edit.lower()
+                        if "images/edits" in sanitized_edit_low and not _is_transient_exception(edit_error):
                             log.info("Edit route unsupported for %s; falling back to /images/generations", model)
                             fallback_to_generate = True
                             break
+                        if safety_rewrites < MAX_SAFETY_REWRITES and cfg.text_model and _is_content_policy_error(edit_error, cfg.api_key):
+                            revised = await self._audit_prompt_for_safety(cfg, current_text, sanitized_edit)
+                            if revised:
+                                log.warning(
+                                    "Content safety block on %s (%s); audited prompt and retrying",
+                                    model,
+                                    sanitized_edit,
+                                )
+                                current_text = revised
+                                safety_rewrites += 1
+                                continue
                         if not tried_std_size and current_size != std_size and _is_size_rejection(edit_error, cfg.api_key):
                             log.info("Provider rejected size %s for %s; retrying with %s", current_size, model, std_size)
                             current_size = std_size
@@ -728,10 +1059,34 @@ class ProviderClient:
                             log.warning(
                                 "Transient image edit error on %s (%s); retry %d/%d in %.1fs",
                                 model,
-                                _sanitize_error_message(str(edit_error), cfg.api_key),
+                                sanitized_edit,
                                 transient_attempt,
                                 MAX_TRANSIENT_RETRIES,
                                 delay,
+                            )
+                            await asyncio.sleep(delay)
+                            continue
+                        if upstream_attempt < MAX_UPSTREAM_RETRIES and _is_upstream_rejected_error(edit_error, cfg.api_key):
+                            delay = UPSTREAM_RETRY_DELAYS[upstream_attempt]
+                            if upstream_attempt == 0:
+                                current_size = std_size
+                                tried_std_size = True
+                                minimal_params = True
+                            elif safety_rewrites < MAX_SAFETY_REWRITES and cfg.text_model:
+                                revised = await self._audit_prompt_for_safety(cfg, current_text, sanitized_edit)
+                                if revised:
+                                    current_text = revised
+                                    safety_rewrites += 1
+                            upstream_attempt += 1
+                            log.warning(
+                                "Upstream rejected image edit on %s (%s); retry %d/%d in %.1fs (minimal=%s, safety_rewrites=%d)",
+                                model,
+                                sanitized_edit,
+                                upstream_attempt,
+                                MAX_UPSTREAM_RETRIES,
+                                delay,
+                                minimal_params,
+                                safety_rewrites,
                             )
                             await asyncio.sleep(delay)
                             continue
@@ -743,28 +1098,47 @@ class ProviderClient:
 
         if not image_paths or fallback_to_generate:
             if image_paths and not prompt_grounded and cfg.text_model:
-                ground_input = f"{legend}\n\n{text}" if legend else text
-                text = await self.enhance(ground_input, image_paths, VISION_GROUNDING_INSTRUCTIONS)
+                ground_input = f"{legend}\n\n{current_text}" if legend else current_text
+                current_text = await self.enhance(ground_input, image_paths, VISION_GROUNDING_INSTRUCTIONS)
             try:
                 kwargs = build_litellm_kwargs(cfg, cfg.image_model)
                 transient_attempt = 0
+                upstream_attempt = 0
+                safety_rewrites = 0
+                minimal_params = False
                 tried_std_size = current_size == std_size
                 while True:
+                    gen_call_kwargs: dict[str, Any] = {
+                        "prompt": current_text,
+                        "n": n,
+                        "size": current_size,
+                        **kwargs,
+                    }
+                    if not minimal_params:
+                        gen_call_kwargs["quality"] = mapped_quality
+                        gen_call_kwargs["output_format"] = "png"
+                        gen_call_kwargs["background"] = "transparent" if transparent else "opaque"
+                    elif transparent:
+                        gen_call_kwargs["background"] = "transparent"
                     try:
                         async with image_limit:
-                            response = await litellm.aimage_generation(
-                                prompt=text,
-                                n=n,
-                                size=current_size,
-                                quality=mapped_quality,
-                                output_format="png",
-                                background="transparent" if transparent else "opaque",
-                                **kwargs,
-                            )
+                            response = await litellm.aimage_generation(**gen_call_kwargs)
                         return await self._extract_images(response)
                     except asyncio.CancelledError:
                         raise
                     except Exception as gen_error:
+                        sanitized_gen = _sanitize_error_message(str(gen_error), cfg.api_key)
+                        if safety_rewrites < MAX_SAFETY_REWRITES and cfg.text_model and _is_content_policy_error(gen_error, cfg.api_key):
+                            revised = await self._audit_prompt_for_safety(cfg, current_text, sanitized_gen)
+                            if revised:
+                                log.warning(
+                                    "Content safety block on %s (%s); audited prompt and retrying",
+                                    cfg.image_model,
+                                    sanitized_gen,
+                                )
+                                current_text = revised
+                                safety_rewrites += 1
+                                continue
                         if not tried_std_size and current_size != std_size and _is_size_rejection(gen_error, cfg.api_key):
                             log.info("Provider rejected size %s for %s; retrying with %s", current_size, cfg.image_model, std_size)
                             current_size = std_size
@@ -776,10 +1150,34 @@ class ProviderClient:
                             log.warning(
                                 "Transient image generation error on %s (%s); retry %d/%d in %.1fs",
                                 cfg.image_model,
-                                _sanitize_error_message(str(gen_error), cfg.api_key),
+                                sanitized_gen,
                                 transient_attempt,
                                 MAX_TRANSIENT_RETRIES,
                                 delay,
+                            )
+                            await asyncio.sleep(delay)
+                            continue
+                        if upstream_attempt < MAX_UPSTREAM_RETRIES and _is_upstream_rejected_error(gen_error, cfg.api_key):
+                            delay = UPSTREAM_RETRY_DELAYS[upstream_attempt]
+                            if upstream_attempt == 0:
+                                current_size = std_size
+                                tried_std_size = True
+                                minimal_params = True
+                            elif safety_rewrites < MAX_SAFETY_REWRITES and cfg.text_model:
+                                revised = await self._audit_prompt_for_safety(cfg, current_text, sanitized_gen)
+                                if revised:
+                                    current_text = revised
+                                    safety_rewrites += 1
+                            upstream_attempt += 1
+                            log.warning(
+                                "Upstream rejected image generation on %s (%s); retry %d/%d in %.1fs (minimal=%s, safety_rewrites=%d)",
+                                cfg.image_model,
+                                sanitized_gen,
+                                upstream_attempt,
+                                MAX_UPSTREAM_RETRIES,
+                                delay,
+                                minimal_params,
+                                safety_rewrites,
                             )
                             await asyncio.sleep(delay)
                             continue
@@ -801,15 +1199,18 @@ class ProviderClient:
         max_tokens: int = 4096,
     ) -> str:
         await self.start()
-        assert self._session is not None
+        if self._session is None:
+            raise ProviderError("HTTP client session not initialized.")
         session = self._session
         limit = self._get_text_limit(cfg.max_concurrency)
         token_budget = max(512, min(12000, int(max_tokens)))
         t0 = time.monotonic()
-        url = _anthropic_messages_url(cfg.api_base)
+        llm_base = cfg.llm_api_base or cfg.api_base
+        llm_key = cfg.llm_api_key or cfg.api_key
+        url = _anthropic_messages_url(llm_base)
         headers = {
-            "x-api-key": cfg.api_key,
-            "Authorization": f"Bearer {cfg.api_key}",
+            "x-api-key": llm_key,
+            "Authorization": f"Bearer {llm_key}",
             "anthropic-version": "2023-06-01",
             "Content-Type": "application/json",
         }
@@ -878,15 +1279,13 @@ class ProviderClient:
                 log.info("Model %s rejected image input on /v1/messages; retrying text-only", cfg.text_model)
                 status_code, raw_text = await _post_with_retry(prompt.strip())
         except (TimeoutError, aiohttp.ClientError) as error:
-            raise ProviderError(
-                f"Couldn't reach provider /messages endpoint: {_sanitize_error_message(str(error), cfg.api_key)}"
-            ) from error
+            raise ProviderError(f"Couldn't reach provider /messages endpoint: {_sanitize_error_message(str(error), llm_key)}") from error
 
         if not 200 <= status_code < 300:
-            detail = _sanitize_error_message(raw_text, cfg.api_key)
+            detail = _sanitize_error_message(raw_text, llm_key)
             raise ProviderError(f"Provider /messages failed (HTTP {status_code}): {detail}")
 
-        answer = _parse_anthropic_sse(raw_text, cfg.api_key)
+        answer = _parse_anthropic_sse(raw_text, llm_key)
         if not answer:
             raise ProviderError("Provider finished without returning an improved prompt.")
         log.info(
@@ -899,26 +1298,28 @@ class ProviderClient:
         return answer
 
     async def enhance(self, prompt: str, image_paths: list[Path], instructions: str, *, max_tokens: int = 4096) -> str:
-        cfg = self._require_config()
+        cfg = self._require_config("llm")
+        llm_base = cfg.llm_api_base or cfg.api_base
+        llm_key = cfg.llm_api_key or cfg.api_key
         if len(image_paths) > IMAGE_LIMIT:
             raise ProviderError(f"Use at most {IMAGE_LIMIT} input images.")
         await self.start()
         text_limit = self._get_text_limit(cfg.max_concurrency)
         token_budget = max(512, min(12000, int(max_tokens)))
 
-        if cfg.api_base and cfg.text_model.lower().startswith("claude"):
+        if llm_base and cfg.text_model.lower().startswith("claude"):
             try:
                 return await self._enhance_anthropic_messages(cfg, prompt, image_paths, instructions, max_tokens=token_budget)
             except ProviderError as error:
                 if "HTTP 404" not in str(error) and "HTTP 405" not in str(error):
                     raise
-                log.info("Anthropic /messages route unavailable on %s; trying /chat/completions", cfg.api_base)
+                log.info("Anthropic /messages route unavailable on %s; trying /chat/completions", llm_base)
 
         litellm = _import_litellm()
         image_urls = await asyncio.gather(*(asyncio.to_thread(_data_url, path, True) for path in image_paths))
         content: list[dict[str, Any]] = [{"type": "text", "text": prompt.strip()}]
         content.extend({"type": "image_url", "image_url": {"url": url}} for url in image_urls)
-        kwargs = build_litellm_kwargs(cfg, cfg.text_model)
+        kwargs = build_litellm_kwargs(cfg, cfg.text_model, kind="llm")
 
         async def _acompletion_with_retry(messages: list[dict[str, Any]]) -> Any:
             attempt = 0
@@ -939,7 +1340,7 @@ class ProviderClient:
                         attempt += 1
                         log.warning(
                             "Transient /chat/completions error (%s); retry %d/%d in %.1fs",
-                            _sanitize_error_message(str(err), cfg.api_key),
+                            _sanitize_error_message(str(err), llm_key),
                             attempt,
                             MAX_TRANSIENT_RETRIES,
                             delay,
@@ -958,8 +1359,8 @@ class ProviderClient:
         except ProviderError:
             raise
         except Exception as error:
-            sanitized = _sanitize_error_message(str(error), cfg.api_key)
-            if cfg.api_base and _looks_like_chat_route_blocked(sanitized):
+            sanitized = _sanitize_error_message(str(error), llm_key)
+            if llm_base and _looks_like_chat_route_blocked(sanitized):
                 log.info("Chat completions unavailable/blocked for %s; falling back to /v1/messages", cfg.text_model)
                 return await self._enhance_anthropic_messages(cfg, prompt, image_paths, instructions)
             if image_paths and _looks_like_image_error(sanitized):
@@ -972,9 +1373,9 @@ class ProviderClient:
                         ]
                     )
                 except Exception as retry_error:
-                    raise self._map_exception(retry_error, cfg.api_key) from retry_error
+                    raise self._map_exception(retry_error, llm_key) from retry_error
             else:
-                raise self._map_exception(error, cfg.api_key) from error
+                raise self._map_exception(error, llm_key) from error
 
         choices = _extract_attr_or_key(response, "choices")
         message = _extract_attr_or_key(choices[0], "message") if isinstance(choices, list) and choices else None
@@ -988,9 +1389,23 @@ class ProviderClient:
     async def list_models(self, override: dict[str, Any] | None = None) -> dict[str, Any]:
         base_cfg = load_provider_config()
         override = override or {}
+        kind = str(override.get("kind") or "image").strip().lower()
+        if kind == "llm":
+            default_mode: ProviderMode = base_cfg.llm_mode
+            default_base = base_cfg.llm_api_base
+            default_key = base_cfg.llm_api_key
+        elif kind == "tts":
+            tts_cfg = tts.get_ckey_tts_secret_config()
+            default_mode = _normalize_mode(tts_cfg.get("providerMode"), "custom_openai" if tts_cfg.get("baseUrl") else "auto")
+            default_base = str(tts_cfg.get("baseUrl") or "")
+            default_key = str(tts_cfg.get("apiKey") or "")
+        else:
+            default_mode = base_cfg.provider_mode
+            default_base = base_cfg.api_base
+            default_key = base_cfg.api_key
 
         raw_mode = override.get("providerMode")
-        mode: ProviderMode = base_cfg.provider_mode
+        mode: ProviderMode = default_mode
         if raw_mode is not None:
             candidate_mode = str(raw_mode).strip().lower()
             if candidate_mode not in VALID_MODES:
@@ -1000,10 +1415,12 @@ class ProviderClient:
         if "apiBase" in override and override["apiBase"] is not None:
             api_base = _validate_api_base(str(override["apiBase"]))
         else:
-            api_base = base_cfg.api_base
+            api_base = default_base
 
         override_key = str(override.get("apiKey") or "").strip() if override.get("apiKey") is not None else ""
-        api_key = override_key or base_cfg.api_key
+        copy_from = str(override.get("copyKeyFrom") or "").strip().lower()
+        copied_key = _resolve_copy_key(copy_from, {}, base_cfg) if copy_from in ("llm", "image", "tts") else ""
+        api_key = override_key or copied_key or default_key
         if not api_key:
             raise ProviderError("No API key is configured. Enter an API key or set STUDIO_API_KEY in .env.")
 
@@ -1031,7 +1448,8 @@ class ProviderClient:
             candidates.append(("https://api.openai.com/v1/models", {"Authorization": f"Bearer {api_key}"}))
 
         await self.start()
-        assert self._session is not None
+        if self._session is None:
+            raise ProviderError("HTTP client session not initialized.")
 
         payload: Any = None
         used_endpoint = ""
@@ -1126,8 +1544,8 @@ class ProviderClient:
         return result
 
     async def test_connection(self, kind: Literal["text", "image"] = "text") -> dict[str, Any]:
-        cfg = self._require_config()
         if kind == "image":
+            cfg = self._require_config("image")
             images = await self.generate(
                 prompt="A simple red circle on a white background",
                 image_paths=[],
@@ -1139,6 +1557,7 @@ class ProviderClient:
             )
             return {"ok": True, "kind": "image", "model": cfg.image_model, "bytes": len(images[0])}
 
+        cfg = self._require_config("llm")
         await self.enhance("Reply with OK", [], "Reply briefly with OK.")
         return {"ok": True, "kind": "text", "model": cfg.text_model}
 

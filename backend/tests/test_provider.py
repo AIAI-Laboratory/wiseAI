@@ -571,6 +571,123 @@ class ProviderClientAsyncTests(unittest.IsolatedAsyncioTestCase):
         err2 = self.client._map_exception(wrapped, "sk-secret")
         self.assertEqual(str(err2), "Blocked by the provider's content safety policy — revise the prompt and retry.")
 
+    async def test_generate_audits_and_retries_on_content_policy_violation(self) -> None:
+        class BadRequestError(Exception):
+            status_code = 400
+
+        payload = _png_bytes((40, 80, 120))
+        fake_litellm = SimpleNamespace(
+            aimage_generation=AsyncMock(
+                side_effect=[
+                    BadRequestError("litellm.ContentPolicyViolationError: Request blocked by the model's content safety policy."),
+                    {"data": [{"b64_json": base64.b64encode(payload).decode()}]},
+                ]
+            ),
+            aimage_edit=AsyncMock(),
+            acompletion=AsyncMock(
+                return_value={"choices": [{"message": {"content": "```text\nSFW tasteful commercial editorial portrait\n```"}}]}
+            ),
+        )
+        with patch("app.provider._import_litellm", return_value=fake_litellm):
+            images = await self.client.generate(
+                prompt="Overly suggestive portrait prompt",
+                image_paths=[],
+                aspect="1:1",
+                size="1k",
+                quality="standard",
+                count=1,
+                transparent=False,
+            )
+        self.assertEqual(images, [payload])
+        fake_litellm.acompletion.assert_awaited_once()
+        self.assertEqual(fake_litellm.aimage_generation.await_count, 2)
+        self.assertEqual(
+            fake_litellm.aimage_generation.await_args_list[1].kwargs["prompt"],
+            "SFW tasteful commercial editorial portrait",
+        )
+
+    async def test_generate_retries_upstream_rejected_with_minimal_params_and_safety_audit(self) -> None:
+        class BadRequestError(Exception):
+            status_code = 400
+
+        img1 = Path(self.tmp.name) / "kol.png"
+        img2 = Path(self.tmp.name) / "prod.png"
+        img1.write_bytes(_png_bytes((200, 100, 100)))
+        img2.write_bytes(_png_bytes((100, 100, 200)))
+        payload = _png_bytes((10, 200, 100))
+        fake_litellm = SimpleNamespace(
+            aimage_generation=AsyncMock(),
+            aimage_edit=AsyncMock(
+                side_effect=[
+                    BadRequestError("OpenAIException - Upstream rejected the request. Check the request format and parameters."),
+                    BadRequestError("OpenAIException - Upstream rejected the request. Check the request format and parameters."),
+                    {"data": [{"b64_json": base64.b64encode(payload).decode()}]},
+                ]
+            ),
+            acompletion=AsyncMock(return_value={"choices": [{"message": {"content": "Audited SFW commercial prompt"}}]}),
+        )
+        sleep_mock = AsyncMock()
+        with (
+            patch("app.provider._import_litellm", return_value=fake_litellm),
+            patch("app.provider.asyncio.sleep", new=sleep_mock),
+        ):
+            images = await self.client.generate(
+                prompt="Original campaign prompt",
+                image_paths=[img1, img2],
+                image_labels=["KOL 1", "PRODUCT 1"],
+                aspect="16:9",
+                size="1k",
+                quality="standard",
+                count=1,
+                transparent=False,
+            )
+        self.assertEqual(images, [payload])
+        self.assertEqual(fake_litellm.aimage_edit.await_count, 3)
+        self.assertEqual([c.args[0] for c in sleep_mock.await_args_list], [1.5, 3.0])
+
+        call1 = fake_litellm.aimage_edit.await_args_list[0].kwargs
+        call2 = fake_litellm.aimage_edit.await_args_list[1].kwargs
+        call3 = fake_litellm.aimage_edit.await_args_list[2].kwargs
+        self.assertIn("quality", call1)
+        self.assertIn("output_format", call1)
+        self.assertNotIn("quality", call2)
+        self.assertNotIn("output_format", call2)
+        self.assertEqual(call2["size"], "1536x1024")
+        fake_litellm.acompletion.assert_awaited_once()
+        self.assertIn("KOL 1", call3["prompt"])
+        self.assertIn("PRODUCT 1", call3["prompt"])
+        self.assertIn("Audited SFW commercial prompt", call3["prompt"])
+
+    async def test_generate_stops_retrying_after_max_upstream_attempts(self) -> None:
+        class BadRequestError(Exception):
+            status_code = 400
+
+        fake_litellm = SimpleNamespace(
+            aimage_generation=AsyncMock(
+                side_effect=BadRequestError("OpenAIException - Upstream rejected the request. Check the request format and parameters.")
+            ),
+            aimage_edit=AsyncMock(),
+            acompletion=AsyncMock(return_value={"choices": [{"message": {"content": "Audited SFW prompt"}}]}),
+        )
+        sleep_mock = AsyncMock()
+        with (
+            patch("app.provider._import_litellm", return_value=fake_litellm),
+            patch("app.provider.asyncio.sleep", new=sleep_mock),
+            self.assertRaises(ProviderError) as ctx,
+        ):
+            await self.client.generate(
+                prompt="Persistent upstream rejection",
+                image_paths=[],
+                aspect="1:1",
+                size="1k",
+                quality="standard",
+                count=1,
+                transparent=False,
+            )
+        self.assertIn("Upstream rejected the request", str(ctx.exception))
+        self.assertEqual(fake_litellm.aimage_generation.await_count, 3)
+        self.assertEqual([c.args[0] for c in sleep_mock.await_args_list], [1.5, 3.0])
+
     def test_max_concurrency_save_load_and_clamping(self) -> None:
         self.assertEqual(load_provider_config().max_concurrency, 6)
         self.assertEqual(public_status()["maxConcurrency"], 6)
@@ -677,8 +794,68 @@ class ProviderClientAsyncTests(unittest.IsolatedAsyncioTestCase):
         full_bytes, _ = _normalized_image(big, True, max_edge=MAX_INPUT_EDGE)
         with Image.open(io.BytesIO(vis_bytes)) as vim:
             self.assertLessEqual(max(vim.size), MAX_VISION_EDGE)
-        with Image.open(io.BytesIO(full_bytes)) as fim:
+        with Image.open(io.BytesIO(fim_bytes := full_bytes)) as fim:
             self.assertEqual(fim.size, (1600, 1200))
+        self.assertTrue(fim_bytes)
+
+    def test_three_endpoint_config_routing_and_copy_key_from(self) -> None:
+        from app import tts
+        from app.provider import build_litellm_kwargs, classify_models, load_provider_config, public_status
+
+        classified = classify_models(["gpt-4o-mini", "gpt-image-2", "Speakvela/ElevenLabs-TTS-5K-Character"])
+        self.assertEqual(classified["ttsModels"], ["Speakvela/ElevenLabs-TTS-5K-Character"])
+        self.assertEqual(classified["imageModels"], ["gpt-image-2"])
+        self.assertEqual(classified["textModels"], ["gpt-4o-mini"])
+
+        save_provider_config(
+            {
+                "llm": {
+                    "providerMode": "custom_openai",
+                    "apiBase": "https://llm.example.com/v1",
+                    "apiKey": "sk-llm-secret-1111",
+                    "model": "claude-haiku-5-5",
+                },
+                "image": {
+                    "providerMode": "custom_openai",
+                    "apiBase": "https://img.example.com/v1",
+                    "apiKey": "sk-img-secret-2222",
+                    "model": "gpt-image-2",
+                    "editModel": "",
+                    "maxConcurrency": 4,
+                },
+                "tts": {
+                    "apiBase": "https://api.xah.io/v1",
+                    "apiKey": "sk-tts-secret-3333",
+                    "model": "Speakvela/ElevenLabs-TTS-5K-Character",
+                    "voice": "onyx",
+                },
+            }
+        )
+        cfg = load_provider_config()
+        llm_kw = build_litellm_kwargs(cfg, cfg.text_model, kind="llm")
+        img_kw = build_litellm_kwargs(cfg, cfg.image_model, kind="image")
+        self.assertEqual(llm_kw["api_base"], "https://llm.example.com/v1")
+        self.assertEqual(llm_kw["api_key"], "sk-llm-secret-1111")
+        self.assertEqual(img_kw["api_base"], "https://img.example.com/v1")
+        self.assertEqual(img_kw["api_key"], "sk-img-secret-2222")
+        self.assertEqual(tts.get_ckey_tts_secret_config()["apiKey"], "sk-tts-secret-3333")
+
+        # Server-side copyKeyFrom copies saved LLM key to image & tts without exposing raw secrets.
+        save_provider_config(
+            {
+                "image": {"copyKeyFrom": "llm"},
+                "tts": {"copyKeyFrom": "llm"},
+            }
+        )
+        cfg2 = load_provider_config()
+        self.assertEqual(cfg2.api_key, "sk-llm-secret-1111")
+        self.assertEqual(tts.get_ckey_tts_secret_config()["apiKey"], "sk-llm-secret-1111")
+        pub = public_status(cfg2)
+        pub_json = json.dumps(pub)
+        self.assertNotIn("sk-llm-secret-1111", pub_json)
+        self.assertEqual(pub["endpoints"]["llm"]["apiKeyPreview"], "sk-•••1111")
+        self.assertEqual(pub["endpoints"]["image"]["apiKeyPreview"], "sk-•••1111")
+        self.assertEqual(pub["endpoints"]["tts"]["apiKeyPreview"], "sk-•••1111")
 
 
 if __name__ == "__main__":

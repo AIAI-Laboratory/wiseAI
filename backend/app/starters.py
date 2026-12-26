@@ -85,9 +85,64 @@ def _social_set_graph() -> dict[str, Any]:
     return {"nodes": nodes, "edges": edges}
 
 
+def _video_3d_graph() -> dict[str, Any]:
+    gen_specs = [
+        ("g1", -256, "9:16", "p1"),
+        ("g2", 0, "9:16", "p2"),
+        ("g3", 256, "9:16", "p3"),
+    ]
+    nodes: list[dict[str, Any]] = [
+        {"id": "k1", "type": "kol", "position": {"x": 0, "y": -150}, "data": {"assets": [], "notes": ""}},
+        {"id": "prod1", "type": "product", "position": {"x": 0, "y": 150}, "data": {"assets": [], "notes": ""}},
+        {
+            "id": "p1",
+            "type": "promptPlan",
+            "position": {"x": 360, "y": -40},
+            "data": {
+                "prompt": "",
+                "styleFormat": DEFAULT_SOCIAL_FORMAT,
+                "count": 3,
+                "inputs": ["k1", "prod1"],
+            },
+        },
+        {
+            "id": "v1",
+            "type": "video3d",
+            "position": {"x": 1160, "y": 0},
+            "data": {
+                "prompt": "Clear Stickman Whiteboard explainer breaking down the idea with hook, example, compare, chart, proof steps, voiceover, and SFX.",
+                "style": "stickman_light",
+                "aspect": "9:16",
+                "duration": 8,
+                "fps": 24,
+                "voice": "en-US-AndrewMultilingualNeural",
+                "bgm": "upbeat",
+                "hud": True,
+                "captions": True,
+                "inputs": ["g1", "g2", "g3"],
+                "folder": None,
+            },
+        },
+    ]
+    edges: list[dict[str, Any]] = [_edge("k1", "p1"), _edge("prod1", "p1")]
+    for gid, y, aspect, handle in gen_specs:
+        nodes.append(
+            {
+                "id": gid,
+                "type": "generate",
+                "position": {"x": 760, "y": y},
+                "data": generate_data("", [], aspect=aspect),
+            }
+        )
+        edges.append(_edge("p1", gid, source_handle=handle))
+        edges.append(_edge(gid, "v1"))
+    return {"nodes": nodes, "edges": edges}
+
+
 STARTERS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     "blank": ("Untitled workflow", lambda: {"nodes": [], "edges": []}),
     "social_set": ("Social Campaign · KOL + Product", _social_set_graph),
+    "video_3d": ("3D Video Promo Reel", _video_3d_graph),
     "combine": (
         "Combine two images",
         lambda: {

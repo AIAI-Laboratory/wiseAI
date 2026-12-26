@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from . import config, db, files
+from . import config, db, files, tts, video3d
 from .events import broker
 from .provider import ProviderError, load_provider_config, provider_client
 
@@ -32,7 +32,7 @@ class GraphError(ValueError):
 def node_units(node: dict) -> int:
     if node["type"] == "generate":
         return max(1, min(4, int((node.get("data") or {}).get("count") or 1)))
-    return 1 if node["type"] == "removeBackground" else 0
+    return 1 if node["type"] in ("removeBackground", "video3d") else 0
 
 
 def _edge_groups(node: dict, edges: list[dict], nodes: dict[str, dict]) -> tuple[list[str], list[dict]]:
@@ -165,8 +165,8 @@ def _source_asset_count(source: dict[str, Any]) -> int:
 
 def validate(graph: dict) -> tuple[dict[str, dict], list[dict]]:
     nodes, edges = parse_graph(graph)
-    if not any(node.get("type") in ("generate", "removeBackground", "promptPlan") for node in nodes.values()):
-        raise GraphError("Add a Generate, Cutout, or Prompt node")
+    if not any(node.get("type") in ("generate", "removeBackground", "promptPlan", "video3d") for node in nodes.values()):
+        raise GraphError("Add a Generate, Cutout, Prompt, or 3D Video node")
 
     for node in nodes.values():
         kind, data = node.get("type"), node.get("data") or {}
@@ -225,10 +225,14 @@ def validate(graph: dict) -> tuple[dict[str, dict], list[dict]]:
             total_refs = sum(_source_asset_count(nodes[sid]) for sid in image_inputs if sid in nodes)
             if total_refs < 1:
                 raise GraphError("Connect an Image, KOL, or Product photo to Cutout")
+        elif kind == "video3d":
+            total_refs = sum(_source_asset_count(nodes[sid]) for sid in image_inputs if sid in nodes)
+            if not prompt_edges and not str(data.get("prompt") or "").strip() and total_refs < 1:
+                raise GraphError("Add a prompt or connect an image source to 3D Video")
         else:
             raise GraphError(f"Unknown node type: {kind}")
 
-    indegree = {node_id: 0 for node_id in nodes}
+    indegree = dict.fromkeys(nodes, 0)
     for edge in edges:
         indegree[edge["target"]] += 1
     ready = [node_id for node_id, degree in indegree.items() if degree == 0]
@@ -269,12 +273,15 @@ def asset_json(asset: dict) -> dict:
 
 
 def output_json(asset: dict) -> dict:
+    is_video = asset.get("kind") == "video" or Path(asset["path"]).suffix.lower() in config.VIDEO_EXTENSIONS
+    thumb = files.file_url(asset["path"]) if is_video else files.thumb_url(asset["path"])
     return {
         "id": asset["id"],
         "url": files.file_url(asset["path"]),
-        "thumb": files.thumb_url(asset["path"]),
+        "thumb": thumb,
         "path": asset["path"],
         "name": asset_name(asset),
+        "kind": "video" if is_video else "image",
     }
 
 
@@ -594,7 +601,8 @@ class Executor:
 
     async def _execute(self, run_id: str, node_id: str) -> None:
         run = db.one("SELECT * FROM runs WHERE id = ?", (run_id,))
-        assert run
+        if run is None:
+            raise RuntimeError(f"Run {run_id} not found")
         nodes, edges = parse_graph(json.loads(run["graph"]))
         node = nodes[node_id]
         data = node.get("data") or {}
@@ -723,6 +731,10 @@ class Executor:
             encoded = json.dumps({"prompts": prompts}, ensure_ascii=False)
             self._set_node(run_id, node_id, status="done", progress=1.0, result=encoded, finished_at=time.time())
             self.publish_run(run_id)
+            return
+
+        if node["type"] == "video3d":
+            await self._execute_video3d(run_id, node_id, run, data, inputs, input_paths, prompt_edges)
             return
 
         folder = save_folder(data.get("folder") or run["folder"])
@@ -867,6 +879,186 @@ class Executor:
         if saved_total == 0:
             raise ProviderError("Provider finished without returning an image.")
         self._set_node(run_id, node_id, status="done", progress=1.0, finished_at=time.time())
+
+    async def _execute_video3d(
+        self,
+        run_id: str,
+        node_id: str,
+        run: dict[str, Any],
+        data: dict[str, Any],
+        inputs: list[dict[str, Any]],
+        input_paths: list[Path],
+        prompt_edges: list[dict[str, Any]],
+    ) -> None:
+        folder = save_folder(data.get("folder") or run["folder"])
+        idea = str(data.get("prompt") or "").strip()
+        if prompt_edges:
+            edge = prompt_edges[0]
+            src_row = db.one("SELECT result FROM run_nodes WHERE run_id = ? AND node_id = ?", (run_id, edge["source"]))
+            if src_row and src_row.get("result"):
+                payload = json.loads(src_row["result"])
+                planned = payload.get("prompts") if isinstance(payload, dict) else None
+                slot = _prompt_slot_index(edge.get("sourceHandle"))
+                if isinstance(planned, list) and slot < len(planned):
+                    slot_text = str(planned[slot]).strip()
+                    idea = f"{slot_text}\n\n{idea}" if idea else slot_text
+        if not idea:
+            idea = "Create a sleek 3D showcase video highlighting the attached reference image(s) with smooth camera motion."
+
+        style = "stickman_light"
+        aspect = str(data.get("aspect") or "9:16")
+        duration = max(2.0, min(60.0, float(data.get("duration") or 8.0)))
+        fps = max(12, min(60, int(data.get("fps") or 24)))
+        voice = str(data.get("voice") or "en-US-AndrewMultilingualNeural")
+        bgm = str(data.get("bgm") or "upbeat")
+        hud = bool(data.get("hud", True))
+        captions = bool(data.get("captions", True))
+        asset_ids = [str(a["id"]) for a in inputs if a.get("id")]
+
+        project = db.insert_video3d(
+            name=f"{run['name']} · 3D",
+            idea=idea,
+            style=style,
+            aspect=aspect,
+            duration=duration,
+            fps=fps,
+            assets=asset_ids,
+            voice=voice,
+            bgm=bgm,
+            hud=hud,
+            captions=captions,
+            folder=str(folder),
+        )
+        pid = project["id"]
+        db.update_video3d(pid, status="scripting", progress=0.1)
+        self._set_node(run_id, node_id, progress=0.1)
+        self.publish_run(run_id)
+
+        scenes = await video3d.generate_script(idea=idea, style=style, aspect=aspect, duration=duration, image_paths=input_paths)
+        db.update_video3d(pid, script=scenes, status="generating", progress=0.25)
+        self._set_node(run_id, node_id, progress=0.25)
+        self.publish_run(run_id)
+
+        built = await video3d.build_and_validate_scene(
+            project_id=pid,
+            idea=idea,
+            style=style,
+            scenes=scenes,
+            aspect=aspect,
+            duration=duration,
+            fps=fps,
+            asset_paths=input_paths,
+        )
+        db.update_video3d(
+            pid,
+            scene_code=built["code"],
+            thumb_path=built.get("firstFrame"),
+            sheet_path=built.get("sheet"),
+            status="rendering",
+            progress=0.45,
+        )
+        self._set_node(run_id, node_id, progress=0.45)
+        self.publish_run(run_id)
+
+        if not video3d.is_playwright_available() or not video3d.is_ffmpeg_available():
+            raise GraphError("3D MP4 rendering requires Playwright Chromium and FFmpeg inside the runtime container.")
+
+        ws = video3d.workspace_dir(pid)
+        voice_path: Path | None = None
+        if voice != "none" and scenes and tts.is_tts_available():
+            vo = await tts.synthesize_storyboard_voiceover(scenes, voice=voice, rate="+6%", work_dir=ws)
+            voice_path = Path(vo["audioPath"])
+            scenes = list(vo["scenes"])
+            duration = float(vo["duration"])
+            w, h = video3d.video_dimensions(aspect)
+            frames = max(fps, int(round(duration * fps)))
+            video3d.write_scene_workspace(
+                ws,
+                code=built["code"],
+                settings={"width": w, "height": h, "fps": fps, "frames": frames, "hud": hud, "style": style},
+                scenes=scenes,
+                asset_paths=input_paths,
+            )
+            db.update_video3d(pid, script=scenes, duration=duration)
+
+        bgm_path = (
+            await asyncio.to_thread(tts.generate_builtin_bgm, bgm, duration + 1.0, ws / f"bgm_{bgm}.mp3")
+            if bgm in ("upbeat", "ambient")
+            else None
+        )
+
+        loop = asyncio.get_running_loop()
+
+        def _report(frac: float) -> None:
+            pct = 0.45 + 0.50 * max(0.0, min(1.0, frac))
+
+            def _apply() -> None:
+                db.update_video3d(pid, progress=pct)
+                self._set_node(run_id, node_id, progress=pct)
+                self.publish_run(run_id)
+
+            loop.call_soon_threadsafe(_apply)
+
+        rendered = await asyncio.to_thread(
+            video3d.render_scene,
+            ws,
+            "video",
+            captions=captions,
+            hud=hud,
+            scenes=scenes,
+            audio_path=voice_path,
+            bgm_path=bgm_path,
+            on_progress=_report,
+        )
+        filename = f"{slug(idea)}-{time.strftime('%Y%m%d-%H%M%S')}-3d.mp4"
+        target = await asyncio.to_thread(files.save_video, Path(rendered["video"]), folder, filename)
+        w, h = video3d.video_dimensions(aspect)
+        asset = db.insert_asset(
+            str(target),
+            "video",
+            w,
+            h,
+            False,
+            {
+                "kind": "video3d",
+                "projectId": pid,
+                "name": target.name,
+                "style": style,
+                "aspect": aspect,
+                "duration": duration,
+                "fps": fps,
+                "createdAt": time.time(),
+            },
+        )
+        db.update_video3d(
+            pid,
+            status="done",
+            progress=1.0,
+            video_path=str(target),
+            thumb_path=rendered.get("firstFrame"),
+            sheet_path=rendered.get("sheet"),
+        )
+        db.upsert_folder(str(folder), folder.name, touch=True)
+        broker.publish("folder", {"path": str(folder)})
+        result_payload = {
+            "projectId": pid,
+            "videoUrl": files.file_url(target),
+            "thumbUrl": files.file_url(rendered["firstFrame"]) if rendered.get("firstFrame") else None,
+            "sheetUrl": files.file_url(rendered["sheet"]) if rendered.get("sheet") else None,
+            "sceneUrl": f"/api/video3d/{pid}/scene/case/index.html",
+            "name": target.name,
+        }
+        db.execute("UPDATE runs SET done = done + 1 WHERE id = ?", (run_id,))
+        self._set_node(
+            run_id,
+            node_id,
+            status="done",
+            outputs=json.dumps([asset["id"]]),
+            result=json.dumps(result_payload, ensure_ascii=False),
+            progress=1.0,
+            finished_at=time.time(),
+        )
+        self.publish_run(run_id)
 
     async def enhance(self, prompt: str, image_paths: list[Path]) -> str:
         if not prompt.strip():

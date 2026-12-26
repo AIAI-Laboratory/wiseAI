@@ -258,7 +258,7 @@ def open_image(path: Path) -> tuple[int, int, bool]:
 # ---------- thumbnails ----------
 def thumbnail(path: Path) -> Path:
     st = path.stat()
-    key = hashlib.sha1(f"{path}:{st.st_mtime_ns}:{st.st_size}".encode()).hexdigest()
+    key = hashlib.sha1(f"{path}:{st.st_mtime_ns}:{st.st_size}".encode(), usedforsecurity=False).hexdigest()
     out = config.THUMBS_DIR / f"{key}.webp"
     if not out.exists():
         config.THUMBS_DIR.mkdir(parents=True, exist_ok=True)
@@ -306,6 +306,17 @@ def save_result(src: Path | bytes, folder: Path, filename: str, meta: dict, keep
         except OSError:
             pass
         return target, out.width, out.height, alpha
+
+
+def save_video(src: Path, folder: Path, filename: str) -> Path:
+    """Copies a rendered video (MP4/WebM) into the destination folder without overwriting existing files."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise OSError(f"Couldn't save in “{folder}”: {e.strerror or e}") from e
+    target = unique_path(folder / filename)
+    shutil.copy2(src, target)
+    return target
 
 
 def file_info(p: Path) -> dict:

@@ -31,6 +31,20 @@ CREATE TABLE IF NOT EXISTS run_nodes (
   error TEXT, result TEXT, started_at REAL, finished_at REAL, PRIMARY KEY (run_id, node_id));
 CREATE TABLE IF NOT EXISTS trash (
   id TEXT PRIMARY KEY, original_path TEXT NOT NULL, trash_path TEXT NOT NULL, created_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS video3d_projects (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, idea TEXT NOT NULL DEFAULT '',
+  style TEXT NOT NULL DEFAULT 'stickman_light', aspect TEXT NOT NULL DEFAULT '9:16',
+  duration REAL NOT NULL DEFAULT 8.0, fps INTEGER NOT NULL DEFAULT 24,
+  assets TEXT NOT NULL DEFAULT '[]', script_json TEXT NOT NULL DEFAULT '[]',
+  scene_code TEXT NOT NULL DEFAULT '', audio_asset TEXT,
+  voice TEXT NOT NULL DEFAULT 'en-US-AndrewMultilingualNeural',
+  voice_rate TEXT NOT NULL DEFAULT '+6%',
+  bgm TEXT NOT NULL DEFAULT 'upbeat',
+  hud INTEGER NOT NULL DEFAULT 1,
+  captions INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'draft',
+  progress REAL NOT NULL DEFAULT 0.0, error TEXT,
+  video_path TEXT, thumb_path TEXT, sheet_path TEXT, folder TEXT, group_id TEXT,
+  created_at REAL NOT NULL, updated_at REAL NOT NULL);
 """
 
 _conn: sqlite3.Connection | None = None
@@ -60,10 +74,21 @@ def init() -> None:
     node_columns = {row["name"] for row in _conn.execute("PRAGMA table_info(run_nodes)")}
     if "result" not in node_columns:
         _conn.execute("ALTER TABLE run_nodes ADD COLUMN result TEXT")
+    v3d_columns = {row["name"] for row in _conn.execute("PRAGMA table_info(video3d_projects)")}
+    for col, ddl in (
+        ("voice", "TEXT NOT NULL DEFAULT 'en-US-AndrewMultilingualNeural'"),
+        ("voice_rate", "TEXT NOT NULL DEFAULT '+6%'"),
+        ("bgm", "TEXT NOT NULL DEFAULT 'upbeat'"),
+        ("hud", "INTEGER NOT NULL DEFAULT 1"),
+        ("group_id", "TEXT"),
+    ):
+        if col not in v3d_columns:
+            _conn.execute(f"ALTER TABLE video3d_projects ADD COLUMN {col} {ddl}")
 
 
 def execute(sql: str, params: tuple | dict = ()) -> sqlite3.Cursor:
-    assert _conn is not None, "db.init() not called"
+    if _conn is None:
+        raise RuntimeError("db.init() not called")
     with _lock:
         return _conn.execute(sql, params)
 
@@ -137,3 +162,157 @@ def assets_by_ids(ids: list[str]) -> dict[str, dict[str, Any]]:
     for r in rows:
         r["meta"] = json.loads(r["meta"] or "{}")
     return {r["id"]: r for r in rows}
+
+
+# ---------- 3D video projects ----------
+def _decode_video3d(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not row:
+        return None
+    row["assets"] = json.loads(row["assets"] or "[]")
+    row["script"] = json.loads(row.pop("script_json", "[]") or "[]")
+    row["captions"] = bool(row["captions"])
+    row["hud"] = bool(row.get("hud", 1))
+    row["voice"] = row.get("voice") or "en-US-AndrewMultilingualNeural"
+    row["voice_rate"] = row.get("voice_rate") or "+6%"
+    row["bgm"] = row.get("bgm") or "upbeat"
+    return row
+
+
+def list_video3d() -> list[dict[str, Any]]:
+    rows = all_rows("SELECT * FROM video3d_projects ORDER BY updated_at DESC")
+    return [decoded for r in rows if (decoded := _decode_video3d(r)) is not None]
+
+
+def list_video3d_group(group_id: str) -> list[dict[str, Any]]:
+    rows = all_rows("SELECT * FROM video3d_projects WHERE group_id = ? ORDER BY created_at ASC", (group_id,))
+    return [decoded for r in rows if (decoded := _decode_video3d(r)) is not None]
+
+
+def get_video3d(project_id: str) -> dict[str, Any] | None:
+    return _decode_video3d(one("SELECT * FROM video3d_projects WHERE id = ?", (project_id,)))
+
+
+def insert_video3d(
+    *,
+    name: str,
+    idea: str = "",
+    style: str = "stickman_light",
+    aspect: str = "9:16",
+    duration: float = 8.0,
+    fps: int = 24,
+    assets: list[str] | None = None,
+    script: list[dict[str, Any]] | None = None,
+    scene_code: str = "",
+    audio_asset: str | None = None,
+    voice: str = "en-US-AndrewMultilingualNeural",
+    voice_rate: str = "+6%",
+    bgm: str = "upbeat",
+    hud: bool = True,
+    captions: bool = True,
+    folder: str | None = None,
+    group_id: str | None = None,
+    project_id: str | None = None,
+) -> dict[str, Any]:
+    pid = project_id or new_id()
+    now = time.time()
+    execute(
+        """INSERT INTO video3d_projects(
+            id, name, idea, style, aspect, duration, fps, assets, script_json, scene_code,
+            audio_asset, voice, voice_rate, bgm, hud, captions, status, progress, error,
+            video_path, thumb_path, sheet_path, folder, group_id, created_at, updated_at
+        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 0.0, NULL, NULL, NULL, NULL, ?, ?, ?, ?)""",
+        (
+            pid,
+            name.strip()[:120] or "Untitled 3D Video",
+            idea,
+            style,
+            aspect,
+            float(duration),
+            int(fps),
+            json.dumps(assets or []),
+            json.dumps(script or [], ensure_ascii=False),
+            scene_code,
+            audio_asset,
+            voice,
+            voice_rate,
+            bgm,
+            int(bool(hud)),
+            int(bool(captions)),
+            folder,
+            group_id,
+            now,
+            now,
+        ),
+    )
+    return get_video3d(pid)  # type: ignore[return-value]
+
+
+def update_video3d(project_id: str, **fields: Any) -> dict[str, Any] | None:
+    allowed = {
+        "name",
+        "idea",
+        "style",
+        "aspect",
+        "duration",
+        "fps",
+        "assets",
+        "script",
+        "scene_code",
+        "audio_asset",
+        "voice",
+        "voice_rate",
+        "bgm",
+        "hud",
+        "captions",
+        "status",
+        "progress",
+        "error",
+        "video_path",
+        "thumb_path",
+        "sheet_path",
+        "folder",
+        "group_id",
+    }
+    sets: list[str] = []
+    params: list[Any] = []
+    for key, value in fields.items():
+        if key not in allowed:
+            continue
+        if key == "assets":
+            sets.append("assets = ?")
+            params.append(json.dumps(value))
+        elif key == "script":
+            sets.append("script_json = ?")
+            params.append(json.dumps(value, ensure_ascii=False))
+        elif key in ("captions", "hud"):
+            sets.append(f"{key} = ?")
+            params.append(int(bool(value)))
+        else:
+            sets.append(f"{key} = ?")
+            params.append(value)
+    if not sets:
+        return get_video3d(project_id)
+    sets.append("updated_at = ?")
+    params.append(time.time())
+    params.append(project_id)
+    execute(f"UPDATE video3d_projects SET {', '.join(sets)} WHERE id = ?", tuple(params))
+    return get_video3d(project_id)
+
+
+def delete_video3d(project_id: str) -> None:
+    execute("DELETE FROM video3d_projects WHERE id = ?", (project_id,))
+
+
+def recover_video3d() -> int:
+    """Mark in-flight Video Studio projects as failed after a server restart."""
+    if _conn is None:
+        raise RuntimeError("db.init() not called")
+    with _lock:
+        cur = _conn.execute(
+            """UPDATE video3d_projects
+               SET status = 'failed', error = 'Interrupted by an app restart', updated_at = ?
+               WHERE status IN ('scripting', 'generating', 'rendering')""",
+            (time.time(),),
+        )
+        _conn.commit()
+        return int(cur.rowcount or 0)

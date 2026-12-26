@@ -52,22 +52,21 @@ Starter keys for `POST /api/workflows`: `social_set` (**Social Campaign · KOL +
 | `DELETE` | `/api/runs` | Deletes all finished runs (`status NOT IN ('queued', 'running')`). Returns `{ deleted }`. Active runs are never touched. |
 | `GET` | `/api/events` | Server-Sent Events stream (`provider`, `run`, `node`, `preview` events). |
 
-## 3D Video Studio
+## Video Studio (3D Studio Motion)
 
 | Method | Route | Description |
 |---|---|---|
-| `GET` | `/api/video3d/presets` | Returns the focused `stickman_light` (**Whiteboard**) style preset, `voices`, `bgmOptions`, and runtime availability (`ttsAvailable`, `playwrightAvailable`, `ffmpegAvailable`). |
-| `GET` | `/api/video3d` | Lists saved Whiteboard video projects (newest updated first). |
-| `POST` | `/api/video3d` | Creates a new Whiteboard video project (`voice`, `voiceRate`, `bgm`, `hud`, `captions`). |
-| `GET` | `/api/video3d/{id}` | Returns project details, storyboard `script`, `sceneCode`, audio/HUD settings, and preview/video URLs. |
-| `PATCH` | `/api/video3d/{id}` | Updates idea, aspect, duration, fps, voice, voiceRate, bgm, hud, script, sceneCode, captions, or output folder. |
+| `GET` | `/api/video3d/presets` | Returns the single pure-code `editorial` (**3D Studio Motion**) preset, `voices`, `bgmOptions`, and runtime availability (`ttsAvailable`, `playwrightAvailable`, `ffmpegAvailable`). |
+| `GET` | `/api/video3d` | Lists saved video projects (newest updated first). |
+| `POST` | `/api/video3d` | Creates a new video project (all legacy style ids such as `"stickman_light"` or `"hybrid"` normalize to `"editorial"`; includes `voice`, `voiceRate`, `bgm`, `hud`, `captions`). |
+| `GET` | `/api/video3d/{id}` | Returns project details, storyboard `script`, `sceneCode`, audio/HUD settings, attached `assets`, and preview/video URLs. |
+| `PATCH` | `/api/video3d/{id}` | Updates idea, style, aspect, duration, fps, voice, voiceRate, bgm, hud, assets, script, sceneCode, captions, or output folder. |
 | `DELETE` | `/api/video3d/{id}` | Deletes a video project and its workspace (`204`). Pass `?delete_video=true` to also delete its rendered `.mp4`. |
-| `POST` | `/api/video3d/{id}/script` | Auto-generates an editable 5-scene explainer storyboard (`hook → example → compare → chart → proof`) with `voiceover` & `items` via LLM API. |
-| `POST` | `/api/video3d/{id}/visuals` | Optional helper to generate visual images from storyboard `visualPrompt`s. |
+| `POST` | `/api/video3d/{id}/script` | Auto-generates an editable storytelling storyboard (`hook`, `architecture`, `steps`, `compare`, `example`, `chart`, `proof`) with `eyebrow`, `subtitle`, `badge`, `voiceover`, & `items` via LLM API. Fetches GitHub repo metadata + README when a GitHub URL is present. |
 | `POST` | `/api/video3d/{id}/audio` | Uploads a custom MP3/WAV/M4A/AAC/OGG background music track (`bgm: "custom"`). |
-| `POST` | `/api/video3d/{id}/generate` | Builds the B9/Rough.js Whiteboard SVG scene + HUD workspace, validates in Playwright Chromium, and creates a 5-frame contact sheet. |
-| `POST` | `/api/video3d/{id}/render` | Synthesizes cloud TTS voiceover + FFmpeg SFX (`whoosh`, `pop`, `tick`, `ding`), mixes ducked BGM (`-16 LUFS`), encodes MP4 via JPEG pipe, and streams live `video3d` SSE events. |
-| `GET` | `/api/video3d/{id}/scene/{file_path}` | Safely serves `case/*`, `assets/*`, and `vendor/three.module.js` for the interactive 3D iframe preview. |
+| `POST` | `/api/video3d/{id}/generate` | Builds the pure-code light-mode **3D Studio Motion** workspace (dedicated high-DPI 3D isometric Canvas viewport, directional studio lighting, Painter's-algorithm depth sorting, animated Stickman narrator, no top timeline, no bottom subtitles) with embedded local Inter Variable fonts, validates in Playwright Chromium, and creates a 5-frame contact sheet. |
+| `POST` | `/api/video3d/{id}/render` | Synthesizes cloud TTS voiceover with broadcast MC mastering (warm chest EQ, de-ess, compression) + upgraded FFmpeg SFX (`impact`, `whoosh`, `pop`, `tick`, `chime`, `ding`), mixes ducked Cinematic/Upbeat BGM (`-16 LUFS`), encodes MP4 via JPEG pipe, and streams live `video3d` SSE events. |
+| `GET` | `/api/video3d/{id}/scene/{file_path}` | Safely serves `case/*`, `assets/*`, and `vendor/three.module.js` for the interactive iframe preview. |
 
 ## Assets, Folders & Files
 

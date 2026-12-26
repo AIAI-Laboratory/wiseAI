@@ -72,23 +72,24 @@ Open the **`…` (More)** menu on the workflow editor topbar (every action suppo
 
 Individual panels also provide quick **Clear** buttons on **Image** and **Product / concept brief**, plus **Reset default** on **Style & format instructions**.
 
-## Video Studio (Stickman Whiteboard)
+## Video Studio (Light Editorial Motion + Stickman + Hybrid AI)
 
-Focused 2-column **Stickman Whiteboard** explainer video studio inspired by `doorlessai/stickman-video-director` (B9 Live Sketch) and `Rough.js` — **1-click `Create Video`**, zero video-generation API cost:
+Focused 2-column **Light-Mode Editorial Motion** explainer video studio featuring an **expressive animated stickman narrator**, continuous motion, synced sound effects, and optional **Hybrid AI Illustration + Motion** — **1-click `Create Video`**:
 
 - **Topbar**: project selector, **+** new video button, inline title input, delete button, status pill, **Download MP4** (once rendered), and a single primary **Create Video** action (`Ctrl+Enter` / `⌘Enter`).
 - **Left composer (`360px`)**:
-  - **Idea / Topic** textarea with 3 one-click Whiteboard starter chips (`Giải thích 1% = ×37`, `So sánh A vs B`, `Chứng minh 3 bước`). Paste any **GitHub repo URL** (e.g. `https://github.com/google-research/harness2`) and the script generator automatically fetches its description, stars, and `README.md` to ground the storyboard in real details.
-  - **Quick Settings**: aspect ratio (`9:16`, `1:1`, `16:9`), **Voiceover (Cloud TTS)** HD MultilingualNeural selector (plus any configured **TTS API** voices from **API → TTS**), **Preview** live audio button, **Voice API** shortcut button (opens the unified **API Provider Settings** modal straight on the **TTS** tab), **Background Music** (`Upbeat`, `Ambient`, `Off`), and compact **MP3** upload button.
-  - **Collapsible Advanced settings**: duration (`15s` / `30s` / `45s` / `60s`, default `45s` deep-dive 7-scene mode), frame rate (`24` / `30 fps`), voice speed (`1.0×` / `1.06×` / `1.12×`), **Captions HUD** toggle, output folder picker, and runtime status badges (`Chromium`, `FFmpeg`, `TTS`).
-  - Sticky footer: primary **Create Video** (chains script → Whiteboard scene → voiceover + SFX + BGM → MP4) and secondary **Script only** (drafts script and opens the **Storyboard** tab).
-- **Whiteboard Engine**: borderless `#FEFEFC` warm-paper canvas, fast zero-filter deterministic double-stroke sketchy shapes (`sketchRect` — keeps the hand-inked look while rendering 3×–4× faster on CPU), sequential pen stroke reveals with a live marker nib, subtle B9 8-handle marquee placement on Hook stats, expressive stickman narrator (blinking, talking, marker pen, thought bubbles, confetti), exact Edge-TTS `WordBoundary` millisecond caption highlighting (zero local Whisper weights), automatic FFmpeg silence trimming (`auto-editor` pattern) for punchy pacing, and synced FFmpeg SFX (`whoosh`, `pop`, `tick`, `ding`).
+  - **Idea / Topic** textarea with 4 one-click starter chips (`Affiliate · Review sản phẩm`, `Giới thiệu Repo GitHub`, `Giải thích 1% = ×37`, `So sánh A vs B`). Paste any **GitHub repo URL** (e.g. `https://github.com/google-research/harness2`) and the script generator automatically fetches its description, stars, and `README.md` to ground the storyboard in real details.
+  - **Visual Engine**: pure-code **3D Studio Motion** (`$0`, zero AI image generation cost, no GPU/WebGL driver overhead) — renders studio-lit 3D isometric scenes (`hook`, `architecture`, `steps`/`proof`, `compare`, `chart`, `example`) on a dedicated high-DPI Canvas (`#stage-canvas`, `dpr <= 1.5`) with softbox directional linear-gradient shading, specular rim highlights, contact shadows, continuous `smoothActive` / `easeSpring` / `easeOutQuint` motion (zero 1-frame snapping), beveled prisms, orbiting micro-cubes, and animated energy pulses — **zero text overlapping 3D art**.
+  - **Quick Settings**: aspect ratio (`9:16`, `1:1`, `16:9`), **Voiceover (Cloud TTS)** HD MultilingualNeural selector plus broadcast-labeled **TTS API** MC/storytelling presets (`onyx` MC Trầm Ấm, `echo` MC Lịch sử/Tài liệu, `fable` Kể chuyện, `alloy`, `nova`, `coral`), **Preview** live audio button, **Voice API** shortcut button (opens the unified **API Provider Settings** modal straight on the **TTS** tab), **Background Music** (`Cinematic`, `Upbeat`, `Off`), and compact **MP3** upload button.
+  - **Collapsible Advanced settings**: duration (`15s` / `30s` / `45s` / `60s`, default `45s` fast-paced 8-scene documentary mode; 6-scene mode below `30s`), frame rate (`30 fps` default for silky motion, `24 fps` optional fast draft), voice speed (`1.0×` default natural MC cadence / `1.06×` / `1.12×`), output folder picker, and runtime status badges (`Chromium`, `FFmpeg`, `TTS`).
+  - Sticky footer: primary **Create Video** (chains script → 3D Studio Motion build → broadcast-mastered voiceover + SFX + BGM → MP4) and secondary **Script only** (drafts script and opens the **Storyboard** tab).
+- **Light 3D Studio + Stickman Engine**: clean 3-zone `#faf9f6` warm alabaster layout with **no top timeline bar and no bottom subtitles**, dedicated studio-lit 3D Viewport, soft pastel ambient glows, subtle 44px grid, floating sparkles, clean chart unit formatting, and a dedicated **animated Stickman narrator** dock (`shock`, `point`, `compare`, `think`, `celebrate`, `wave` poses with blinking, talking mouth, hop-in entrance & props) that never overlaps 3D scenes or text. Includes broadcast MC vocal mastering (warm chest EQ at `145 Hz`, presence boost, gentle de-ess, compression), warm cinematic documentary underscore, automatic FFmpeg silence trimming, and synced FFmpeg SFX (`impact`, `whoosh`, `pop`, `tick`, `chime`, `ding`).
 - **Right stage (4 tabs)**:
   - **Video** — rendered MP4 player (selected automatically when finished).
   - **Preview** — interactive live iframe with Play/Pause, timeline scrubber, and scene jump chips.
-  - **Storyboard** — editable scene cards (`Title`, `Caption`, `Voiceover`), **+ Add scene**, and **Apply & Render**.
+  - **Storyboard** — editable scene cards with `layout` badges (`Title`, `Caption`, `Voiceover`), **+ Add scene**, and **Apply & Render**.
   - **Code** — editable `scene.js` with **Save & Reload**.
-  - Live step progress banner (`1/3 Writing script…` → `2/3 Building scenes…` → `3/3 Rendering MP4…`) and inline error banner.
+  - Live step progress banner (`1/3 Writing MC script…` → `2/3 Building 3D Studio Motion…` → `3/3 Rendering MP4…`) and inline error banner.
 
 ## Activity & Run View
 

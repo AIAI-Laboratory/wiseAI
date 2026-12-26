@@ -1,4 +1,4 @@
-"""Tests for the Stickman Whiteboard Video engine, SFX mixer, API routes, and workflow node."""
+"""Tests for the pure-code 3D Studio Motion video engine, SFX mixer, API routes, and workflow node."""
 
 from __future__ import annotations
 
@@ -79,26 +79,71 @@ class Video3DEngineTests(unittest.TestCase):
         self.assertEqual(scenes[0]["start"], 0.0)
         self.assertEqual(scenes[-1]["end"], 8.0)
 
+    def test_normalize_style_maps_legacy_and_hybrid(self) -> None:
+        self.assertEqual(video3d.DEFAULT_STYLE, "editorial")
+        self.assertEqual(video3d.normalize_style("stickman_light"), "editorial")
+        self.assertEqual(video3d.normalize_style("unknown"), "editorial")
+        self.assertEqual(video3d.normalize_style(None), "editorial")
+        self.assertEqual(video3d.normalize_style("hybrid"), "editorial")
+
     def test_write_scene_workspace_copies_assets_and_manifest(self) -> None:
         img = self._make_png("product.png", (300, 150))
         ws = video3d.workspace_dir("proj1")
         video3d.write_scene_workspace(
             ws,
             code=_sample_scene_js(),
-            settings={"width": 720, "height": 1280, "fps": 24, "frames": 96, "style": "stickman_light"},
-            scenes=[{"index": 1, "title": "Intro", "start": 0, "end": 4}],
+            settings={"width": 720, "height": 1280, "fps": 24, "frames": 96, "style": "editorial"},
+            scenes=[{"index": 1, "title": "Intro", "layout": "hook", "start": 0, "end": 4, "imageKey": "img_0"}],
             asset_paths=[img],
         )
         self.assertTrue((ws / "case" / "index.html").is_file())
         self.assertTrue((ws / "case" / "scene.js").is_file())
         self.assertTrue((ws / "assets" / "img_0.png").is_file())
+        html = (ws / "case" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn('id="topbar"', html)
+        self.assertNotIn('id="caption-wrap"', html)
+        self.assertNotIn('id="hybrid-layer"', html)
+        self.assertNotIn(".visual-frame", html)
+        self.assertNotIn(".visual-kb-img", html)
+        self.assertIn("#faf9f6", html)
+        self.assertIn('id="stage-canvas"', html)
+        self.assertIn('id="svg-stage"', html)
+        self.assertIn('id="stickman-dock"', html)
+        self.assertIn("hook-burst", html)
         host_js = (ws / "case" / "host.js").read_text(encoding="utf-8")
-        self.assertIn("../vendor/three.module.js", host_js)
-        self.assertIn("sketchRect", host_js)
-        self.assertNotIn("wbRough", host_js)
-        self.assertIn("drawMarkerTip", host_js)
-        self.assertIn("drawMarqueeCursor", host_js)
-        self.assertIn("sc.words", host_js)
+        self.assertIn("render3DScene", host_js)
+        self.assertIn("animateSceneSvg", host_js)
+        self.assertIn("drawIsoBox", host_js)
+        self.assertIn("render3DHook", host_js)
+        self.assertIn("render3DArchitecture", host_js)
+        self.assertIn("render3DSteps", host_js)
+        self.assertIn("render3DCompare", host_js)
+        self.assertIn("render3DChart", host_js)
+        self.assertIn("render3DExample", host_js)
+        self.assertIn("renderStickman", host_js)
+        self.assertNotIn("renderVisualFrame", host_js)
+        self.assertNotIn("resolveSceneImage", host_js)
+        self.assertNotIn("updateCaption", host_js)
+        self.assertIn('"key": "img_0"', host_js)
+
+    def test_sanitize_scene_svg_strips_scripts_and_keeps_anim(self) -> None:
+        dirty = (
+            '<svg viewBox="0 0 600 400" onload="alert(1)">'
+            "<script>alert(2)</script>"
+            "<foreignObject><div>bad</div></foreignObject>"
+            '<image href="https://evil.test/x.png"/>'
+            '<g data-anim="steam"><path d="M10 10 C 12 0, 18 0, 20 -10"/></g>'
+            "</svg>"
+        )
+        clean = video3d.sanitize_scene_svg(dirty)
+        self.assertTrue(clean.startswith("<svg"))
+        self.assertTrue(clean.endswith("</svg>"))
+        self.assertIn('data-anim="steam"', clean)
+        self.assertNotIn("<script", clean)
+        self.assertNotIn("onload=", clean)
+        self.assertNotIn("foreignObject", clean)
+        self.assertNotIn("<image", clean)
+        self.assertEqual(video3d.sanitize_scene_svg("<div>not svg</div>"), "")
 
     def test_build_and_validate_uses_whiteboard_without_llm(self) -> None:
         calls = 0
@@ -134,15 +179,20 @@ class Video3DEngineTests(unittest.TestCase):
         with TestClient(main.app, base_url="http://127.0.0.1:8989") as client:
             presets = client.get("/api/video3d/presets")
             self.assertEqual(presets.status_code, 200)
-            self.assertEqual(len(presets.json()["presets"]), 1)
-            self.assertEqual(presets.json()["presets"][0]["id"], "stickman_light")
+            preset_ids = [p["id"] for p in presets.json()["presets"]]
+            self.assertEqual(preset_ids, ["editorial"])
             self.assertTrue(any(v["id"] == "en-US-AndrewMultilingualNeural" for v in presets.json()["voices"]))
             self.assertIn("ttsAvailable", presets.json())
 
-            created = client.post("/api/video3d", json={"name": "Demo Whiteboard", "idea": "1% habit rule"})
+            created = client.post("/api/video3d", json={"name": "Demo Editorial", "idea": "1% habit rule"})
             self.assertEqual(created.status_code, 201)
             pid = created.json()["id"]
-            self.assertEqual(created.json()["style"], "stickman_light")
+            self.assertEqual(created.json()["style"], "editorial")
+
+            # Legacy style id normalizes cleanly to editorial.
+            legacy = client.patch(f"/api/video3d/{pid}", json={"style": "stickman_light"})
+            self.assertEqual(legacy.status_code, 200)
+            self.assertEqual(legacy.json()["style"], "editorial")
 
             mock_script = json.dumps(
                 {
@@ -186,6 +236,10 @@ class Video3DEngineTests(unittest.TestCase):
 
             traversal = client.get(f"/api/video3d/{pid}/scene/../../app/studio.db")
             self.assertIn(traversal.status_code, (403, 404))
+
+            # Hybrid AI visuals route was removed in favor of pure-code 3D Studio Motion.
+            removed_visuals = client.post(f"/api/video3d/{pid}/visuals")
+            self.assertIn(removed_visuals.status_code, (404, 405))
 
             ws_path = video3d.workspace_dir(pid)
             self.assertTrue(ws_path.is_dir())
@@ -275,10 +329,12 @@ class Video3DEngineTests(unittest.TestCase):
         result = tts.generate_sfx_track(
             [
                 {"index": 1, "start": 0.0, "end": 3.0, "layout": "hook"},
-                {"index": 2, "start": 3.0, "end": 6.0, "layout": "example", "items": [{"label": "A"}, {"label": "B"}]},
-                {"index": 3, "start": 6.0, "end": 9.0, "layout": "proof"},
+                {"index": 2, "start": 3.0, "end": 6.0, "layout": "architecture", "items": [{"label": "A"}, {"label": "B"}]},
+                {"index": 3, "start": 6.0, "end": 9.0, "layout": "steps", "items": [{"label": "1"}, {"label": "2"}]},
+                {"index": 4, "start": 9.0, "end": 12.0, "layout": "compare", "items": [{"label": "Old"}, {"label": "New"}]},
+                {"index": 5, "start": 12.0, "end": 15.0, "layout": "chart", "items": [{"label": "X", "value": 80}]},
             ],
-            9.0,
+            15.0,
             sfx_out,
         )
         self.assertIsNotNone(result)

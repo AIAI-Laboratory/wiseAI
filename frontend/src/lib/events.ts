@@ -1,28 +1,32 @@
-// Live state from the server-sent event stream: engine status, runs, node progress and previews.
+// Live state from the server-sent event stream: provider status, runs, node progress and folders.
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { api, type EngineStatus, type NodeState, type RunDetail, type RunSummary } from "./api";
+import { api, type NodeState, type ProviderStatus, type RunDetail, type RunSummary } from "./api";
 
 type NodeEvent = { runId: string; nodeId: string } & Partial<NodeState>;
 
 interface LiveState {
   connected: boolean;
-  engine: EngineStatus | null;
+  provider: ProviderStatus | null;
+  providerModalOpen: boolean;
   runs: Record<string, RunSummary>;
   nodes: Record<string, Record<string, Partial<NodeState>>>;
   previews: Record<string, string>;
   folderVersion: Record<string, number>;
   setRuns: (runs: RunSummary[]) => void;
+  setProviderModalOpen: (open: boolean) => void;
 }
 
 export const useLive = create<LiveState>((set) => ({
   connected: false,
-  engine: null,
+  provider: null,
+  providerModalOpen: false,
   runs: {},
   nodes: {},
   previews: {},
   folderVersion: {},
   setRuns: (list) => set({ runs: Object.fromEntries(list.map((r) => [r.id, r])) }),
+  setProviderModalOpen: (open) => set({ providerModalOpen: open }),
 }));
 
 const isActive = (r: RunSummary) => r.status === "queued" || r.status === "running";
@@ -32,7 +36,7 @@ let source: EventSource | null = null;
 async function refresh() {
   try {
     const [status, runs] = await Promise.all([api.status(), api.runs()]);
-    useLive.setState({ engine: status.engine });
+    useLive.setState({ provider: status.provider });
     useLive.getState().setRuns(runs);
   } catch {
     /* the stream reconnects and refreshes again */
@@ -49,7 +53,7 @@ export function startEvents() {
   };
   source.onerror = () => useLive.setState({ connected: false });
 
-  source.addEventListener("engine", (e) => useLive.setState({ engine: JSON.parse((e as MessageEvent).data) }));
+  source.addEventListener("provider", (e) => useLive.setState({ provider: JSON.parse((e as MessageEvent).data) }));
   source.addEventListener("run", (e) => {
     const run: RunSummary = JSON.parse((e as MessageEvent).data);
     useLive.setState((s) => ({ runs: { ...s.runs, [run.id]: run } }));
@@ -70,7 +74,6 @@ export function startEvents() {
   });
 }
 
-/** Runs newest first. */
 export function useRunList(): RunSummary[] {
   const runs = useLive((s) => s.runs);
   return Object.values(runs).sort((a, b) => b.createdAt - a.createdAt);
@@ -84,12 +87,10 @@ export function usePreview(runId: string | undefined, nodeId: string | undefined
   return useLive((s) => (runId && nodeId ? s.previews[`${runId}:${nodeId}`] : undefined));
 }
 
-/** Changes whenever images are added to or removed from a folder. */
 export function useFolderVersion(path: string | null | undefined): number {
   return useLive((s) => (path ? s.folderVersion[path] ?? 0 : 0));
 }
 
-/** Full run detail kept live: the fetched snapshot merged with streamed run and node events. */
 export function useRun(runId: string | undefined): { run: RunDetail | null; error: string | null } {
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -110,7 +111,6 @@ export function useRun(runId: string | undefined): { run: RunDetail | null; erro
     };
   }, [runId]);
 
-  // Re-fetch once when the run finishes so outputs and final states are complete.
   const finished = summary && !isActive(summary);
   useEffect(() => {
     if (runId && finished) api.run(runId).then(setDetail).catch(() => undefined);

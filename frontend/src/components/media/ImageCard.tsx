@@ -41,13 +41,13 @@ export function ImageCard({ src, preview, state, step = 0, steps = 0, error, rat
             {state === "waiting" ? "Waiting for inputs" : "In queue"}
           </div>
         )}
-        {running && !preview && !steps && (
+        {running && !preview && (
           <div className={s.placeholder}>
             <ProgressRing size={30} />
-            Preparing…
+            {stepLabel(step, steps)}
           </div>
         )}
-        {running && (
+        {running && preview && (
           <div className={s.status}>
             <ProgressRing size={18} stroke={2.5} value={sampling ? step / steps : undefined} />
             {stepLabel(step, steps)}
@@ -66,12 +66,9 @@ export function ImageCard({ src, preview, state, step = 0, steps = 0, error, rat
   );
 }
 
-/**
- * What a running image is doing: "Preparing…" before the first step (loading models, reading inputs),
- * "Step 12 of 28" while sampling, "Finishing…" once every step is done (decoding and saving).
- */
+/** Indeterminate status label for API-backed generation. */
 export function stepLabel(step: number, steps: number): string {
-  if (!steps || step <= 0) return "Preparing…";
+  if (!steps || step <= 0) return "Generating…";
   if (step >= steps) return "Finishing…";
   return `Step ${step} of ${steps}`;
 }

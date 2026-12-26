@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
-import { Activity, Check, Images, Monitor, Moon, Sparkles, Sun, Workflow } from "lucide-react";
+import { Activity, Check, Images, Monitor, Moon, Settings2, Sparkles, Sun, Workflow } from "lucide-react";
 import { api, type Status } from "../lib/api";
 import { useActiveCount, useLive } from "../lib/events";
 import { applyTheme, loadTheme, type Theme } from "../lib/prefs";
-import { IconButton, Popover, cx, usePopover } from "./ui";
+import { ProviderModal } from "./ProviderModal";
+import { Button, IconButton, Popover, cx, usePopover } from "./ui";
 import s from "./Shell.module.css";
 
 const NAV = [
@@ -26,9 +27,9 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className={s.shell}>
       <nav className={s.rail} aria-label="Main">
-        <div className={s.logo} aria-hidden>
-          <Sparkles size={20} />
-        </div>
+        <NavLink to="/" className={s.logo} title="WiseAI Studio" aria-label="WiseAI Studio">
+          <img src="/brand/avatar.png" alt="WiseAI Studio" />
+        </NavLink>
         {NAV.map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end} className={({ isActive }) => cx(s.item, isActive && s.active)}>
             <Icon size={20} strokeWidth={1.9} />
@@ -37,7 +38,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </NavLink>
         ))}
         <div className={s.spacer} />
-        <EngineIndicator />
+        <ProviderIndicator />
         <ThemeSwitch />
       </nav>
       <main className={s.main}>{children}</main>
@@ -98,9 +99,12 @@ function ThemeSwitch() {
   );
 }
 
-function EngineIndicator() {
-  const engine = useLive((st) => st.engine);
+function ProviderIndicator() {
+  const provider = useLive((st) => st.provider);
   const connected = useLive((st) => st.connected);
+  const modalOpen = useLive((st) => st.providerModalOpen);
+  const setModalOpen = useLive((st) => st.setProviderModalOpen);
+  const active = useActiveCount();
   const pop = usePopover();
   const [status, setStatus] = useState<Status | null>(null);
 
@@ -108,52 +112,69 @@ function EngineIndicator() {
     if (pop.open) api.status().then(setStatus).catch(() => setStatus(null));
   }, [pop.open]);
 
-  const online = connected && engine?.online;
-  const busy = online && (engine?.queue ?? 0) > 0;
-  const label = !connected ? "App offline" : !online ? "Engine offline" : busy ? "Generating" : "Engine ready";
-  const models = status?.models;
+  const info = status?.provider ?? provider;
+  const configured = connected && info?.configured === true;
+  const busy = configured && active > 0;
+  const label = !connected ? "App offline" : !configured ? "API key not configured" : busy ? "Generating" : "API ready";
 
   return (
     <>
       <button ref={pop.anchor} className={s.engineButton} onClick={pop.toggle} aria-label={label} title={label}>
-        <span className={cx(s.dot, busy ? s.busy : online ? s.online : s.offline)} />
+        <span className={cx(s.dot, busy ? s.busy : configured ? s.online : s.offline)} />
+        <span>API</span>
       </button>
-      <Popover anchor={pop.anchor} open={pop.open} onClose={pop.close} placement="top-start" width={300}>
+      <Popover anchor={pop.anchor} open={pop.open} onClose={pop.close} placement="top-start" width={310}>
         <div className={s.enginePanel}>
           <div className={s.engineTitle}>
-            <span className={cx(s.dot, busy ? s.busy : online ? s.online : s.offline)} />
+            <span className={cx(s.dot, busy ? s.busy : configured ? s.online : s.offline)} />
             {label}
           </div>
-          {online ? (
-            <div>
-              Qwen-Image 2.1 on this Mac ({engine?.device === "mps" ? "Apple GPU" : engine?.device}).{" "}
-              {engine?.queue ? `${engine.queue} in the queue.` : "Nothing in the queue."}
-            </div>
+          {!connected ? (
+            <div>Can&apos;t reach the local server.</div>
+          ) : !configured ? (
+            <div>Configure your API key, base URL, and models to start generating.</div>
           ) : (
-            <>
-              <div>{connected ? "The local engine is not running. Start it from the project folder:" : "Can't reach the app."}</div>
-              <div className={s.fix}>./studio start</div>
-            </>
-          )}
-          {models && (
-            <div>
-              {(
-                [
-                  ["Image model", models.generator],
-                  ["Text encoder", models.textEncoder],
-                  ["VAE", models.vae],
-                  ["Prompt improver", models.enhancerT2I && models.enhancerI2I],
-                ] as const
-              ).map(([name, ok]) => (
-                <div key={name} className={s.modelRow}>
-                  <span>{name}</span>
-                  <span className={ok ? s.ok : s.missing}>{ok ? "Ready" : "Missing"}</span>
+            <div className={s.models}>
+              <div className={s.modelRow}>
+                <span>Mode</span>
+                <span className={s.ok}>{info?.providerMode}</span>
+              </div>
+              <div className={s.modelRow}>
+                <span>Image</span>
+                <span className={s.monoVal}>{info?.imageModel}</span>
+              </div>
+              {info?.imageEditModel && (
+                <div className={s.modelRow}>
+                  <span>Edit</span>
+                  <span className={s.monoVal}>{info.imageEditModel}</span>
                 </div>
-              ))}
+              )}
+              <div className={s.modelRow}>
+                <span>Text</span>
+                <span className={s.monoVal}>{info?.textModel}</span>
+              </div>
+              {info?.apiKeyPreview && (
+                <div className={s.modelRow}>
+                  <span>Key</span>
+                  <span className={s.monoVal}>{info.apiKeyPreview}</span>
+                </div>
+              )}
             </div>
           )}
+          <Button
+            size="sm"
+            variant={configured ? "secondary" : "primary"}
+            icon={<Settings2 size={14} />}
+            onClick={() => {
+              pop.close();
+              setModalOpen(true);
+            }}
+          >
+            Configure API…
+          </Button>
         </div>
       </Popover>
+      <ProviderModal open={modalOpen} onClose={() => setModalOpen(false)} />
     </>
   );
 }

@@ -1,19 +1,9 @@
-// Typed client for the Image Studio API (see docs/changes/2026-09-28-image-studio/spec.md).
+// Typed client for the WiseAI Studio API.
 
-export type Aspect = "auto" | "1:1" | "4:3" | "3:4" | "3:2" | "2:3" | "16:9" | "9:16";
+export type Aspect = "auto" | "1:1" | "4:3" | "3:4" | "4:5" | "3:2" | "2:3" | "16:9" | "9:16";
 export type Size = "1k" | "2k";
 export type Quality = "fast" | "standard" | "best";
-export type RefDetail = "standard" | "high" | "original";
-
-export interface Advanced {
-  seed: number | null;
-  negative: string;
-  cfg: number | null;
-  steps: number | null;
-  sampler: string;
-  scheduler: string;
-  refDetail: RefDetail;
-}
+export type ProviderMode = "auto" | "openai" | "gemini" | "openrouter" | "azure" | "custom_openai";
 
 export interface GenerateSettings {
   aspect: Aspect;
@@ -21,18 +11,10 @@ export interface GenerateSettings {
   quality: Quality;
   count: number;
   transparent: boolean;
-  advanced: Advanced;
+  avoid: string;
+  /** Kept optional for reading legacy workflow snapshots saved before Custom API migration. */
+  advanced?: { negative?: string };
 }
-
-export const defaultAdvanced: Advanced = {
-  seed: null,
-  negative: "",
-  cfg: null,
-  steps: null,
-  sampler: "euler",
-  scheduler: "simple",
-  refDetail: "standard",
-};
 
 export const defaultSettings: GenerateSettings = {
   aspect: "auto",
@@ -40,7 +22,7 @@ export const defaultSettings: GenerateSettings = {
   quality: "standard",
   count: 1,
   transparent: false,
-  advanced: defaultAdvanced,
+  avoid: "",
 };
 
 export interface Asset {
@@ -89,14 +71,14 @@ export interface FolderImage {
 export interface StudioMeta {
   kind?: "generate" | "removeBackground";
   prompt?: string;
+  avoid?: string;
   negative?: string;
-  seed?: number;
-  steps?: number;
-  cfg?: number;
+  quality?: Quality;
+  aspect?: Aspect;
+  size?: Size;
+  variation?: number;
   width?: number;
   height?: number;
-  sampler?: string;
-  scheduler?: string;
   transparent?: boolean;
   inputs?: string[];
   model?: string;
@@ -113,29 +95,72 @@ export interface FileInfo {
   meta: StudioMeta | null;
 }
 
-export interface EngineStatus {
-  online: boolean;
-  device: string | null;
-  queue: number;
-  version: string | null;
-  error: string | null;
+export interface ProviderStatus {
+  configured: boolean;
+  hasStoredKey: boolean;
+  hasEnvKey: boolean;
+  apiKeyPreview: string;
+  providerMode: ProviderMode;
+  apiBase: string;
+  imageModel: string;
+  imageEditModel: string;
+  textModel: string;
+  multiImageEdit: boolean;
+  maxConcurrency: number;
+}
+
+export interface ProviderSettingsPatch {
+  providerMode?: ProviderMode;
+  apiBase?: string;
+  apiKey?: string;
+  clearApiKey?: boolean;
+  imageModel?: string;
+  imageEditModel?: string;
+  textModel?: string;
+  multiImageEdit?: boolean;
+  maxConcurrency?: number;
+}
+
+export interface ProviderModels {
+  imageModels: string[];
+  textModels: string[];
+  allModels: string[];
+  total: number;
+  endpoint?: string;
+}
+
+export interface ProviderTestResult {
+  ok: boolean;
+  kind?: "text" | "image";
+  model: string;
+  bytes?: number;
+}
+
+export interface SettingsResponse {
+  defaultFolder: string;
+  provider: ProviderStatus;
 }
 
 export interface Status {
-  engine: EngineStatus;
-  models: { generator: boolean; textEncoder: boolean; vae: boolean; enhancerT2I: boolean; enhancerI2I: boolean };
+  provider: ProviderStatus;
   defaultFolder: string;
-}
-
-/** Sampler and scheduler names the engine actually offers (from its KSampler definition). */
-export interface Options {
-  samplers: string[];
-  schedulers: string[];
 }
 
 // ---- Graph (shared by workflows and runs; the same shape React Flow uses) ----
 /** "note" is a sticky note on the canvas; it never runs and has no connections. */
-export type NodeType = "image" | "generate" | "removeBackground" | "note";
+export type NodeType = "image" | "kol" | "product" | "generate" | "removeBackground" | "promptPlan" | "note";
+
+export interface MultiRefNodeData {
+  assets: string[];
+  notes?: string;
+}
+
+export interface PromptPlanNodeData {
+  prompt: string;
+  styleFormat: string;
+  count: number;
+  inputs: string[];
+}
 
 export type NoteColor = "yellow" | "blue" | "green" | "pink" | "gray";
 
@@ -161,7 +186,7 @@ export interface RemoveBackgroundNodeData {
   quality?: Quality;
 }
 
-export type NodeData = ImageNodeData | GenerateNodeData | RemoveBackgroundNodeData | NoteNodeData;
+export type NodeData = ImageNodeData | MultiRefNodeData | GenerateNodeData | RemoveBackgroundNodeData | PromptPlanNodeData | NoteNodeData;
 
 export interface GraphNode {
   id: string;
@@ -174,6 +199,8 @@ export interface GraphEdge {
   id: string;
   source: string;
   target: string;
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
 }
 
 export interface Graph {
@@ -220,7 +247,7 @@ export interface RunSummary {
   thumbs: string[];
   /** Up to 12 finished images, oldest first. */
   outputs: OutputImage[];
-  current: { nodeId: string; step: number; steps: number } | null;
+  current: { nodeId: string; nodeType?: NodeType; step: number; steps: number } | null;
 }
 
 export interface OutputImage {
@@ -238,6 +265,7 @@ export interface NodeState {
   steps: number;
   error: string | null;
   outputs: OutputImage[];
+  result?: string | null;
 }
 
 export interface RunDetail extends RunSummary {
@@ -248,8 +276,6 @@ export interface RunDetail extends RunSummary {
 
 export interface EnhanceResult {
   prompt: string;
-  aspect: Aspect | null;
-  matchImage: boolean;
 }
 
 export interface CreateRequest extends GenerateSettings {
@@ -291,8 +317,13 @@ const q = (params: Record<string, string | number | undefined>) => {
 
 export const api = {
   status: () => request<Status>("GET", "/api/status"),
-  settings: () => request<{ defaultFolder: string }>("GET", "/api/settings"),
-  saveSettings: (s: { defaultFolder: string }) => request<{ defaultFolder: string }>("PUT", "/api/settings", s),
+  settings: () => request<SettingsResponse>("GET", "/api/settings"),
+  saveSettings: (patch: { defaultFolder?: string; provider?: ProviderSettingsPatch }) =>
+    request<SettingsResponse>("PUT", "/api/settings", patch),
+  listProviderModels: (override?: { providerMode?: ProviderMode; apiBase?: string; apiKey?: string }) =>
+    request<ProviderModels>("POST", "/api/provider/models", override ?? {}),
+  testProvider: (kind: "text" | "image" = "text") =>
+    request<ProviderTestResult>("POST", "/api/provider/test", { kind }),
 
   listDir: (path?: string) => request<FsListing>("GET", `/api/fs?${q({ path })}`),
   makeDir: (parent: string, name: string) => request<{ path: string }>("POST", "/api/fs/folder", { parent, name }),
@@ -306,7 +337,6 @@ export const api = {
   /** Deletes an image into the app's own trash (kept 30 days); `restore` puts it back. */
   trash: (path: string) => request<{ id: string }>("POST", "/api/files/trash", { path }),
   restore: (id: string) => request<{ path: string }>("POST", "/api/files/restore", { id }),
-  options: () => request<Options>("GET", "/api/options"),
   fileInfo: (path: string) => request<FileInfo>("GET", `/api/files/info?${q({ path })}`),
 
   upload: (files: File[] | Blob[], meta?: Record<string, unknown>) => {
@@ -325,7 +355,7 @@ export const api = {
     request<EnhanceResult>("POST", "/api/enhance", { prompt, images }, signal),
 
   workflows: () => request<WorkflowSummary[]>("GET", "/api/workflows"),
-  createWorkflow: (body: { name?: string; graph?: Graph; folder?: string | null; starter?: "blank" | "combine" | "cutout" }) =>
+  createWorkflow: (body: { name?: string; graph?: Graph; folder?: string | null; starter?: "blank" | "combine" | "cutout" | "social_set" }) =>
     request<Workflow>("POST", "/api/workflows", body),
   workflow: (id: string) => request<Workflow>("GET", `/api/workflows/${id}`),
   saveWorkflow: (id: string, patch: { name?: string; graph?: Graph; folder?: string | null }) =>
@@ -342,6 +372,7 @@ export const api = {
   /** Starts the run's own graph again: `fresh` makes every image anew; otherwise finished images are kept. */
   retryRun: (id: string, fresh = false) => request<{ runId: string }>("POST", `/api/runs/${id}/retry`, { fresh }),
   deleteRun: (id: string) => request<void>("DELETE", `/api/runs/${id}`),
+  clearFinishedRuns: () => request<{ deleted: number }>("DELETE", "/api/runs"),
 };
 
 export const fileUrl = (path: string) => `/api/file?${q({ path })}`;

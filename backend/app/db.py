@@ -1,4 +1,5 @@
 """SQLite storage. One connection, used from the event loop thread; every call is short."""
+
 import json
 import secrets
 import sqlite3
@@ -24,11 +25,10 @@ CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, workflow_id TEXT, name TEXT NOT NULL, graph TEXT NOT NULL,
   folder TEXT NOT NULL, status TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0,
   created_at REAL NOT NULL, started_at REAL, finished_at REAL, error TEXT);
-CREATE INDEX IF NOT EXISTS runs_workflow ON runs(workflow_id, created_at);
 CREATE TABLE IF NOT EXISTS run_nodes (
   run_id TEXT NOT NULL, node_id TEXT NOT NULL, status TEXT NOT NULL, progress REAL NOT NULL DEFAULT 0,
   step INTEGER NOT NULL DEFAULT 0, steps INTEGER NOT NULL DEFAULT 0, outputs TEXT NOT NULL DEFAULT '[]',
-  error TEXT, started_at REAL, finished_at REAL, PRIMARY KEY (run_id, node_id));
+  error TEXT, result TEXT, started_at REAL, finished_at REAL, PRIMARY KEY (run_id, node_id));
 CREATE TABLE IF NOT EXISTS trash (
   id TEXT PRIMARY KEY, original_path TEXT NOT NULL, trash_path TEXT NOT NULL, created_at REAL NOT NULL);
 """
@@ -47,8 +47,19 @@ def init() -> None:
     _conn = sqlite3.connect(config.DB_PATH, check_same_thread=False, isolation_level=None)
     _conn.row_factory = sqlite3.Row
     _conn.execute("PRAGMA journal_mode=WAL")
+    _conn.execute("PRAGMA synchronous=NORMAL")
+    _conn.execute("PRAGMA temp_store=MEMORY")
+    _conn.execute("PRAGMA busy_timeout=5000")
     _conn.execute("PRAGMA foreign_keys=ON")
     _conn.executescript(SCHEMA)
+    # Safe migration for databases that previously dropped runs.workflow_id.
+    run_columns = {row["name"] for row in _conn.execute("PRAGMA table_info(runs)")}
+    if "workflow_id" not in run_columns:
+        _conn.execute("ALTER TABLE runs ADD COLUMN workflow_id TEXT")
+    _conn.execute("CREATE INDEX IF NOT EXISTS runs_workflow ON runs(workflow_id, created_at)")
+    node_columns = {row["name"] for row in _conn.execute("PRAGMA table_info(run_nodes)")}
+    if "result" not in node_columns:
+        _conn.execute("ALTER TABLE run_nodes ADD COLUMN result TEXT")
 
 
 def execute(sql: str, params: tuple | dict = ()) -> sqlite3.Cursor:
@@ -73,8 +84,7 @@ def get_setting(key: str, default: Any = None) -> Any:
 
 
 def set_setting(key: str, value: Any) -> None:
-    execute("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, json.dumps(value)))
+    execute("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, json.dumps(value)))
 
 
 # ---------- folders ----------
@@ -82,8 +92,10 @@ def upsert_folder(path: str, name: str, pinned: bool | None = None, touch: bool 
     now = time.time()
     row = one("SELECT * FROM folders WHERE path = ?", (path,))
     if row is None:
-        execute("INSERT INTO folders(id, path, name, pinned, last_used_at, created_at) VALUES(?, ?, ?, ?, ?, ?)",
-                (new_id(), path, name, int(bool(pinned)), now, now))
+        execute(
+            "INSERT INTO folders(id, path, name, pinned, last_used_at, created_at) VALUES(?, ?, ?, ?, ?, ?)",
+            (new_id(), path, name, int(bool(pinned)), now, now),
+        )
     else:
         if pinned is not None:
             execute("UPDATE folders SET pinned = ? WHERE id = ?", (int(pinned), row["id"]))
@@ -95,8 +107,10 @@ def upsert_folder(path: str, name: str, pinned: bool | None = None, touch: bool 
 # ---------- assets ----------
 def insert_asset(path: str, kind: str, width: int, height: int, has_alpha: bool, meta: dict | None = None) -> dict[str, Any]:
     asset_id = new_id()
-    execute("INSERT INTO assets(id, path, kind, width, height, has_alpha, created_at, meta) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
-            (asset_id, path, kind, width, height, int(has_alpha), time.time(), json.dumps(meta or {})))
+    execute(
+        "INSERT INTO assets(id, path, kind, width, height, has_alpha, created_at, meta) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+        (asset_id, path, kind, width, height, int(has_alpha), time.time(), json.dumps(meta or {})),
+    )
     return get_asset(asset_id)  # type: ignore[return-value]
 
 
@@ -109,8 +123,9 @@ def get_asset(asset_id: str) -> dict[str, Any] | None:
 
 def find_upload(sha256: str) -> dict[str, Any] | None:
     """The newest upload with exactly these bytes, so the same picture isn't stored twice."""
-    row = one("SELECT id FROM assets WHERE kind = 'upload' AND json_extract(meta, '$.sha256') = ? ORDER BY created_at DESC LIMIT 1",
-              (sha256,))
+    row = one(
+        "SELECT id FROM assets WHERE kind = 'upload' AND json_extract(meta, '$.sha256') = ? ORDER BY created_at DESC LIMIT 1", (sha256,)
+    )
     return get_asset(row["id"]) if row else None
 
 

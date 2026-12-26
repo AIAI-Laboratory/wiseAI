@@ -1,5 +1,7 @@
 """Mac folders and image files: safe paths, listings, thumbnails, saving results, the app trash."""
+
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -15,32 +17,53 @@ from PIL.PngImagePlugin import PngInfo
 from pillow_heif import register_heif_opener
 
 from . import config, db
-from .graphs import EngineInput
 
 Image.MAX_IMAGE_PIXELS = 400_000_000  # large photos are fine; this only guards against decompression bombs
 register_heif_opener()  # iPhone photos (HEIC)
 ALPHA_OPAQUE = 250  # alpha at or above this counts as opaque
 # macOS packages look like folders but must not be browsed into or saved in.
-PACKAGE_SUFFIXES = {".photoslibrary", ".app", ".bundle", ".framework", ".plugin", ".kext", ".musiclibrary", ".tvlibrary",
-                    ".imovielibrary", ".fcpbundle", ".logicx", ".band", ".pkg", ".lrlibrary", ".aplibrary", ".theater",
-                    ".dvdmedia", ".rtfd", ".xcodeproj", ".xcworkspace"}
+PACKAGE_SUFFIXES = {
+    ".photoslibrary",
+    ".app",
+    ".bundle",
+    ".framework",
+    ".plugin",
+    ".kext",
+    ".musiclibrary",
+    ".tvlibrary",
+    ".imovielibrary",
+    ".fcpbundle",
+    ".logicx",
+    ".band",
+    ".pkg",
+    ".lrlibrary",
+    ".aplibrary",
+    ".theater",
+    ".dvdmedia",
+    ".rtfd",
+    ".xcodeproj",
+    ".xcworkspace",
+}
 
 
 # ---------- safe paths ----------
 def _app_data(p: Path) -> bool:
-    """Inside Image Studio's own runtime or data folder (uploads, thumbnails, trash, engine files)."""
+    """Inside WiseAI Studio's own runtime or data folder (uploads, thumbnails, trash)."""
     return any(p == base or base in p.parents for base in (config.RUNTIME_DIR.resolve(), config.APP_DIR.resolve()))
 
 
 def is_allowed(p: Path) -> bool:
-    """Home (except ~/Library and hidden folders) and mounted volumes; the app's own data can always be read."""
+    """Home (except ~/Library and hidden folders), configured ALLOWED_ROOTS, and mounted volumes; app data is always allowed."""
     if _app_data(p):
         return True
     home = config.HOME.resolve()
     if p == home or home in p.parents:
         parts = p.relative_to(home).parts
-        # casefold: the Mac's disk ignores case, so ~/LIBRARY is ~/Library
+        # casefold: macOS disks ignore case, so ~/LIBRARY is ~/Library
         return not (parts and parts[0].casefold() == "library") and not any(part.startswith(".") for part in parts)
+    for root in config.ALLOWED_ROOTS:
+        if p == root or root in p.parents:
+            return not any(part.startswith(".") for part in p.relative_to(root).parts)
     if config.VOLUMES_DIR in p.parents:
         return not any(part.startswith(".") for part in p.relative_to(config.VOLUMES_DIR).parts)
     return False
@@ -54,7 +77,7 @@ def safe_path(raw: str | None, must_exist: bool = True) -> Path:
         raise HTTPException(400, "Use a full path")
     resolved = p.resolve()
     if not is_allowed(resolved):
-        raise HTTPException(403, "Image Studio can't use that location")
+        raise HTTPException(403, "WiseAI Studio can't use that location")
     if must_exist and not resolved.exists():
         raise HTTPException(404, "That file or folder no longer exists")
     return resolved
@@ -71,7 +94,7 @@ def safe_dest(raw: str | None) -> Path:
     """A folder images may be saved in (it may not exist yet): allowed, and outside the app's own data."""
     p = safe_path(raw, must_exist=False)
     if _app_data(p):
-        raise HTTPException(403, "Choose a folder outside Image Studio's own data")
+        raise HTTPException(403, "Choose a folder outside WiseAI Studio's own data")
     return p
 
 
@@ -93,10 +116,20 @@ def thumb_url(path: str | Path) -> str:
 # ---------- browsing ----------
 def places(default_folder: str) -> list[dict]:
     home = config.HOME.resolve()
-    items = [("Home", home, "home"), ("Desktop", home / "Desktop", "desktop"), ("Documents", home / "Documents", "documents"),
-             ("Downloads", home / "Downloads", "downloads"), ("Pictures", home / "Pictures", "pictures"),
-             ("Image Studio", Path(default_folder), "studio")]
+    items = [
+        ("Home", home, "home"),
+        ("Desktop", home / "Desktop", "desktop"),
+        ("Documents", home / "Documents", "documents"),
+        ("Downloads", home / "Downloads", "downloads"),
+        ("Pictures", home / "Pictures", "pictures"),
+        ("WiseAI Studio", Path(default_folder), "studio"),
+    ]
     out = [{"name": n, "path": str(p), "kind": k} for n, p, k in items if p.is_dir()]
+    seen = {item["path"] for item in out}
+    for root in config.ALLOWED_ROOTS:
+        if root.is_dir() and str(root) not in seen and is_allowed(root):
+            out.append({"name": root.name or str(root), "path": str(root), "kind": "volume"})
+            seen.add(str(root))
     if config.VOLUMES_DIR.is_dir():
         for v in sorted(config.VOLUMES_DIR.iterdir(), key=lambda x: x.name.casefold()):
             try:
@@ -111,6 +144,9 @@ def _base(p: Path) -> tuple[Path, str] | None:
     home = config.HOME.resolve()
     if p == home or home in p.parents:
         return home, "Home"
+    for root in config.ALLOWED_ROOTS:
+        if p == root or root in p.parents:
+            return root, root.name or str(root)
     if config.VOLUMES_DIR in p.parents:
         name = p.relative_to(config.VOLUMES_DIR).parts[0]
         return config.VOLUMES_DIR / name, name
@@ -123,8 +159,11 @@ def list_dir(raw: str | None, default_folder: str) -> dict:
     try:
         with os.scandir(p) as entries:
             for e in entries:
-                if (e.name.startswith(".") or Path(e.name).suffix.casefold() in PACKAGE_SUFFIXES
-                        or (p == config.HOME.resolve() and e.name.casefold() == "library")):
+                if (
+                    e.name.startswith(".")
+                    or Path(e.name).suffix.casefold() in PACKAGE_SUFFIXES
+                    or (p == config.HOME.resolve() and e.name.casefold() == "library")
+                ):
                     continue
                 try:
                     if not e.is_dir():
@@ -134,8 +173,8 @@ def list_dir(raw: str | None, default_folder: str) -> dict:
                     continue
                 if is_allowed(resolved):
                     dirs.append({"name": e.name, "path": str(resolved)})
-    except PermissionError:
-        raise HTTPException(403, "macOS didn't allow reading this folder")
+    except PermissionError as e:
+        raise HTTPException(403, "macOS didn't allow reading this folder") from e
     dirs.sort(key=lambda d: d["name"].casefold())
 
     base = _base(p)
@@ -149,8 +188,7 @@ def list_dir(raw: str | None, default_folder: str) -> dict:
             crumbs.append({"name": part, "path": str(current)})
         if p != root:
             parent = str(p.parent)
-    return {"path": str(p), "name": crumbs[-1]["name"], "parent": parent, "crumbs": crumbs, "dirs": dirs,
-            "places": places(default_folder)}
+    return {"path": str(p), "name": crumbs[-1]["name"], "parent": parent, "crumbs": crumbs, "dirs": dirs, "places": places(default_folder)}
 
 
 def make_dir(parent: str, name: str) -> str:
@@ -163,7 +201,7 @@ def make_dir(parent: str, name: str) -> str:
     try:
         target.mkdir()
     except OSError as e:
-        raise HTTPException(400, f"Couldn't create the folder: {e.strerror or e}")
+        raise HTTPException(400, f"Couldn't create the folder: {e.strerror or e}") from e
     return str(target)
 
 
@@ -198,7 +236,9 @@ def image_size(path: str, mtime: float) -> tuple[int | None, int | None]:
 
 def _has_alpha(im: Image.Image) -> bool:
     if im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info):
-        return im.convert("RGBA").getchannel("A").getextrema()[0] < ALPHA_OPAQUE
+        extrema = im.convert("RGBA").getchannel("A").getextrema()
+        low = extrema[0]
+        return isinstance(low, (int, float)) and low < ALPHA_OPAQUE
     return False
 
 
@@ -211,8 +251,8 @@ def _flatten(im: Image.Image) -> Image.Image:
 def open_image(path: Path) -> tuple[int, int, bool]:
     """Checks a file is a readable image; returns width, height and whether it has real transparency."""
     with Image.open(path) as im:
-        im = ImageOps.exif_transpose(im)
-        return im.width, im.height, _has_alpha(im)
+        img = ImageOps.exif_transpose(im)
+        return img.width, img.height, _has_alpha(img)
 
 
 # ---------- thumbnails ----------
@@ -223,33 +263,17 @@ def thumbnail(path: Path) -> Path:
     if not out.exists():
         config.THUMBS_DIR.mkdir(parents=True, exist_ok=True)
         with Image.open(path) as im:
-            im = ImageOps.exif_transpose(im)
-            im.thumbnail((512, 512), Image.Resampling.LANCZOS)
-            if im.mode not in ("RGB", "RGBA"):
-                im = im.convert("RGBA" if _has_alpha(im) else "RGB")
+            img = ImageOps.exif_transpose(im)
+            img.thumbnail((512, 512), Image.Resampling.LANCZOS)
+            if img.mode not in ("RGB", "RGBA"):
+                img = img.convert("RGBA" if _has_alpha(img) else "RGB")
             tmp = out.with_name(f"{key}.{uuid.uuid4().hex}.tmp")
-            im.save(tmp, "WEBP", quality=82, method=4)
+            img.save(tmp, "WEBP", quality=82, method=4)
             tmp.replace(out)
     return out
 
 
-# ---------- engine inputs and results ----------
-def prepare_input(src: Path, flatten: bool = False) -> tuple[EngineInput, Path]:
-    """Copies an image into the engine's input folder as PNG (orientation applied); returns it and its path."""
-    name = f"{config.INSTANCE}/{uuid.uuid4().hex}.png"
-    dest = config.ENGINE_INPUT_DIR / name
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    with Image.open(src) as im:
-        im = ImageOps.exif_transpose(im)
-        alpha = _has_alpha(im)
-        if alpha and flatten:
-            im, alpha = _flatten(im), False
-        elif im.mode not in ("RGB", "RGBA") or (im.mode == "RGBA" and not alpha):
-            im = im.convert("RGBA" if alpha else "RGB")
-        im.save(dest, "PNG", compress_level=1)
-        return EngineInput(name=name, has_alpha=alpha, pixels=im.width * im.height), dest
-
-
+# ---------- saving results ----------
 def unique_path(target: Path, separator: str = "-") -> Path:
     if not target.exists():
         return target
@@ -259,22 +283,28 @@ def unique_path(target: Path, separator: str = "-") -> Path:
     return candidate
 
 
-def save_result(src: Path, folder: Path, filename: str, meta: dict, keep_alpha: bool) -> tuple[Path, int, int, bool]:
-    """Writes an engine result as PNG with the settings in a 'studio' text chunk. Alpha is kept only when meaningful."""
+def save_result(src: Path | bytes, folder: Path, filename: str, meta: dict, keep_alpha: bool) -> tuple[Path, int, int, bool]:
+    """Writes a generated image as PNG with the settings in a 'studio' text chunk. Alpha is kept only when meaningful."""
     try:
         folder.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         raise OSError(f"Couldn't save in “{folder}”: {e.strerror or e}") from e
-    with Image.open(src) as im:
+    source = io.BytesIO(src) if isinstance(src, (bytes, bytearray)) else src
+    with Image.open(source) as im:
         im.load()
         alpha = keep_alpha and _has_alpha(im)
         out = im.convert("RGBA") if alpha else (_flatten(im) if im.mode in ("RGBA", "LA", "P") else im.convert("RGB"))
         meta = {**meta, "width": out.width, "height": out.height}
         info = PngInfo()
         info.add_text("studio", json.dumps(meta))
-        info.add_text("Software", f"Image Studio · {config.MODEL_LABEL}")
+        model_label = str(meta.get("model") or "Custom API")
+        info.add_text("Software", f"WiseAI Studio · {model_label}")
         target = unique_path(folder / filename)
-        out.save(target, "PNG", pnginfo=info, compress_level=6)
+        out.save(target, "PNG", pnginfo=info, compress_level=1)
+        try:
+            thumbnail(target)
+        except OSError:
+            pass
         return target, out.width, out.height, alpha
 
 
@@ -298,8 +328,8 @@ def convert_upload(p: Path) -> Path:
         return p
     target = p.with_suffix(".png")
     with Image.open(p) as im:
-        im = ImageOps.exif_transpose(im)
-        im.convert("RGBA" if _has_alpha(im) else "RGB").save(target, "PNG", compress_level=6)
+        img = ImageOps.exif_transpose(im)
+        img.convert("RGBA" if _has_alpha(img) else "RGB").save(target, "PNG", compress_level=6)
     p.unlink(missing_ok=True)
     return target
 
@@ -321,8 +351,9 @@ def move_to_trash(p: Path) -> str:
         shutil.move(str(p), str(target))
     except OSError as e:
         raise HTTPException(409, f"Couldn't delete “{p.name}”: {e.strerror or e}") from e
-    db.execute("INSERT INTO trash(id, original_path, trash_path, created_at) VALUES(?, ?, ?, ?)",
-               (trash_id, str(p), str(target), time.time()))
+    db.execute(
+        "INSERT INTO trash(id, original_path, trash_path, created_at) VALUES(?, ?, ?, ?)", (trash_id, str(p), str(target), time.time())
+    )
     return trash_id
 
 

@@ -1,4 +1,5 @@
 """Server-sent events: every connected browser tab gets its own queue."""
+
 import asyncio
 import json
 from collections.abc import AsyncIterator

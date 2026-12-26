@@ -23,13 +23,21 @@ log = logging.getLogger("studio.tts")
 
 DEFAULT_VOICE = "en-US-AndrewMultilingualNeural"
 DEFAULT_CKEY_TTS_BASE = "https://api.xah.io/v1"
-CKEY_VOICE_PRESETS: list[str] = ["alloy", "onyx", "nova", "coral", "shimmer", "echo", "fable", "sage", "ash"]
-_CKEY_DROPDOWN_VOICES: list[str] = ["alloy", "onyx", "nova", "coral", "shimmer"]
+CKEY_VOICE_PRESETS: list[str] = ["onyx", "echo", "fable", "alloy", "nova", "coral", "shimmer", "sage", "ash"]
+_CKEY_DROPDOWN_VOICES: list[str] = ["onyx", "echo", "fable", "alloy", "nova", "coral"]
+_CKEY_VOICE_ROLES: dict[str, str] = {
+    "onyx": "MC Trầm Ấm · Kể chuyện",
+    "echo": "MC Nam · Lịch sử / Tài liệu",
+    "fable": "Giọng Kể Chuyện · Biểu cảm",
+    "alloy": "Trung tính · Giải thích",
+    "nova": "MC Nữ · Cuốn hút",
+    "coral": "Nữ Trẻ · Hiện đại",
+}
 _TTS_MODEL_RE = re.compile(
     r"tts|speech|elevenlabs|voice|audio|minimax|kokoro|playht|cartesia|fish|vieneu|speakvela",
     re.IGNORECASE,
 )
-_PREVIEW_DEFAULT_TEXT = "Xin chào! Chỉ cần tốt hơn một phần trăm mỗi ngày, sau một năm bạn sẽ gấp ba mươi bảy lần."
+_PREVIEW_DEFAULT_TEXT = "Bạn có biết... chỉ một thay đổi nhỏ mỗi ngày, sau một năm sẽ tạo ra khác biệt gấp ba mươi bảy lần?"
 
 VOICE_OPTIONS: list[dict[str, str]] = [
     {"id": "en-US-AndrewMultilingualNeural", "label": "Adam Style · Nam trầm HD (Việt/Anh)", "lang": "multi"},
@@ -60,8 +68,12 @@ VALID_BGM: set[str] = {b["id"] for b in BGM_OPTIONS}
 ALLOWED_AUDIO_EXTENSIONS: set[str] = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
 _VOCAL_MASTER_CHAIN = (
     "aresample=44100,aformat=channel_layouts=stereo,"
-    "highpass=f=85,equalizer=f=200:t=q:w=1.2:g=2.2,equalizer=f=3600:t=q:w=1.5:g=1.6,"
-    "acompressor=threshold=-18dB:ratio=2.5:attack=10:release=120,volume=1.18"
+    "highpass=f=75,"
+    "equalizer=f=145:t=q:w=1.1:g=3.2,"
+    "equalizer=f=420:t=q:w=1.4:g=-1.5,"
+    "equalizer=f=3200:t=q:w=1.4:g=2.0,"
+    "equalizer=f=6800:t=q:w=1.8:g=-1.2,"
+    "acompressor=threshold=-16dB:ratio=3.0:attack=8:release=110,volume=1.22"
 )
 
 
@@ -107,7 +119,7 @@ def get_ckey_tts_secret_config() -> dict[str, Any]:
     if raw_mode not in ("auto", "openai", "gemini", "openrouter", "azure", "custom_openai"):
         raw_mode = "custom_openai" if base_url else "auto"
     model = str(stored.get("model") or env_model or "").strip()
-    voice = str(stored.get("voice") or "alloy").strip() or "alloy"
+    voice = str(stored.get("voice") or "onyx").strip() or "onyx"
     raw_models = stored.get("models")
     models = [str(m).strip() for m in raw_models if isinstance(m, str) and m.strip()] if isinstance(raw_models, list) else []
     if model and model not in models:
@@ -211,20 +223,26 @@ def list_voice_options() -> list[dict[str, str]]:
         active_model = cfg["model"] or (cfg["models"][0] if cfg["models"] else "")
         if active_model:
             short = _short_model_label(active_model)
-            custom_voice = cfg["voice"] or "alloy"
+            custom_voice = cfg["voice"] or "onyx"
             vlist = [custom_voice, *[v for v in _CKEY_DROPDOWN_VOICES if v != custom_voice]]
             for vname in vlist:
                 vid = f"ckey:{active_model}|{vname}"
                 if vid not in seen and len(vid) <= 180:
                     seen.add(vid)
-                    dynamic.append({"id": vid, "label": f"TTS API · {short} · {vname}", "lang": "multi"})
+                    role = _CKEY_VOICE_ROLES.get(vname.lower(), vname)
+                    label = (
+                        f"TTS API · {short} · {vname} ({role})" if vname.lower() in _CKEY_VOICE_ROLES else f"TTS API · {short} · {vname}"
+                    )
+                    dynamic.append({"id": vid, "label": label, "lang": "multi"})
         for alt_model in cfg["models"][:6]:
             if alt_model == active_model:
                 continue
-            vid = f"ckey:{alt_model}|alloy"
+            vid = f"ckey:{alt_model}|onyx"
             if vid not in seen and len(vid) <= 180:
                 seen.add(vid)
-                dynamic.append({"id": vid, "label": f"TTS API · {_short_model_label(alt_model)} · alloy", "lang": "multi"})
+                dynamic.append(
+                    {"id": vid, "label": f"TTS API · {_short_model_label(alt_model)} · onyx ({_CKEY_VOICE_ROLES['onyx']})", "lang": "multi"}
+                )
     return [*dynamic, *VOICE_OPTIONS]
 
 
@@ -610,20 +628,22 @@ def generate_builtin_bgm(mood: str, duration: float, out_path: Path) -> Path | N
     dur = max(2.0, round(float(duration), 2))
     fade_out = max(0.2, round(dur - 0.9, 2))
     if mood == "upbeat":
-        # Energetic 124 BPM social beat: soft warm low-end kick + crisp off-beat hat shimmer + bright pop chords (F-G-Em-Am).
+        # Warm, restrained 120 BPM editorial groove (soft low-pass so synths never sound harsh or chiptune).
         expr = (
-            "0.24*sin(2*PI*(52+85*exp(-24*mod(t,0.484)))*mod(t,0.484))*exp(-8*mod(t,0.484))"
-            "+0.045*sin(2*PI*3800*t)*exp(-48*mod(t+0.242,0.484))"
-            "+0.12*(0.72+0.28*sin(2*PI*2.066*t))"
-            "*(0.40*sin(2*PI*(if(lt(mod(t,8),2),349.23,if(lt(mod(t,8),4),392.00,if(lt(mod(t,8),6),329.63,440.00))))*t)"
-            "+0.28*sin(2*PI*(if(lt(mod(t,8),2),440.00,if(lt(mod(t,8),4),493.88,if(lt(mod(t,8),6),392.00,523.25))))*t)"
-            "+0.20*sin(2*PI*(if(lt(mod(t,8),2),523.25,if(lt(mod(t,8),4),587.33,if(lt(mod(t,8),6),493.88,659.25))))*t))"
+            "0.22*sin(2*PI*(50+70*exp(-24*mod(t,0.5)))*mod(t,0.5))*exp(-8*mod(t,0.5))"
+            "+0.025*sin(2*PI*3200*t)*exp(-48*mod(t+0.25,0.5))"
+            "+0.11*(0.74+0.26*sin(2*PI*2.0*t))"
+            "*(0.42*sin(2*PI*(if(lt(mod(t,8),2),261.63,if(lt(mod(t,8),4),293.66,if(lt(mod(t,8),6),246.94,329.63))))*t)"
+            "+0.28*sin(2*PI*(if(lt(mod(t,8),2),329.63,if(lt(mod(t,8),4),392.00,if(lt(mod(t,8),6),329.63,392.00))))*t)"
+            "+0.18*sin(2*PI*(if(lt(mod(t,8),2),392.00,if(lt(mod(t,8),4),440.00,if(lt(mod(t,8),6),392.00,493.88))))*t))"
         )
-        af = f"lowpass=f=4200,aecho=0.8:0.65:140:0.18,afade=t=in:st=0:d=0.25,afade=t=out:st={fade_out}:d=0.7"
+        af = f"lowpass=f=2600,aecho=0.8:0.65:150:0.18,afade=t=in:st=0:d=0.35,afade=t=out:st={fade_out}:d=0.8"
     else:
-        # Soft floating studio ambient pad.
-        expr = "0.20*(0.8+0.2*sin(2*PI*0.25*t))*(0.42*sin(2*PI*220*t)+0.30*sin(2*PI*277.18*t)+0.25*sin(2*PI*329.63*t)+0.16*sin(2*PI*110*t))"
-        af = f"lowpass=f=1100,aecho=0.8:0.88:240:0.35,afade=t=in:st=0:d=0.7,afade=t=out:st={fade_out}:d=0.9"
+        # Warm cinematic documentary underscore: deep cello-like fifth & octave drone with slow breathing swell.
+        expr = (
+            "0.22*(0.72+0.28*sin(2*PI*0.18*t))*(0.46*sin(2*PI*110*t)+0.30*sin(2*PI*164.81*t)+0.22*sin(2*PI*220*t)+0.12*sin(2*PI*261.63*t))"
+        )
+        af = f"lowpass=f=780,aecho=0.8:0.85:260:0.32,afade=t=in:st=0:d=0.9,afade=t=out:st={fade_out}:d=1.2"
 
     cmd = [
         "ffmpeg",
@@ -652,7 +672,7 @@ def generate_builtin_bgm(mood: str, duration: float, out_path: Path) -> Path | N
 
 
 def generate_sfx_track(scenes: list[dict[str, Any]], duration: float, out_path: Path) -> Path | None:
-    """Synthesize synced stereo sound effects (whoosh, pop, tick, finale ding) via FFmpeg lavfi."""
+    """Synthesize synced stereo sound effects (impact, whoosh, pop, tick, chime, finale ding) via FFmpeg lavfi."""
     if not scenes or not shutil.which("ffmpeg"):
         return None
     dur = max(2.0, round(float(duration), 2))
@@ -661,16 +681,24 @@ def generate_sfx_track(scenes: list[dict[str, Any]], duration: float, out_path: 
     for i, sc in enumerate(scenes):
         start = max(0.0, float(sc.get("start") or 0.0))
         end = min(dur, max(start + 0.3, float(sc.get("end") or dur)))
-        if i > 0 and start < dur - 0.1:
+        layout = str(sc.get("layout") or "").strip().lower()
+        if i == 0:
+            # Punchy opening hook impact so the very first second grabs attention.
+            if dur > 0.35:
+                events.append((40, "impact"))
+        elif start < dur - 0.1:
             events.append((int(start * 1000), "whoosh"))
         pop_t = start + 0.14
         if pop_t < dur - 0.08:
             events.append((int(pop_t * 1000), "pop"))
-        layout = str(sc.get("layout") or "")
+        if layout in ("compare", "chart"):
+            chime_t = start + 0.28
+            if chime_t < end - 0.22:
+                events.append((int(chime_t * 1000), "chime"))
         raw_items = sc.get("items")
         items = raw_items if isinstance(raw_items, list) else []
-        if layout in ("example", "chart", "proof") or len(items) >= 2:
-            for offset in (0.34, 0.58, 0.82):
+        if layout in ("architecture", "steps", "example", "chart", "proof") or len(items) >= 2:
+            for offset in (0.22, 0.46, 0.70):
                 tick_t = start + offset
                 if tick_t < end - 0.18:
                     events.append((int(tick_t * 1000), "tick"))
@@ -683,19 +711,27 @@ def generate_sfx_track(scenes: list[dict[str, Any]], duration: float, out_path: 
         return None
 
     # Cap total SFX nodes to keep FFmpeg graph fast.
-    events = events[:24]
+    events = events[:28]
     kind_specs: dict[str, tuple[str, float]] = {
+        "impact": (
+            "(0.34*sin(2*PI*(150-95*t/0.24)*t)*exp(-10*t)+0.16*sin(2*PI*987.77*t)*exp(-18*t))",
+            0.24,
+        ),
         "whoosh": (
             "0.22*sin(2*PI*(180+920*pow(t/0.18,1.5))*t)*sin(PI*t/0.18)",
             0.18,
         ),
         "pop": (
-            "0.30*sin(2*PI*(520+360*t/0.09)*t)*exp(-24*t)",
+            "0.28*sin(2*PI*(520+360*t/0.09)*t)*exp(-24*t)",
             0.09,
         ),
         "tick": (
-            "0.18*sin(2*PI*1180*t)*exp(-42*t)",
+            "0.16*sin(2*PI*1240*t)*exp(-42*t)",
             0.055,
+        ),
+        "chime": (
+            "(0.20*sin(2*PI*659.25*t)+0.16*sin(2*PI*880*t))*exp(-8.5*t)",
+            0.26,
         ),
         "ding": (
             "(0.24*sin(2*PI*523.25*t)+0.20*sin(2*PI*659.25*t)+0.16*sin(2*PI*783.99*t))*exp(-5.2*t)",

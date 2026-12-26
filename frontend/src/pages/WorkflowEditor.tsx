@@ -4,6 +4,7 @@ import {
   Background,
   BackgroundVariant,
   Controls,
+  MiniMap,
   ReactFlow,
   ReactFlowProvider,
   SelectionMode,
@@ -19,18 +20,28 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  Columns3,
   Copy,
+  Eraser,
   FileDown,
   ImagePlus,
+  Images,
+  LayoutGrid,
+  Map as MapIcon,
+  Maximize2,
+  MessageSquareText,
   MoreHorizontal,
+  Package,
   Play,
   Redo2,
   Scissors,
   Sparkles,
   StickyNote,
+  Trash2,
   Undo2,
+  UserRound,
 } from "lucide-react";
-import { api, type Asset, type GraphEdge, type GraphNode, type NodeType, type NoteColor, type Workflow } from "../lib/api";
+import { api, type Asset, type GraphEdge, type GraphNode, type NodeType, type NoteColor, type OutputImage, type Workflow } from "../lib/api";
 import { useRun, useRunList } from "../lib/events";
 import { plural } from "../lib/format";
 import { inTextField, isMac, isMod, shortcut } from "../lib/keys";
@@ -38,7 +49,7 @@ import { useResolvedTheme } from "../lib/prefs";
 import { uploadImages } from "../components/composer/ImageStrip";
 import { FolderPicker } from "../components/folders/FolderPicker";
 import { stepLabel } from "../components/media/ImageCard";
-import { Button, Empty, IconButton, Menu, Popover, ProgressRing, Spinner, cx, toast, usePopover } from "../components/ui";
+import { Button, Empty, IconButton, Menu, Modal, Popover, ProgressRing, Spinner, cx, toast, usePopover } from "../components/ui";
 import { rememberAsset } from "../flow/assets";
 import { DropMenu, type DropMenuState } from "../flow/DropMenu";
 import {
@@ -53,6 +64,8 @@ import {
   nodeHeight,
   nodeSize,
   runProgress,
+  socialSetGraph,
+  topoOrder,
   validate,
   type FlowNode,
   type NodeClipboard,
@@ -161,8 +174,8 @@ async function copiedNodes(): Promise<NodeClipboard | null> {
 
 const modalOpen = () => !!document.querySelector('[aria-modal="true"]');
 
-/** Fitting the workflow in view keeps it clear of the floating toolbar at the bottom. */
-const FIT_VIEW: FitViewOptions = { padding: { top: "56px", right: "56px", bottom: "112px", left: "56px" }, maxZoom: 1 };
+/** Fitting the workflow in view keeps it clear of the floating studio dock at the bottom. */
+const FIT_VIEW: FitViewOptions = { padding: { top: "36px", right: "36px", bottom: "88px", left: "36px" }, maxZoom: 1.05 };
 
 /** The canvas node under a screen point, if any. */
 function nodeAt(x: number, y: number): string | null {
@@ -182,7 +195,9 @@ function Editor({ workflow }: { workflow: Workflow }) {
   const [name, setName] = useState(workflow.name);
   const [folder, setFolder] = useState<string | null>(workflow.folder);
   const [dropMenu, setDropMenu] = useState<DropMenuState | null>(null);
-  const [lightbox, setLightbox] = useState<{ nodeId: string; index: number } | null>(null);
+  const [lightbox, setLightbox] = useState<{ items: OutputImage[]; index: number } | null>(null);
+  const [promptsOpen, setPromptsOpen] = useState(false);
+  const [showMiniMap, setShowMiniMap] = useState(false);
   const [starting, setStarting] = useState(false);
   const [filesOver, setFilesOver] = useState(false);
   const runningRef = useRef(false);
@@ -268,12 +283,75 @@ function Editor({ workflow }: { workflow: Workflow }) {
   const { hide, onRemoved } = useDeletedOutputs();
   const states = useMemo(() => hide(latestRun?.nodes ?? null), [hide, latestRun?.nodes]);
 
+  const plannedPrompts = useMemo(() => {
+    if (!latestRun) return [];
+    const groups: { nodeId: string; prompts: string[] }[] = [];
+    for (const node of latestRun.graph.nodes) {
+      if (node.type !== "promptPlan") continue;
+      const raw = latestRun.nodes[node.id]?.result;
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as { prompts?: unknown };
+        if (Array.isArray(parsed.prompts) && parsed.prompts.length) {
+          groups.push({ nodeId: node.id, prompts: parsed.prompts.map((item) => String(item)) });
+        }
+      } catch {
+        /* ignore malformed result */
+      }
+    }
+    return groups;
+  }, [latestRun]);
+  const totalPlanned = plannedPrompts.reduce((sum, grp) => sum + grp.prompts.length, 0);
+
+  const allLatestOutputs = useMemo<OutputImage[]>(() => {
+    if (!latestRun || !states) return [];
+    const byId = new Map(latestRun.graph.nodes.map((n) => [n.id, n]));
+    return topoOrder(latestRun.graph).flatMap((nid) => {
+      const ntype = byId.get(nid)?.type;
+      if (!ntype || ntype === "image" || ntype === "kol" || ntype === "product" || ntype === "promptPlan" || ntype === "note") return [];
+      return states[nid]?.outputs ?? [];
+    });
+  }, [latestRun, states]);
+
+  const openNodeOutputs = useCallback(
+    (nodeId: string) => {
+      const nodeOutputs = states?.[nodeId]?.outputs ?? [];
+      if (!nodeOutputs.length) return;
+      const firstId = nodeOutputs[0].id;
+      const idx = allLatestOutputs.findIndex((o) => o.id === firstId);
+      if (idx >= 0) setLightbox({ items: allLatestOutputs, index: idx });
+      else setLightbox({ items: nodeOutputs, index: 0 });
+    },
+    [states, allLatestOutputs],
+  );
+
   const setImageAsset = useCallback((nodeId: string, asset: Asset) => updateData(nodeId, { asset: asset.id }), [updateData]);
+  const setMultiRefAssets = useCallback((nodeId: string, assets: string[]) => updateData(nodeId, { assets }), [updateData]);
   const setNote = useCallback(
     (nodeId: string, patch: { text?: string; color?: NoteColor }) =>
       updateData(nodeId, patch, patch.text !== undefined ? `note-text:${nodeId}` : undefined),
     [updateData],
   );
+  const setPrompt = useCallback(
+    (nodeId: string, prompt: string) => updateData(nodeId, { prompt }, `prompt:${nodeId}`),
+    [updateData],
+  );
+  useEffect(() => {
+    const planNodes = nodesRef.current.filter((n) => n.type === "promptPlan");
+    for (const plan of planNodes) {
+      const count = Math.max(1, Math.min(6, Number(plan.data.count) || 5));
+      const hasExcess = edgesRef.current.some((e) => {
+        if (e.source !== plan.id) return false;
+        const m = /^p(\d+)$/i.exec((e.sourceHandle ?? "").trim());
+        return !!m && Number(m[1]) > count;
+      });
+      if (hasExcess) g.syncPromptPlanCount(plan.id, count);
+    }
+    const target = planNodes.find((n) => !n.data.prompt.trim()) ?? planNodes[0];
+    if (target) selectOnly(target.id);
+    // Only auto-reconcile and auto-select on initial mount of this workflow.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const ctx = useMemo<FlowContextValue>(
     () => ({
       readOnly: false,
@@ -281,10 +359,12 @@ function Editor({ workflow }: { workflow: Workflow }) {
       states,
       showAllStates: false,
       onImageAsset: setImageAsset,
-      onOpenOutputs: (nodeId) => setLightbox({ nodeId, index: 0 }),
+      onMultiRefAssets: setMultiRefAssets,
+      onOpenOutputs: openNodeOutputs,
       onNoteChange: setNote,
+      onPromptChange: setPrompt,
     }),
-    [latest?.id, states, setImageAsset, setNote],
+    [latest?.id, states, setImageAsset, setMultiRefAssets, openNodeOutputs, setNote, setPrompt],
   );
 
   const displayEdges = useMemo<Edge[]>(() => {
@@ -378,7 +458,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
     // Space pans the canvas; a toolbar button left focused would be pressed again by it.
     (document.activeElement as HTMLElement | null)?.blur();
     const selected = nodesRef.current.filter((n) => n.selected);
-    if ((type === "generate" || type === "removeBackground") && selected.length === 1 && selected[0].type !== "note") {
+    if ((type === "generate" || type === "removeBackground" || type === "promptPlan") && selected.length === 1 && selected[0].type !== "note") {
       // Continue from the selected node: to its right, on the same row when there is room.
       const from = selected[0];
       const pos = freeSpot({ x: from.position.x + nodeSize(from).width + 90, y: from.position.y }, type, nodesRef.current);
@@ -681,74 +761,155 @@ function Editor({ workflow }: { workflow: Workflow }) {
     }
   }
 
-  const lightboxOutputs = lightbox ? states?.[lightbox.nodeId]?.outputs ?? [] : [];
+  const lightboxOutputs = lightbox?.items ?? [];
   const currentRunning = !!latest?.current && states?.[latest.current.nodeId]?.status === "running";
+  const currentNodeType = latest?.current ? g.nodes.find((n) => n.id === latest.current?.nodeId)?.type : undefined;
+  const currentLabel =
+    currentRunning && latest?.current
+      ? currentNodeType === "promptPlan"
+        ? "Planning prompts…"
+        : stepLabel(latest.current.step, latest.current.steps)
+      : "";
   const progressText = latest
     ? `${latest.status === "queued" ? "In queue" : "Running"} · ${latest.done} of ${plural(latest.total, "image")}` +
-      (currentRunning && latest.current ? ` · ${stepLabel(latest.current.step, latest.current.steps)}` : "")
+      (currentLabel ? ` · ${currentLabel}` : "")
     : "";
   const progress = latestRun ? runProgress(latestRun) : latest?.progress ?? 0;
 
   return (
     <div className={s.frame}>
       <header className={s.topbar}>
-        <IconButton label="Back to workflows" onClick={() => navigate("/workflows")}>
-          <ArrowLeft size={18} />
-        </IconButton>
-        <input
-          className={s.nameInput}
-          value={name}
-          aria-label="Workflow name"
-          size={Math.max(8, Math.min(40, name.length + 1))}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
-          onBlur={() => !name.trim() && setName("Untitled workflow")}
-        />
-        <span className={cx(s.saveState, saveState === "error" && s.saveError)} aria-live="polite">
-          {saveState === "saving" ? (
-            <>
-              <Spinner size={12} /> Saving…
-            </>
-          ) : saveState === "error" ? (
-            <>
-              <AlertTriangle size={13} /> Not saved — retrying on the next change
-            </>
-          ) : (
-            <>
-              <Check size={13} /> Saved
-            </>
-          )}
-        </span>
-        <span className={s.grow} />
-        <IconButton label={`Undo (${shortcut("Z")})`} onClick={g.undo} disabled={!g.canUndo}>
-          <Undo2 size={17} />
-        </IconButton>
-        <IconButton label={`Redo (${isMac ? "⇧⌘Z" : "Ctrl+Y"})`} onClick={g.redo} disabled={!g.canRedo}>
-          <Redo2 size={17} />
-        </IconButton>
-        <IconButton ref={moreMenu.anchor} label="More" active={moreMenu.open} onClick={moreMenu.toggle}>
-          <MoreHorizontal size={18} />
-        </IconButton>
-        <Popover anchor={moreMenu.anchor} open={moreMenu.open} onClose={moreMenu.close} placement="bottom-end" width={230}>
-          <Menu
-            onDone={moreMenu.close}
-            items={[
-              { label: "Export file…", icon: <FileDown size={16} />, onSelect: () => void exportFile() },
-              { label: "Copy workflow", icon: <Copy size={16} />, onSelect: () => void copyWhole() },
-            ]}
+        <div className={s.topLeft}>
+          <IconButton label="Back to workflows" onClick={() => navigate("/workflows")}>
+            <ArrowLeft size={18} />
+          </IconButton>
+          <input
+            className={s.nameInput}
+            value={name}
+            aria-label="Workflow name"
+            size={Math.max(8, Math.min(34, name.length + 1))}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+            onBlur={() => !name.trim() && setName("Untitled workflow")}
           />
-        </Popover>
-        <span className={s.divider} />
-        <FolderPicker prefix="Saving to" value={folder} onChange={setFolder} />
-        {active && latest && (
-          <button type="button" className={s.runPill} onClick={() => navigate(`/runs/${latest.id}`)} title="Open the run">
-            <ProgressRing size={18} stroke={2.5} value={latest.status === "running" ? progress : undefined} />
-            {progressText}
-          </button>
-        )}
-        <Button variant="primary" icon={<Play size={15} fill="currentColor" />} shortcut={shortcut("Enter")} onClick={run} loading={starting}>
-          Run
-        </Button>
+          <span className={cx(s.saveState, saveState === "error" && s.saveError)} aria-live="polite">
+            {saveState === "saving" ? (
+              <>
+                <Spinner size={12} /> Saving…
+              </>
+            ) : saveState === "error" ? (
+              <>
+                <AlertTriangle size={13} /> Not saved
+              </>
+            ) : (
+              <>
+                <Check size={13} /> Saved
+              </>
+            )}
+          </span>
+        </div>
+
+        <div className={s.topTools} role="toolbar" aria-label="Canvas tools">
+          <IconButton label={`Undo (${shortcut("Z")})`} small onClick={g.undo} disabled={!g.canUndo}>
+            <Undo2 size={15} />
+          </IconButton>
+          <IconButton label={`Redo (${isMac ? "⇧⌘Z" : "Ctrl+Y"})`} small onClick={g.redo} disabled={!g.canRedo}>
+            <Redo2 size={15} />
+          </IconButton>
+          <span className={s.topToolsSep} aria-hidden />
+          <IconButton
+            label="Auto-layout (3 columns)"
+            small
+            disabled={!g.nodes.some((n) => n.type !== "note")}
+            onClick={() => {
+              g.autoLayout();
+              setTimeout(() => void flow.fitView(FIT_VIEW), 20);
+              toast("Arranged into 3 clean columns", { action: { label: "Undo", onClick: g.undo } });
+            }}
+          >
+            <Columns3 size={15} />
+          </IconButton>
+          <IconButton label="Fit view" small onClick={() => void flow.fitView(FIT_VIEW)}>
+            <Maximize2 size={15} />
+          </IconButton>
+          <IconButton label="Toggle MiniMap" small active={showMiniMap} onClick={() => setShowMiniMap((v) => !v)}>
+            <MapIcon size={15} />
+          </IconButton>
+          {(totalPlanned > 0 || allLatestOutputs.length > 0) && <span className={s.topToolsSep} aria-hidden />}
+          {totalPlanned > 0 && (
+            <button type="button" className={s.toolPill} onClick={() => setPromptsOpen(true)} title="Inspect generated prompts">
+              <MessageSquareText size={14} />
+              <span>Prompts</span>
+              <span className={s.toolBadge}>{totalPlanned}</span>
+            </button>
+          )}
+          {allLatestOutputs.length > 0 && (
+            <button
+              type="button"
+              className={s.toolPill}
+              onClick={() => setLightbox({ items: allLatestOutputs, index: 0 })}
+              title="Open all outputs from the latest run"
+            >
+              <Images size={14} />
+              <span>Gallery</span>
+              <span className={s.toolBadge}>{allLatestOutputs.length}</span>
+            </button>
+          )}
+        </div>
+
+        <div className={s.topRight}>
+          <FolderPicker prefix="Saving to" value={folder} onChange={setFolder} />
+          <IconButton ref={moreMenu.anchor} label="More" active={moreMenu.open} onClick={moreMenu.toggle}>
+            <MoreHorizontal size={18} />
+          </IconButton>
+          <Popover anchor={moreMenu.anchor} open={moreMenu.open} onClose={moreMenu.close} placement="bottom-end" width={230}>
+            <Menu
+              onDone={moreMenu.close}
+              items={[
+                {
+                  label: "Clear inputs",
+                  icon: <Eraser size={16} />,
+                  onSelect: () => {
+                    g.clearInputs();
+                    toast("Cleared images and prompts", { action: { label: "Undo", onClick: g.undo } });
+                  },
+                },
+                {
+                  label: "Reset to Social Set",
+                  icon: <LayoutGrid size={16} />,
+                  onSelect: () => {
+                    g.replaceGraph(socialSetGraph());
+                    setTimeout(() => {
+                      g.selectOnly("p1");
+                      void flow.fitView(FIT_VIEW);
+                    }, 20);
+                    toast("Reset to Social Set template", { action: { label: "Undo", onClick: g.undo } });
+                  },
+                },
+                {
+                  label: "Clear canvas",
+                  icon: <Trash2 size={16} />,
+                  danger: true,
+                  onSelect: () => {
+                    g.clearCanvas();
+                    toast("Canvas cleared", { action: { label: "Undo", onClick: g.undo } });
+                  },
+                },
+                { label: "Export file…", icon: <FileDown size={16} />, onSelect: () => void exportFile() },
+                { label: "Copy workflow", icon: <Copy size={16} />, onSelect: () => void copyWhole() },
+              ]}
+            />
+          </Popover>
+          {active && latest && (
+            <button type="button" className={s.runPill} onClick={() => navigate(`/runs/${latest.id}`)} title="Open the run">
+              <ProgressRing size={18} stroke={2.5} value={latest.status === "running" ? progress : undefined} />
+              {progressText}
+            </button>
+          )}
+          <Button variant="primary" icon={<Play size={15} fill="currentColor" />} shortcut={shortcut("Enter")} onClick={run} loading={starting}>
+            Run
+          </Button>
+        </div>
       </header>
 
       <div className={s.body}>
@@ -793,22 +954,70 @@ function Editor({ workflow }: { workflow: Workflow }) {
             >
               <Background variant={BackgroundVariant.Dots} gap={22} size={1.6} color="var(--canvas-dot)" />
               <Controls showInteractive={false} position="bottom-left" fitViewOptions={FIT_VIEW} />
+              {showMiniMap && <MiniMap pannable zoomable position="bottom-right" />}
             </ReactFlow>
           </FlowContext.Provider>
           {g.nodes.length === 0 && <div className={s.toolbarHint}>Add a node below — or drop images here</div>}
           <div className={s.toolbar} role="toolbar" aria-label="Add nodes">
-            <Button size="sm" variant="ghost" icon={<ImagePlus size={16} />} onClick={() => addFromToolbar("image")}>
-              Image
-            </Button>
-            <Button size="sm" variant="ghost" icon={<Sparkles size={16} />} onClick={() => addFromToolbar("generate")}>
-              Generate
-            </Button>
-            <Button size="sm" variant="ghost" icon={<Scissors size={16} />} onClick={() => addFromToolbar("removeBackground")}>
-              Remove background
-            </Button>
-            <Button size="sm" variant="ghost" icon={<StickyNote size={16} />} onClick={() => addFromToolbar("note")}>
-              Note
-            </Button>
+            <button type="button" className={s.dockBtn} title="Add KOL (1–3 identity photos)" onClick={() => addFromToolbar("kol")}>
+              <span className={cx(s.dockIcon, s.dockIcon_kol)}>
+                <UserRound size={13} />
+              </span>
+              <span>KOL</span>
+            </button>
+            <button
+              type="button"
+              className={s.dockBtn}
+              title="Add Product (1–5 product photos)"
+              onClick={() => addFromToolbar("product")}
+            >
+              <span className={cx(s.dockIcon, s.dockIcon_product)}>
+                <Package size={13} />
+              </span>
+              <span>Product</span>
+            </button>
+            <button type="button" className={s.dockBtn} title="Add Image (single photo + Mark area)" onClick={() => addFromToolbar("image")}>
+              <span className={cx(s.dockIcon, s.dockIcon_image)}>
+                <ImagePlus size={13} />
+              </span>
+              <span>Image</span>
+            </button>
+            <span className={s.toolbarSep} aria-hidden />
+            <button
+              type="button"
+              className={s.dockBtn}
+              title="Add Prompt (1–6 slot prompts)"
+              onClick={() => addFromToolbar("promptPlan")}
+            >
+              <span className={cx(s.dockIcon, s.dockIcon_promptPlan)}>
+                <MessageSquareText size={13} />
+              </span>
+              <span>Prompt</span>
+            </button>
+            <button type="button" className={s.dockBtn} title="Add Generate (renders image slot)" onClick={() => addFromToolbar("generate")}>
+              <span className={cx(s.dockIcon, s.dockIcon_generate)}>
+                <Sparkles size={13} />
+              </span>
+              <span>Generate</span>
+            </button>
+            <button
+              type="button"
+              className={s.dockBtn}
+              title="Add Cutout (transparent PNG)"
+              onClick={() => addFromToolbar("removeBackground")}
+            >
+              <span className={cx(s.dockIcon, s.dockIcon_removeBackground)}>
+                <Scissors size={13} />
+              </span>
+              <span>Cutout</span>
+            </button>
+            <span className={s.toolbarSep} aria-hidden />
+            <button type="button" className={s.dockBtn} title="Add Note" onClick={() => addFromToolbar("note")}>
+              <span className={cx(s.dockIcon, s.dockIcon_note)}>
+                <StickyNote size={13} />
+              </span>
+              <span>Note</span>
+            </button>
           </div>
           {g.nodes.length > 0 && !panelNode && (
             <div className={s.canvasHint} aria-hidden>
@@ -829,6 +1038,7 @@ function Editor({ workflow }: { workflow: Workflow }) {
             onDelete={(nid) => g.removeNodes([nid])}
             onDuplicate={g.duplicateSelected}
             onMask={addMaskNode}
+            onPromptPlanCountChange={g.syncPromptPlanCount}
             onRun={run}
           />
         )}
@@ -841,6 +1051,27 @@ function Editor({ workflow }: { workflow: Workflow }) {
         onIndex={(i) => setLightbox(i === null || !lightbox ? null : { ...lightbox, index: i })}
         onRemoved={onRemoved}
       />
+      <Modal open={promptsOpen} onClose={() => setPromptsOpen(false)} title="Planned prompts" size="wide">
+        <div className={s.planResultList}>
+          {plannedPrompts.flatMap((group) =>
+            group.prompts.map((text, idx) => (
+              <div key={`${group.nodeId}-${idx}`} className={s.planResultItem}>
+                <div className={s.planResultHead}>
+                  <span>Prompt {idx + 1}</span>
+                  <IconButton
+                    label={`Copy Prompt ${idx + 1}`}
+                    small
+                    onClick={() => navigator.clipboard.writeText(text).then(() => toast(`Copied Prompt ${idx + 1}`))}
+                  >
+                    <Copy size={13} />
+                  </IconButton>
+                </div>
+                <p className={s.planResultText}>{text}</p>
+              </div>
+            )),
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

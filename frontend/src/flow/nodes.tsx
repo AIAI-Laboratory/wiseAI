@@ -1,8 +1,8 @@
 // Node cards for the workflow canvas, used by the editor and the read-only run view.
 import "@xyflow/react/dist/style.css";
 import { createContext, memo, useContext, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { Handle, NodeResizer, Position, useNodes, type NodeProps } from "@xyflow/react";
-import { AlertCircle, Check, Clock, ImagePlus, Scissors, Sparkles, StickyNote, Wand2 } from "lucide-react";
+import { Handle, NodeResizer, Position, useEdges, useNodes, type NodeProps } from "@xyflow/react";
+import { AlertCircle, Check, Clock, ImagePlus, MessageSquareText, Package, Plus, Scissors, Sparkles, StickyNote, UserRound, Wand2, X } from "lucide-react";
 import type { Asset, NodeState, NoteColor } from "../lib/api";
 import { usePreview } from "../lib/events";
 import { uploadImages } from "../components/composer/ImageStrip";
@@ -10,7 +10,24 @@ import { stepLabel } from "../components/media/ImageCard";
 import { Lightbox } from "../components/media/Lightbox";
 import { ProgressRing, Spinner, cx, toast } from "../components/ui";
 import { rememberAsset, useAsset } from "./assets";
-import { IMAGE_CHROME, NOTE_COLORS, imageBoxSize, nodeTitle, type GenerateFlowNode, type ImageFlowNode, type NoteFlowNode, type RemoveBgFlowNode } from "./graph";
+import {
+  IMAGE_CHROME,
+  MAX_KOL_ASSETS,
+  MAX_PRODUCT_ASSETS,
+  NOTE_COLORS,
+  imageBoxSize,
+  inheritedRefIds,
+  nodeTitle,
+  refBreakdown,
+  type FlowNode,
+  type GenerateFlowNode,
+  type ImageFlowNode,
+  type KolFlowNode,
+  type NoteFlowNode,
+  type ProductFlowNode,
+  type PromptPlanFlowNode,
+  type RemoveBgFlowNode,
+} from "./graph";
 import s from "./flow.module.css";
 
 export interface FlowContextValue {
@@ -21,8 +38,10 @@ export interface FlowContextValue {
   /** Show finished/queued rings too (run view); the editor only highlights running and failed nodes. */
   showAllStates: boolean;
   onImageAsset?: (nodeId: string, asset: Asset) => void;
+  onMultiRefAssets?: (nodeId: string, assets: string[]) => void;
   onOpenOutputs?: (nodeId: string) => void;
   onNoteChange?: (nodeId: string, patch: { text?: string; color?: NoteColor }) => void;
+  onPromptChange?: (nodeId: string, prompt: string) => void;
 }
 
 export const FlowContext = createContext<FlowContextValue>({ readOnly: false, runId: null, states: null, showAllStates: false });
@@ -136,14 +155,27 @@ function StatusBadge({ state, all }: { state?: NodeState; all: boolean }) {
  * The fixed-size result area of a node that makes images: placeholder, queue state,
  * live preview with its step, error, or the last result. It never changes the card's size.
  */
-function Result({ id, state, preview, emptyHint }: { id: string; state?: NodeState; preview?: string; emptyHint: ReactNode }) {
+function Result({
+  id,
+  state,
+  preview,
+  emptyHint,
+  transparent = false,
+}: {
+  id: string;
+  state?: NodeState;
+  preview?: string;
+  emptyHint: ReactNode;
+  transparent?: boolean;
+}) {
   const { ctx } = useNodeRun(id);
   // The thumbnail of a result that was moved or deleted outside the app no longer loads.
   const [missing, setMissing] = useState<string | null>(null);
   const outputs = (state?.outputs ?? []).filter((o) => o.thumb !== missing);
+  const surfaceClass = transparent ? "checker" : s.resultOpaque;
   if (state?.status === "running")
     return (
-      <div className={cx(s.result, "checker")}>
+      <div className={cx(s.result, surfaceClass)}>
         {preview ? (
           <img src={preview} alt="" className={s.previewImg} />
         ) : (
@@ -164,7 +196,7 @@ function Result({ id, state, preview, emptyHint }: { id: string; state?: NodeSta
     );
   if (outputs.length)
     return (
-      <button type="button" className={cx(s.result, s.resultButton, "checker", "nodrag")} onClick={() => ctx.onOpenOutputs?.(id)} title="Open result">
+      <button type="button" className={cx(s.result, s.resultButton, surfaceClass, "nodrag")} onClick={() => ctx.onOpenOutputs?.(id)} title="Open result (arrows switch between all outputs)">
         <img src={outputs[0].thumb} alt="Result" onError={() => setMissing(outputs[0].thumb)} />
         {outputs.length > 1 && <span className={s.morePill}>+{outputs.length - 1}</span>}
       </button>
@@ -297,36 +329,344 @@ export const ImageNode = memo(function ImageNode({ id, data, selected }: NodePro
   );
 });
 
+// ---------- Multi-reference (KOL / Product) ----------
+function MultiRefTile({
+  assetId,
+  editable,
+  onRemove,
+  onView,
+}: {
+  assetId: string;
+  editable: boolean;
+  onRemove: () => void;
+  onView: (asset: Asset) => void;
+}) {
+  const asset = useAsset(assetId);
+  return (
+    <div className={s.multiRefTile}>
+      {asset ? (
+        <button
+          type="button"
+          className={cx(s.multiRefThumbBtn, "nodrag")}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            onView(asset);
+          }}
+          title={asset.name}
+        >
+          <img src={asset.thumb} alt={asset.name} draggable={false} />
+        </button>
+      ) : (
+        <div className={s.resultHint}>
+          <Spinner size={14} />
+        </div>
+      )}
+      {editable && (
+        <button
+          type="button"
+          className={cx(s.multiRefRemove, "nodrag")}
+          aria-label="Remove photo"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+        >
+          <X size={11} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function MultiRefNode({
+  id,
+  type,
+  selected,
+  data,
+  maxCount,
+  roleLabel,
+  emptyTitle,
+  icon,
+}: {
+  id: string;
+  type: "kol" | "product";
+  selected: boolean;
+  data: { assets: string[]; notes?: string };
+  maxCount: number;
+  roleLabel: string;
+  emptyTitle: string;
+  icon: ReactNode;
+}) {
+  const { ctx, state } = useNodeRun(id);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
+  const [viewing, setViewing] = useState<Asset | null>(null);
+  const assets = (data.assets ?? []).filter(Boolean);
+  const editable = !ctx.readOnly && !!ctx.onMultiRefAssets;
+
+  async function accept(files: FileList | File[]) {
+    const remaining = maxCount - assets.length;
+    if (remaining <= 0) {
+      toast(`${roleLabel} accepts up to ${maxCount} photos`, { tone: "error" });
+      return;
+    }
+    setBusy(true);
+    try {
+      const uploaded = await uploadImages(files);
+      if (!uploaded.length) {
+        toast("No valid image files found", { tone: "error" });
+        return;
+      }
+      uploaded.forEach(rememberAsset);
+      const added = uploaded.slice(0, remaining).map((a) => a.id);
+      if (uploaded.length > remaining) toast(`Kept first ${remaining} photo(s) (limit ${maxCount})`);
+      ctx.onMultiRefAssets?.(id, [...assets, ...added]);
+    } catch (e) {
+      toast((e as Error).message, { tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const dropProps = editable
+    ? {
+        onDragOver: (e: DragEvent) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setOver(true);
+        },
+        onDragLeave: () => setOver(false),
+        onDrop: (e: DragEvent) => {
+          if (!e.dataTransfer.files.length) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setOver(false);
+          void accept(e.dataTransfer.files);
+        },
+      }
+    : {};
+
+  return (
+    <NodeCard id={id} type={type} selected={selected} icon={icon} output state={state} width={248}>
+      <div className={cx(s.multiRefBox, over && s.dropOver)} {...dropProps}>
+        {busy ? (
+          <div className={s.resultHint}>
+            <Spinner /> Uploading…
+          </div>
+        ) : assets.length ? (
+          <div className={s.multiRefGrid}>
+            {assets.map((aid, idx) => (
+              <MultiRefTile
+                key={`${aid}-${idx}`}
+                assetId={aid}
+                editable={editable}
+                onRemove={() => ctx.onMultiRefAssets?.(id, assets.filter((_, i) => i !== idx))}
+                onView={(asset) => setViewing(asset)}
+              />
+            ))}
+            {editable && assets.length < maxCount && (
+              <button type="button" className={cx(s.multiRefAddTile, "nodrag")} onClick={() => fileInput.current?.click()} title="Add more photos">
+                <Plus size={16} />
+                <span>Add</span>
+              </button>
+            )}
+          </div>
+        ) : editable ? (
+          <button type="button" className={cx(s.dropHint, "nodrag")} onClick={() => fileInput.current?.click()}>
+            {icon}
+            <span>{emptyTitle}</span>
+            <span className={s.dropSub}>Optional · click or drag</span>
+          </button>
+        ) : (
+          <div className={s.resultHint}>No photos</div>
+        )}
+      </div>
+      <div className={s.miniChips}>
+        <span className={cx(s.mini, assets.length > 0 && s.miniAccent)}>
+          {assets.length}/{maxCount} photos
+        </span>
+      </div>
+      {data.notes?.trim() && <p className={s.multiRefNotes}>{data.notes}</p>}
+      <input
+        ref={fileInput}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          if (e.target.files?.length) void accept(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      {viewing && (
+        <Lightbox items={[{ url: viewing.url, path: viewing.path, name: viewing.name }]} index={0} onIndex={(index) => index === null && setViewing(null)} />
+      )}
+    </NodeCard>
+  );
+}
+
+export const KolNode = memo(function KolNode({ id, data, selected }: NodeProps<KolFlowNode>) {
+  return (
+    <MultiRefNode
+      id={id}
+      type="kol"
+      selected={selected}
+      data={data}
+      maxCount={MAX_KOL_ASSETS}
+      roleLabel="KOL"
+      emptyTitle={`Drop KOL photos (1–${MAX_KOL_ASSETS})`}
+      icon={<UserRound size={15} />}
+    />
+  );
+});
+
+export const ProductNode = memo(function ProductNode({ id, data, selected }: NodeProps<ProductFlowNode>) {
+  return (
+    <MultiRefNode
+      id={id}
+      type="product"
+      selected={selected}
+      data={data}
+      maxCount={MAX_PRODUCT_ASSETS}
+      roleLabel="Product"
+      emptyTitle={`Drop product photos (1–${MAX_PRODUCT_ASSETS})`}
+      icon={<Package size={15} />}
+    />
+  );
+});
+
 // ---------- Generate ----------
-function aspectLabel(data: GenerateFlowNode["data"]): string {
-  if (data.aspect === "auto") return data.inputs.length ? "Match 1" : "1:1";
-  return data.aspect;
+function aspectLabel(data: GenerateFlowNode["data"], hasAnyRef: boolean): string {
+  switch (data.aspect) {
+    case "auto":
+      return hasAnyRef ? "Match 1" : "1:1";
+    case "16:9":
+      return "Banner 16:9";
+    case "1:1":
+      return "Square 1:1";
+    case "9:16":
+      return "Story 9:16";
+    case "4:5":
+      return "Portrait 4:5";
+    case "3:4":
+      return "Portrait 3:4";
+    default:
+      return data.aspect;
+  }
 }
 
 export const GenerateNode = memo(function GenerateNode({ id, data, selected }: NodeProps<GenerateFlowNode>) {
   const { state, preview } = useNodeRun(id);
+  const nodes = useNodes() as FlowNode[];
+  const edges = useEdges();
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const promptEdge = edges.find((e) => e.target === id && byId.get(e.source)?.type === "promptPlan");
+  const promptSlot = promptEdge ? /^p(\d+)$/i.exec((promptEdge.sourceHandle ?? "").trim())?.[1] : undefined;
+  const hasPromptSource = !!promptEdge;
+  const inherited = inheritedRefIds(id, nodes, edges);
+  const allRefIds = Array.from(new Set([...inherited, ...data.inputs]));
+  const refs = refBreakdown(allRefIds, byId);
   return (
     <NodeCard id={id} type="generate" selected={selected} icon={<Sparkles size={15} />} input output state={state}>
       {data.prompt.trim() ? (
         <p className={s.prompt}>{data.prompt}</p>
-      ) : (
+      ) : !hasPromptSource ? (
         <p className={cx(s.prompt, s.promptMissing)}>
           <AlertCircle size={14} /> Add a prompt
         </p>
-      )}
-      <div className={s.miniChips}>
-        <span className={s.mini}>{aspectLabel(data)}</span>
+      ) : null}
+      <div className={cx(s.miniChips, !data.prompt.trim() && hasPromptSource && s.miniChipsCompact)}>
+        {!data.prompt.trim() && hasPromptSource && (
+          <span className={cx(s.mini, s.miniAccent)} title="Receives prompt from Prompt node">
+            <MessageSquareText size={11} /> {promptSlot ? `Prompt ${promptSlot}` : "Prompt"}
+          </span>
+        )}
+        <span className={s.mini}>{aspectLabel(data, allRefIds.length > 0)}</span>
         <span className={s.mini}>{data.size === "2k" ? "2K" : "1K"}</span>
         {data.count > 1 && <span className={s.mini}>×{data.count}</span>}
         {data.transparent && <span className={s.mini}>Transparent</span>}
         {data.autoImprove && (
           <span className={cx(s.mini, s.miniAccent)}>
-            <Wand2 size={11} /> Auto-improve
+            <Wand2 size={11} /> Auto
           </span>
         )}
-        {data.inputs.length > 0 && <span className={s.mini}>{data.inputs.length === 1 ? "1 image" : `${data.inputs.length} images`}</span>}
+        {refs.kol > 0 && <span className={cx(s.mini, s.miniKol)}>{refs.kol} KOL</span>}
+        {refs.product > 0 && <span className={cx(s.mini, s.miniProduct)}>{refs.product} Product</span>}
+        {refs.other > 0 && <span className={cx(s.mini, s.miniAccent)}>{refs.other === 1 ? "1 ref" : `${refs.other} refs`}</span>}
       </div>
-      <Result id={id} state={state} preview={preview} emptyHint="The result appears here" />
+      <Result id={id} state={state} preview={preview} emptyHint="The result appears here" transparent={data.transparent} />
+    </NodeCard>
+  );
+});
+
+// ---------- LLM Prompt ----------
+function promptCountFromResult(raw: string | null | undefined): number {
+  if (!raw) return 0;
+  try {
+    const parsed = JSON.parse(raw) as { prompts?: unknown };
+    return Array.isArray(parsed.prompts) ? parsed.prompts.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export const PromptPlanNode = memo(function PromptPlanNode({ id, data, selected }: NodeProps<PromptPlanFlowNode>) {
+  const { ctx, state } = useNodeRun(id);
+  const nodes = useNodes() as FlowNode[];
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const refs = refBreakdown(data.inputs, byId);
+  const count = Math.max(1, Math.min(6, Number(data.count) || 5));
+  const readyCount = promptCountFromResult(state?.result);
+  const slots = Array.from({ length: count }, (_, idx) => idx + 1);
+  const editable = !ctx.readOnly && !!ctx.onPromptChange;
+  return (
+    <NodeCard id={id} type="promptPlan" selected={selected} icon={<MessageSquareText size={15} />} input state={state} width={284}>
+      {editable ? (
+        <textarea
+          className={cx(s.inlinePrompt, "nodrag", "nowheel")}
+          rows={3}
+          value={data.prompt}
+          placeholder="Enter master prompt / blueprint…"
+          aria-label="Master prompt"
+          onChange={(e) => ctx.onPromptChange?.(id, e.target.value)}
+        />
+      ) : data.prompt.trim() ? (
+        <p className={s.prompt}>{data.prompt}</p>
+      ) : (
+        <p className={cx(s.prompt, s.promptMissing)}>
+          <AlertCircle size={14} /> Add master prompt
+        </p>
+      )}
+      <div className={s.miniChips}>
+        <span className={cx(s.mini, s.miniAccent)}>{count === 1 ? "×1 prompt" : `×${count} prompts`}</span>
+        {refs.kol > 0 && <span className={cx(s.mini, s.miniKol)}>{refs.kol} KOL</span>}
+        {refs.product > 0 && <span className={cx(s.mini, s.miniProduct)}>{refs.product} Product</span>}
+        {refs.other > 0 && <span className={cx(s.mini, s.miniAccent)}>{refs.other === 1 ? "1 ref" : `${refs.other} refs`}</span>}
+        {readyCount > 0 && <span className={cx(s.mini, s.miniDone)}>{readyCount} ready</span>}
+      </div>
+      <div className={s.promptSlots}>
+        {slots.map((slot) => (
+          <div key={slot} className={s.promptSlotRow}>
+            <span>Prompt {slot}</span>
+            <Handle
+              id={`p${slot}`}
+              type="source"
+              position={Position.Right}
+              className={cx(s.handle, s.handlePrompt, ctx.readOnly && s.handleStatic)}
+              isConnectable={!ctx.readOnly}
+              title={ctx.readOnly ? undefined : `Connect Prompt ${slot} to a Generate node`}
+            />
+          </div>
+        ))}
+      </div>
+      {state?.status === "failed" && state.error && (
+        <div className={s.promptPlanError} title={state.error}>
+          <AlertCircle size={14} />
+          <span>{state.error}</span>
+        </div>
+      )}
     </NodeCard>
   );
 });
@@ -336,7 +676,7 @@ export const RemoveBackgroundNode = memo(function RemoveBackgroundNode({ id, sel
   const { state, preview } = useNodeRun(id);
   return (
     <NodeCard id={id} type="removeBackground" selected={selected} icon={<Scissors size={15} />} input output state={state}>
-      <Result id={id} state={state} preview={preview} emptyHint="Cuts out the subject into a transparent PNG" />
+      <Result id={id} state={state} preview={preview} emptyHint="Cuts out the subject into a transparent PNG" transparent />
     </NodeCard>
   );
 });
@@ -397,7 +737,10 @@ export const NoteNode = memo(function NoteNode({ id, data, selected }: NodeProps
 /** Stable node-type map for <ReactFlow nodeTypes>. */
 export const nodeTypes = {
   image: ImageNode,
+  kol: KolNode,
+  product: ProductNode,
   generate: GenerateNode,
   removeBackground: RemoveBackgroundNode,
+  promptPlan: PromptPlanNode,
   note: NoteNode,
 };

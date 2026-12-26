@@ -7,10 +7,12 @@ import {
   type GraphEdge,
   type GraphNode,
   type ImageNodeData,
+  type MultiRefNodeData,
   type NodeState,
   type NodeType,
   type NoteColor,
   type NoteNodeData,
+  type PromptPlanNodeData,
   type RemoveBackgroundNodeData,
   type RunStatus,
 } from "../lib/api";
@@ -19,15 +21,20 @@ type Data<T> = T & Record<string, unknown>;
 /** A note also remembers its size (the saved graph keeps it in `data`). */
 export type NoteData = NoteNodeData & { width?: number; height?: number };
 export type ImageFlowNode = Node<Data<ImageNodeData>, "image">;
+export type KolFlowNode = Node<Data<MultiRefNodeData>, "kol">;
+export type ProductFlowNode = Node<Data<MultiRefNodeData>, "product">;
 export type GenerateFlowNode = Node<Data<GenerateNodeData>, "generate">;
 export type RemoveBgFlowNode = Node<Data<RemoveBackgroundNodeData>, "removeBackground">;
+export type PromptPlanFlowNode = Node<Data<PromptPlanNodeData>, "promptPlan">;
 export type NoteFlowNode = Node<Data<NoteData>, "note">;
-export type FlowNode = ImageFlowNode | GenerateFlowNode | RemoveBgFlowNode | NoteFlowNode;
+export type FlowNode = ImageFlowNode | KolFlowNode | ProductFlowNode | GenerateFlowNode | RemoveBgFlowNode | PromptPlanFlowNode | NoteFlowNode;
 
 export const MAX_INPUTS = 10;
+export const MAX_KOL_ASSETS = 3;
+export const MAX_PRODUCT_ASSETS = 5;
 export const NODE_WIDTH = 248;
 /** Card heights before React Flow has measured them. An Image card with a picture follows `imageCardSize` instead. */
-const NODE_HEIGHT: Record<NodeType, number> = { image: 236, generate: 292, removeBackground: 214, note: 160 };
+const NODE_HEIGHT: Record<NodeType, number> = { image: 236, kol: 240, product: 260, generate: 236, removeBackground: 214, promptPlan: 280, note: 160 };
 
 /** An Image card's picture box when it has no picture yet; the card adds IMAGE_CHROME around the box. */
 const IMAGE_BOX = { width: 224, height: 156 };
@@ -54,19 +61,113 @@ export const NOTE_SIZE = { width: 240, height: 160 };
 export const NOTE_COLORS: NoteColor[] = ["yellow", "blue", "green", "pink", "gray"];
 
 export const TYPE_LABEL: Record<NodeType, string> = {
+  kol: "KOL",
+  product: "Product",
   image: "Image",
+  promptPlan: "Prompt",
   generate: "Generate",
-  removeBackground: "Remove background",
+  removeBackground: "Cutout",
   note: "Note",
 };
+
+export const DEFAULT_PROMPT_FORMAT =
+  "Keep the user's original prompt structure, section layout, lighting, styling, and visual rules intact — give every slot a visibly distinct pose, camera angle, framing distance, and hand/product interaction:\n" +
+  "- Slot 1 (Hero Banner 16:9): wide horizontal composition with subject off-center and clean negative space for campaign copy.\n" +
+  "- Slot 2 (Hero Square 1:1): straight-on 3/4 portrait, confident direct gaze, holding product upright near chest.\n" +
+  "- Slot 3 (Beauty Close-Up 1:1): tight close-up focusing on KOL face and product held near cheek/jawline to showcase texture and label detail.\n" +
+  "- Slot 4 (Lifestyle In-Use 1:1): candid 45-degree angle mid-application or holding dropper/product casually at shoulder height.\n" +
+  "- Slot 5+ (Editorial Alternate 1:1): fresh camera angle (slightly high or low), opposite hand grip and alternate head turn keeping the exact same visual system.";
 
 export const newId = (prefix = "n") => `${prefix}${crypto.randomUUID().replace(/-/g, "").slice(0, 8)}`;
 
 export function defaultData(type: NodeType): FlowNode["data"] {
   if (type === "image") return { asset: null };
+  if (type === "kol" || type === "product") return { assets: [], notes: "" };
   if (type === "removeBackground") return { folder: null };
+  if (type === "promptPlan") return { prompt: "", styleFormat: DEFAULT_PROMPT_FORMAT, count: 5, inputs: [] };
   if (type === "note") return { text: "", color: "yellow", ...NOTE_SIZE };
-  return { ...defaultSettings, advanced: { ...defaultSettings.advanced }, prompt: "", inputs: [], autoImprove: false, folder: null };
+  return { ...defaultSettings, prompt: "", inputs: [], autoImprove: false, folder: null };
+}
+
+/** Clean default Social Campaign graph (7 edges): KOL + Product -> Prompt Engine (5) -> 1 Banner (16:9) + 4 Square (1:1). */
+export function socialSetGraph(): Graph {
+  const genSpecs: [string, number, GenerateNodeData["aspect"], string][] = [
+    ["g1", -512, "16:9", "p1"],
+    ["g2", -256, "1:1", "p2"],
+    ["g3", 0, "1:1", "p3"],
+    ["g4", 256, "1:1", "p4"],
+    ["g5", 512, "1:1", "p5"],
+  ];
+  const nodes: GraphNode[] = [
+    { id: "k1", type: "kol", position: { x: 0, y: -150 }, data: { assets: [], notes: "" } },
+    { id: "prod1", type: "product", position: { x: 0, y: 150 }, data: { assets: [], notes: "" } },
+    {
+      id: "p1",
+      type: "promptPlan",
+      position: { x: 380, y: -40 },
+      data: { prompt: "", styleFormat: DEFAULT_PROMPT_FORMAT, count: 5, inputs: ["k1", "prod1"] },
+    },
+    ...genSpecs.map(([id, y, aspect]) => ({
+      id,
+      type: "generate" as const,
+      position: { x: 800, y },
+      data: { ...defaultSettings, aspect, prompt: "", inputs: [], autoImprove: false, folder: null },
+    })),
+  ];
+  const edges: GraphEdge[] = [
+    { id: "e-k1-out-p1-in", source: "k1", target: "p1" },
+    { id: "e-prod1-out-p1-in", source: "prod1", target: "p1" },
+    ...genSpecs.map(([target, , , sourceHandle]) => ({
+      id: `e-p1-${sourceHandle}-${target}-in`,
+      source: "p1",
+      sourceHandle,
+      target,
+    })),
+  ];
+  return { nodes, edges };
+}
+
+/** Reference node IDs implicitly inherited from an upstream Prompt Engine node. */
+export function inheritedRefIds(genNodeId: string, nodes: FlowNode[], edges: Edge[]): string[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const result: string[] = [];
+  for (const e of edges) {
+    if (e.target !== genNodeId) continue;
+    const src = byId.get(e.source);
+    if (!src || src.type !== "promptPlan") continue;
+    for (const refId of src.data.inputs) {
+      if (byId.has(refId) && !result.includes(refId)) result.push(refId);
+    }
+  }
+  return result;
+}
+
+/** Breakdown of unique reference photos by node role. */
+export function refBreakdown(
+  sourceIds: string[],
+  byId: Map<string, FlowNode>,
+): { kol: number; product: number; other: number; total: number } {
+  const unique = new Set(sourceIds);
+  let kol = 0;
+  let product = 0;
+  let other = 0;
+  for (const sid of unique) {
+    const n = byId.get(sid);
+    if (!n) continue;
+    const count = sourceAssetCount(n);
+    if (n.type === "kol") kol += count;
+    else if (n.type === "product") product += count;
+    else other += count;
+  }
+  return { kol, product, other, total: kol + product + other };
+}
+
+/** Count how many reference photos a source node contributes. */
+export function sourceAssetCount(node: FlowNode | undefined): number {
+  if (!node) return 0;
+  if (node.type === "image") return node.data.asset ? 1 : 0;
+  if (node.type === "kol" || node.type === "product") return (node.data.assets ?? []).filter(Boolean).length;
+  return 1;
 }
 
 /** Notes carry their size as node width/height; other cards size themselves. */
@@ -84,7 +185,16 @@ export function toFlowNodes(nodes: GraphNode[]): FlowNode[] {
 }
 
 export function toFlowEdges(edges: Graph["edges"]): Edge[] {
-  return edges.map((e) => ({ id: e.id, source: e.source, target: e.target }));
+  return edges.map((e) => {
+    const keepTarget = e.targetHandle && e.targetHandle !== "image" && e.targetHandle !== "prompt";
+    return {
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      ...(e.sourceHandle ? { sourceHandle: e.sourceHandle } : {}),
+      ...(keepTarget ? { targetHandle: e.targetHandle } : {}),
+    };
+  });
 }
 
 function savedData(n: FlowNode): GraphNode["data"] {
@@ -103,7 +213,13 @@ export function fromFlow(nodes: FlowNode[], edges: Edge[]): Graph {
       position: { x: Math.round(n.position.x), y: Math.round(n.position.y) },
       data: savedData(n),
     })),
-    edges: edges.map((e) => ({ id: e.id, source: e.source, target: e.target })),
+    edges: edges.map((e) => ({
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      ...(e.sourceHandle ? { sourceHandle: e.sourceHandle } : {}),
+      ...(e.targetHandle ? { targetHandle: e.targetHandle } : {}),
+    })),
   };
 }
 
@@ -112,14 +228,20 @@ export function fromFlow(nodes: FlowNode[], edges: Edge[]): Graph {
  * sources no longer connected are dropped and new ones are appended in edge order.
  */
 export function syncInputs(nodes: FlowNode[], edges: Edge[]): FlowNode[] {
-  const ids = new Set(nodes.map((n) => n.id));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
   return nodes.map((n) => {
-    if (n.type !== "generate") return n;
-    const connected = edges.filter((e) => e.target === n.id && ids.has(e.source)).map((e) => e.source);
+    if (n.type !== "generate" && n.type !== "promptPlan") return n;
+    const connected = edges
+      .filter((e) => {
+        if (e.target !== n.id) return false;
+        const src = byId.get(e.source);
+        return !!src && src.type !== "promptPlan" && src.type !== "note";
+      })
+      .map((e) => e.source);
     const kept = n.data.inputs.filter((i) => connected.includes(i));
     const inputs = [...kept, ...connected.filter((c) => !kept.includes(c))];
     if (inputs.length === n.data.inputs.length && inputs.every((v, i) => v === n.data.inputs[i])) return n;
-    return { ...n, data: { ...n.data, inputs } };
+    return { ...n, data: { ...n.data, inputs } } as FlowNode;
   });
 }
 
@@ -150,11 +272,21 @@ export function connectionProblem(source: string, target: string, nodes: FlowNod
   const t = nodes.find((n) => n.id === target);
   if (!s || !t) return "That node no longer exists";
   if (s.type === "note" || t.type === "note") return "Notes don't connect to anything";
-  if (t.type === "image") return "Images have no input — connect from an image into Generate or Remove background";
+  if (t.type === "image" || t.type === "kol" || t.type === "product")
+    return "Reference nodes have no input — connect from them into Prompt, Generate, or Cutout";
+  if (s.type === "promptPlan") {
+    if (t.type !== "generate") return "Prompt outputs connect to Generate nodes";
+    if (edges.some((e) => e.target === target && nodes.find((n) => n.id === e.source)?.type === "promptPlan"))
+      return "A Generate node can accept only one Prompt connection";
+  }
   if (edges.some((e) => e.source === source && e.target === target)) return "Already connected";
-  const incoming = edges.filter((e) => e.target === target).length;
-  if (t.type === "removeBackground" && incoming >= 1) return "Remove background takes one image — remove its connection first";
-  if (t.type === "generate" && incoming >= MAX_INPUTS) return `Generate takes up to ${MAX_INPUTS} images`;
+  const incomingImages = edges.filter((e) => {
+    if (e.target !== target) return false;
+    return nodes.find((n) => n.id === e.source)?.type !== "promptPlan";
+  }).length;
+  if (t.type === "removeBackground" && incomingImages >= 1) return "Cutout takes one reference node — remove its connection first";
+  if (t.type === "generate" && s.type !== "promptPlan" && incomingImages >= MAX_INPUTS) return `Generate takes up to ${MAX_INPUTS} references`;
+  if (t.type === "promptPlan" && incomingImages >= MAX_INPUTS) return `Prompt takes up to ${MAX_INPUTS} reference sources`;
   if (wouldCycle(source, target, edges)) return "That would make a loop";
   return null;
 }
@@ -178,14 +310,42 @@ export function nodeTitle(node: { id: string; type?: string }, nodes: { id: stri
 
 /** First problem that would stop a run, with the node to select. Notes are ignored. */
 export function validate(nodes: FlowNode[], edges: Edge[]): { nodeId: string | null; message: string } | null {
-  if (!nodes.some((n) => n.type === "generate" || n.type === "removeBackground"))
+  if (!nodes.some((n) => n.type === "generate" || n.type === "removeBackground" || n.type === "promptPlan"))
     return { nodeId: null, message: "Add a Generate node — it makes the images" };
+  const byId = new Map(nodes.map((n) => [n.id, n]));
   for (const n of nodes) {
     const title = nodeTitle(n, nodes);
     if (n.type === "image" && !n.data.asset) return { nodeId: n.id, message: `Choose a picture for ${title}` };
-    if (n.type === "generate" && !n.data.prompt.trim()) return { nodeId: n.id, message: `Write a prompt for ${title}` };
-    if (n.type === "removeBackground" && !edges.some((e) => e.target === n.id))
-      return { nodeId: n.id, message: `Connect an image to ${title}` };
+    if (n.type === "promptPlan") {
+      if (!n.data.prompt.trim()) return { nodeId: n.id, message: `Write a master prompt for ${title}` };
+      const effectiveRefs = Array.from(new Set([...inheritedRefIds(n.id, nodes, edges), ...n.data.inputs]));
+      const totalRefs = effectiveRefs.reduce((sum, id) => sum + sourceAssetCount(byId.get(id)), 0);
+      if (totalRefs > MAX_INPUTS) return { nodeId: n.id, message: `${title} has ${totalRefs} reference photos (max ${MAX_INPUTS})` };
+    }
+    if (n.type === "generate") {
+      const promptEdge = edges.find((e) => e.target === n.id && byId.get(e.source)?.type === "promptPlan");
+      if (promptEdge) {
+        const source = byId.get(promptEdge.source);
+        if (source?.type === "promptPlan") {
+          const match = /^p(\d+)$/i.exec((promptEdge.sourceHandle ?? "").trim());
+          const slot = match ? Number(match[1]) : 1;
+          const maxCount = Math.max(1, Math.min(6, Number(source.data.count) || 5));
+          if (slot > maxCount)
+            return { nodeId: source.id, message: `${title} uses Prompt ${slot}, but ${nodeTitle(source, nodes)} is set to ${maxCount}` };
+        }
+      } else if (!n.data.prompt.trim()) {
+        return { nodeId: n.id, message: `Write a prompt for ${title}` };
+      }
+      const effectiveRefs = Array.from(new Set([...inheritedRefIds(n.id, nodes, edges), ...n.data.inputs]));
+      const totalRefs = effectiveRefs.reduce((sum, id) => sum + sourceAssetCount(byId.get(id)), 0);
+      if (totalRefs > MAX_INPUTS) return { nodeId: n.id, message: `${title} has ${totalRefs} reference photos (max ${MAX_INPUTS})` };
+    }
+    if (n.type === "removeBackground") {
+      const totalRefs = edges
+        .filter((e) => e.target === n.id)
+        .reduce((sum, e) => sum + sourceAssetCount(byId.get(e.source)), 0);
+      if (totalRefs < 1) return { nodeId: n.id, message: `Connect a photo to ${title}` };
+    }
   }
   return null;
 }
@@ -215,15 +375,26 @@ export function topoOrder(graph: Graph): string[] {
  */
 export function runProgress(run: { graph: Graph; nodes: Record<string, NodeState>; total: number; status: RunStatus }): number {
   if (run.status === "done") return 1;
-  let finished = 0;
-  for (const n of run.graph.nodes) {
-    if (n.type !== "generate" && n.type !== "removeBackground") continue;
-    const units = n.type === "generate" ? Math.max(1, (n.data as GenerateNodeData).count || 1) : 1;
-    const state = run.nodes[n.id];
-    if (state?.status === "done") finished += units;
-    else if (state?.status === "running") finished += units * Math.min(1, Math.max(0, state.progress || 0));
+  if (run.total > 0) {
+    let finished = 0;
+    for (const n of run.graph.nodes) {
+      if (n.type !== "generate" && n.type !== "removeBackground") continue;
+      const units = n.type === "generate" ? Math.max(1, (n.data as GenerateNodeData).count || 1) : 1;
+      const state = run.nodes[n.id];
+      if (state?.status === "done") finished += units;
+      else if (state?.status === "running") finished += units * Math.min(1, Math.max(0, state.progress || 0));
+    }
+    return Math.min(1, finished / run.total);
   }
-  return run.total ? Math.min(1, finished / run.total) : 0;
+  const plans = run.graph.nodes.filter((n) => n.type === "promptPlan");
+  if (!plans.length) return 0;
+  let finishedPlans = 0;
+  for (const n of plans) {
+    const state = run.nodes[n.id];
+    if (state?.status === "done") finishedPlans += 1;
+    else if (state?.status === "running") finishedPlans += Math.min(1, Math.max(0, state.progress || 0));
+  }
+  return Math.min(1, finishedPlans / plans.length);
 }
 
 export function nodeHeight(type: NodeType): number {
@@ -311,7 +482,8 @@ export function pasteNodes(clip: { nodes: GraphNode[]; edges: GraphEdge[] }, at:
   const minY = Math.min(...known.map((n) => n.position.y));
   const nodes = known.map((n) => {
     const data = structuredClone(n.data) as FlowNode["data"] & { inputs?: string[] };
-    if (n.type === "generate" && Array.isArray(data.inputs)) data.inputs = data.inputs.filter((i) => idMap.has(i)).map((i) => idMap.get(i)!);
+    if ((n.type === "generate" || n.type === "promptPlan") && Array.isArray(data.inputs))
+      data.inputs = data.inputs.filter((i) => idMap.has(i)).map((i) => idMap.get(i)!);
     return withSize({
       id: idMap.get(n.id)!,
       type: n.type,
@@ -322,6 +494,12 @@ export function pasteNodes(clip: { nodes: GraphNode[]; edges: GraphEdge[] }, at:
   });
   const edges = (clip.edges ?? [])
     .filter((e) => idMap.has(e.source) && idMap.has(e.target))
-    .map((e) => ({ id: newId("e"), source: idMap.get(e.source)!, target: idMap.get(e.target)! }));
+    .map((e) => ({
+      id: newId("e"),
+      source: idMap.get(e.source)!,
+      target: idMap.get(e.target)!,
+      ...(e.sourceHandle ? { sourceHandle: e.sourceHandle } : {}),
+      ...(e.targetHandle ? { targetHandle: e.targetHandle } : {}),
+    }));
   return { nodes, edges };
 }

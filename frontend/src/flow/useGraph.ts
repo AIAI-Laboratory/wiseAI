@@ -9,16 +9,18 @@ import {
   type NodeChange,
   type XYPosition,
 } from "@xyflow/react";
-import type { Graph, GraphEdge, GraphNode, NodeType } from "../lib/api";
+import type { GenerateNodeData, Graph, GraphEdge, GraphNode, NodeType } from "../lib/api";
 import { toast } from "../components/ui";
 import {
   boundsOf,
   connectionProblem,
   copySelection,
+  defaultData,
   freeSpot,
   fromFlow,
   makeNode,
   newId,
+  nodeSize,
   pasteNodes,
   pruneEdges,
   syncInputs,
@@ -121,14 +123,23 @@ export function useGraph(initial: Graph) {
 
   /** Adds source → target after checking it; shows why when it isn't allowed. Returns whether it was added. */
   const connect = useCallback(
-    (c: Pick<Connection, "source" | "target">): boolean => {
+    (c: Pick<Connection, "source" | "target"> & Partial<Pick<Connection, "sourceHandle" | "targetHandle">>): boolean => {
       const problem = connectionProblem(c.source, c.target, nodesRef.current, edgesRef.current);
       if (problem) {
         toast(problem, { tone: "error" });
         return false;
       }
       commit();
-      setBoth(nodesRef.current, [...edgesRef.current, { id: newId("e"), source: c.source, target: c.target }]);
+      setBoth(nodesRef.current, [
+        ...edgesRef.current,
+        {
+          id: newId("e"),
+          source: c.source,
+          target: c.target,
+          ...(c.sourceHandle ? { sourceHandle: c.sourceHandle } : {}),
+          ...(c.targetHandle ? { targetHandle: c.targetHandle } : {}),
+        },
+      ]);
       return true;
     },
     [commit, setBoth],
@@ -136,8 +147,9 @@ export function useGraph(initial: Graph) {
 
   /** Moves an existing connection to new ends (the old connection doesn't count as "already connected"). */
   const reconnect = useCallback(
-    (old: Edge, c: Pick<Connection, "source" | "target">): boolean => {
-      if (old.source === c.source && old.target === c.target) return true;
+    (old: Edge, c: Pick<Connection, "source" | "target"> & Partial<Pick<Connection, "sourceHandle" | "targetHandle">>): boolean => {
+      if (old.source === c.source && old.target === c.target && old.sourceHandle === c.sourceHandle && old.targetHandle === c.targetHandle)
+        return true;
       const others = edgesRef.current.filter((e) => e.id !== old.id);
       const problem = connectionProblem(c.source, c.target, nodesRef.current, others);
       if (problem) {
@@ -145,7 +157,16 @@ export function useGraph(initial: Graph) {
         return false;
       }
       commit();
-      setBoth(nodesRef.current, [...others, { id: newId("e"), source: c.source, target: c.target }]);
+      setBoth(nodesRef.current, [
+        ...others,
+        {
+          id: newId("e"),
+          source: c.source,
+          target: c.target,
+          ...(c.sourceHandle ? { sourceHandle: c.sourceHandle } : {}),
+          ...(c.targetHandle ? { targetHandle: c.targetHandle } : {}),
+        },
+      ]);
       return true;
     },
     [commit, setBoth],
@@ -251,12 +272,175 @@ export function useGraph(initial: Graph) {
     );
     const copiedEdges: Edge[] = edgesRef.current
       .filter((e) => idMap.has(e.target))
-      .map((e) => ({ id: newId("e"), source: idMap.get(e.source) ?? e.source, target: idMap.get(e.target)! }));
+      .map((e) => ({
+        id: newId("e"),
+        source: idMap.get(e.source) ?? e.source,
+        target: idMap.get(e.target)!,
+        ...(e.sourceHandle ? { sourceHandle: e.sourceHandle } : {}),
+        ...(e.targetHandle ? { targetHandle: e.targetHandle } : {}),
+      }));
     const remapped = copies.map((n) =>
-      n.type === "generate" ? ({ ...n, data: { ...n.data, inputs: n.data.inputs.map((i) => idMap.get(i) ?? i) } } as FlowNode) : n,
+      n.type === "generate" || n.type === "promptPlan"
+        ? ({ ...n, data: { ...n.data, inputs: n.data.inputs.map((i) => idMap.get(i) ?? i) } } as FlowNode)
+        : n,
     );
     setBoth([...deselect(nodesRef.current), ...remapped], [...deselect(edgesRef.current), ...copiedEdges]);
   }, [commit, setBoth]);
+
+  /** Keeps an LLM Prompt node's count synced with connected Generate nodes, adding or pruning as needed. */
+  const syncPromptPlanCount = useCallback(
+    (planNodeId: string, nextCount: number) => {
+      const count = Math.max(1, Math.min(6, Math.round(nextCount)));
+      const plan = nodesRef.current.find((n) => n.id === planNodeId);
+      if (!plan || plan.type !== "promptPlan") return;
+      commit(`plan-count:${planNodeId}`);
+
+      const slotOf = (handle: string | null | undefined): number | null => {
+        if (!handle) return null;
+        const m = /^p(\d+)$/i.exec(handle.trim());
+        return m ? Number(m[1]) : null;
+      };
+
+      const nextNodes: FlowNode[] = nodesRef.current.map((n) =>
+        n.id === planNodeId ? ({ ...n, data: { ...n.data, count } } as FlowNode) : n,
+      );
+      let nextEdges: Edge[] = [...edgesRef.current];
+      const byId = new Map(nextNodes.map((n) => [n.id, n]));
+
+      const slotToTarget = new Map<number, string>();
+      const excessEdges: Edge[] = [];
+      for (const e of nextEdges) {
+        if (e.source !== planNodeId) continue;
+        const slot = slotOf(e.sourceHandle);
+        if (slot === null) continue;
+        if (slot <= count) {
+          if (byId.get(e.target)?.type === "generate") slotToTarget.set(slot, e.target);
+        } else {
+          excessEdges.push(e);
+        }
+      }
+
+      for (let k = 1; k <= count; k++) {
+        if (slotToTarget.has(k)) continue;
+        const wanted = {
+          x: plan.position.x + 420,
+          y: Math.round(plan.position.y + (k - (count + 1) / 2) * 256),
+        };
+        const pos = freeSpot(wanted, "generate", nextNodes);
+        const genData: GenerateNodeData = {
+          ...(defaultData("generate") as GenerateNodeData),
+          aspect: k === 1 ? "16:9" : "1:1",
+          inputs: [],
+        };
+        const created = makeNode("generate", pos, genData as FlowNode["data"]);
+        nextNodes.push(created);
+        byId.set(created.id, created);
+        nextEdges.push({ id: newId("e"), source: planNodeId, sourceHandle: `p${k}`, target: created.id });
+      }
+
+      if (excessEdges.length) {
+        const dropIds = new Set(excessEdges.map((e) => e.id));
+        const candidateTargets = new Set(excessEdges.map((e) => e.target));
+        nextEdges = nextEdges.filter((e) => !dropIds.has(e.id));
+        const removedNodes = new Set<string>();
+        for (const tid of candidateTargets) {
+          const target = byId.get(tid);
+          if (!target || target.type !== "generate") continue;
+          if (target.data.prompt.trim()) continue;
+          const hasOutgoing = nextEdges.some((e) => e.source === tid);
+          const hasOtherPlan = nextEdges.some((e) => e.target === tid && byId.get(e.source)?.type === "promptPlan");
+          if (!hasOutgoing && !hasOtherPlan) removedNodes.add(tid);
+        }
+        if (removedNodes.size) {
+          setBoth(
+            nextNodes.filter((n) => !removedNodes.has(n.id)),
+            nextEdges,
+          );
+          return;
+        }
+      }
+
+      setBoth(nextNodes, nextEdges);
+    },
+    [commit, setBoth],
+  );
+
+  /** Arranges runnable nodes into 3 clean columns (References -> Prompt/Cutout -> Generators), keeping notes intact. */
+  const autoLayout = useCallback(() => {
+    const current = nodesRef.current;
+    const currentEdges = edgesRef.current;
+    if (!current.some((n) => n.type !== "note")) return;
+    commit("auto-layout");
+
+    const refRank = (t: NodeType) => (t === "kol" ? 0 : t === "product" ? 1 : 2);
+    const slotOf = (nodeId: string): number => {
+      const edge = currentEdges.find((e) => e.target === nodeId && /^p\d+$/i.test((e.sourceHandle ?? "").trim()));
+      const m = /^p(\d+)$/i.exec((edge?.sourceHandle ?? "").trim());
+      return m ? Number(m[1]) : 999;
+    };
+
+    const col1 = current
+      .filter((n) => n.type === "kol" || n.type === "product" || n.type === "image")
+      .sort((a, b) => refRank(a.type) - refRank(b.type) || a.position.y - b.position.y);
+    const col2 = current
+      .filter((n) => n.type === "promptPlan" || n.type === "removeBackground")
+      .sort((a, b) => (a.type === "promptPlan" ? -1 : 1) - (b.type === "promptPlan" ? -1 : 1) || a.position.y - b.position.y);
+    const col3 = current
+      .filter((n) => n.type === "generate")
+      .sort((a, b) => slotOf(a.id) - slotOf(b.id) || a.position.y - b.position.y);
+
+    const positions = new Map<string, XYPosition>();
+    const placeColumn = (items: FlowNode[], x: number) => {
+      if (!items.length) return;
+      const gap = items.length >= 4 ? 20 : 28;
+      const totalHeight = items.reduce((sum, n) => sum + nodeSize(n).height, 0) + gap * (items.length - 1);
+      let y = Math.round(-totalHeight / 2);
+      for (const n of items) {
+        positions.set(n.id, { x, y });
+        y += nodeSize(n).height + gap;
+      }
+    };
+
+    placeColumn(col1, 0);
+    placeColumn(col2, 380);
+    placeColumn(col3, 800);
+
+    setBoth(
+      current.map((n) => {
+        const pos = positions.get(n.id);
+        return pos ? { ...n, position: pos } : n;
+      }),
+      currentEdges,
+    );
+  }, [commit, setBoth]);
+
+  /** Clears images and prompts while keeping the graph layout, connections, and settings. */
+  const clearInputs = useCallback(() => {
+    commit("clear-inputs");
+    const cleared = nodesRef.current.map((n) => {
+      if (n.type === "image") return { ...n, data: { ...n.data, asset: null } } as FlowNode;
+      if (n.type === "kol" || n.type === "product") return { ...n, data: { ...n.data, assets: [] } } as FlowNode;
+      if (n.type === "promptPlan" || n.type === "generate") return { ...n, data: { ...n.data, prompt: "" } } as FlowNode;
+      return n;
+    });
+    setBoth(cleared, edgesRef.current);
+  }, [commit, setBoth]);
+
+  /** Removes every node and edge from the canvas (undoable). */
+  const clearCanvas = useCallback(() => {
+    if (!nodesRef.current.length && !edgesRef.current.length) return;
+    commit("clear-canvas");
+    setBoth([], []);
+  }, [commit, setBoth]);
+
+  /** Replaces the entire graph with a template or snapshot (undoable). */
+  const replaceGraph = useCallback(
+    (graph: Graph) => {
+      commit("replace-graph");
+      setBoth(toFlowNodes(graph.nodes), toFlowEdges(graph.edges));
+    },
+    [commit, setBoth],
+  );
 
   /** Selects one node (or none) without touching history. */
   const selectOnly = useCallback(
@@ -294,6 +478,11 @@ export function useGraph(initial: Graph) {
     copy,
     cut,
     duplicateSelected,
+    syncPromptPlanCount,
+    autoLayout,
+    clearInputs,
+    clearCanvas,
+    replaceGraph,
     selectOnly,
     selectAll,
     undo,

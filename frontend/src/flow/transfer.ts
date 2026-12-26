@@ -1,10 +1,11 @@
 // Workflow files: export to a .studio.json download, read one back for import.
 import { api } from "../lib/api";
 
-export const WORKFLOW_FORMAT = "image-studio.workflow";
+export const WORKFLOW_FORMAT = "wiseai-studio.workflow";
+const ACCEPTED_FORMATS = new Set([WORKFLOW_FORMAT, "image-studio.workflow"]);
 
 export const isWorkflowExport = (data: unknown): data is { format: string; name?: string } =>
-  !!data && typeof data === "object" && (data as { format?: string }).format === WORKFLOW_FORMAT;
+  !!data && typeof data === "object" && ACCEPTED_FORMATS.has(String((data as { format?: unknown }).format ?? ""));
 
 function fileName(name: string): string {
   const base = name.trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").slice(0, 80) || "workflow";
@@ -30,7 +31,7 @@ export async function copyWorkflow(id: string): Promise<void> {
   await navigator.clipboard.writeText(JSON.stringify(data, null, 2));
 }
 
-/** Reads a dropped or chosen file as an Image Studio workflow, with a plain message when it isn't one. */
+/** Reads a dropped or chosen file as a WiseAI Studio workflow, with a plain message when it isn't one. */
 export async function readWorkflowFile(file: File): Promise<unknown> {
   if (file.size > 20 * 1024 * 1024) throw new Error("That file is too large to be a workflow");
   let data: unknown;
@@ -39,7 +40,7 @@ export async function readWorkflowFile(file: File): Promise<unknown> {
   } catch {
     throw new Error(`“${file.name}” isn't a workflow file`);
   }
-  if (!isWorkflowExport(data)) throw new Error(`“${file.name}” isn't an Image Studio workflow`);
+  if (!isWorkflowExport(data)) throw new Error(`“${file.name}” isn't a WiseAI Studio workflow`);
   return data;
 }
 

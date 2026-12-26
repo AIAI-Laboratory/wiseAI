@@ -1,10 +1,9 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Copy, Download, ImagePlus, Pencil, Square, Trash2 } from "lucide-react";
-import { api, defaultAdvanced, type OutputImage, type RunDetail } from "../lib/api";
+import { api, type OutputImage, type RunDetail } from "../lib/api";
 import { duration, shortPath, timeAgo } from "../lib/format";
 import { sendToCreate } from "../lib/handoff";
-import { QUALITY_STEPS, optionLabel } from "../components/composer/MoreSettings";
 import { CardAction } from "../components/media/ImageCard";
 import { Lightbox, type LightboxItem } from "../components/media/Lightbox";
 import {
@@ -104,20 +103,14 @@ export function CreateRunView({ run }: { run: RunDetail }) {
 
   const facts: [string, string][] = [];
   if (g) {
-    const a = { ...defaultAdvanced, ...g.advanced };
-    const quality = g.quality in QUALITY_STEPS ? g.quality : "standard";
-    facts.push(["Size", g.size === "2k" ? "2K (native)" : "1K"]);
+    const quality = g.quality || "standard";
+    const avoid = g.avoid ?? g.advanced?.negative ?? "";
+    facts.push(["Size", g.size === "2k" ? "2K" : "1K"]);
     facts.push(["Aspect", g.aspect === "auto" ? (inputs.length ? "Matches image 1" : "1:1") : g.aspect]);
-    facts.push([
-      "Quality",
-      a.steps !== null ? `${a.steps} steps (custom)` : `${quality[0].toUpperCase()}${quality.slice(1)} · ${QUALITY_STEPS[quality]} steps`,
-    ]);
+    facts.push(["Quality", `${quality[0].toUpperCase()}${quality.slice(1)}`]);
     if (g.count > 1) facts.push(["Variations", String(g.count)]);
     if (g.transparent) facts.push(["Background", "Transparent"]);
-    facts.push(["Seed", a.seed === null ? "Random" : String(a.seed)]);
-    if (a.negative.trim()) facts.push(["Avoid", a.negative.trim()]);
-    if (a.cfg !== null) facts.push(["Guidance", String(a.cfg)]);
-    if (a.sampler !== "euler" || a.scheduler !== "simple") facts.push(["Sampler", `${optionLabel(a.sampler)} · ${optionLabel(a.scheduler)}`]);
+    if (avoid.trim()) facts.push(["Avoid", avoid.trim()]);
   }
   facts.push(["Started", timeAgo(run.startedAt ?? run.createdAt)]);
   if (run.finishedAt && run.startedAt) facts.push(["Took", duration(run.finishedAt - run.startedAt)]);

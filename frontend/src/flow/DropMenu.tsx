@@ -1,7 +1,7 @@
 // Tiny menu shown where a dragged connection was dropped on empty canvas.
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { ImagePlus, Scissors, Sparkles } from "lucide-react";
+import { ImagePlus, MessageSquareText, Package, Scissors, Sparkles, UserRound } from "lucide-react";
 import type { NodeType } from "../lib/api";
 import { Menu, type MenuItem } from "../components/ui";
 import s from "./flow.module.css";
@@ -32,10 +32,14 @@ export function DropMenu({ state, onPick, onClose }: { state: DropMenuState; onP
     state.handle === "source"
       ? [
           { label: "Generate", icon: <Sparkles size={16} />, onSelect: () => onPick("generate") },
-          { label: "Remove background", icon: <Scissors size={16} />, onSelect: () => onPick("removeBackground") },
+          { label: "Prompt", icon: <MessageSquareText size={16} />, onSelect: () => onPick("promptPlan") },
+          { label: "Cutout", icon: <Scissors size={16} />, onSelect: () => onPick("removeBackground") },
         ]
       : [
+          { label: "KOL", icon: <UserRound size={16} />, onSelect: () => onPick("kol") },
+          { label: "Product", icon: <Package size={16} />, onSelect: () => onPick("product") },
           { label: "Image", icon: <ImagePlus size={16} />, onSelect: () => onPick("image") },
+          { label: "Prompt", icon: <MessageSquareText size={16} />, onSelect: () => onPick("promptPlan") },
           { label: "Generate", icon: <Sparkles size={16} />, onSelect: () => onPick("generate") },
         ];
 

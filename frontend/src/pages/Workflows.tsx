@@ -7,6 +7,7 @@ import {
   FileInput,
   FileUp,
   Layers,
+  LayoutGrid,
   MoreHorizontal,
   Pencil,
   Play,
@@ -23,9 +24,15 @@ import { Button, Empty, IconButton, Menu, Modal, Popover, ProgressRing, Spinner,
 import { copyWorkflow, exportWorkflowFile, isWorkflowExport, jsonFileIn, readWorkflowFile } from "../flow/transfer";
 import s from "./workflows.module.css";
 
-type Starter = "blank" | "combine" | "cutout";
+type Starter = "social_set" | "blank" | "combine" | "cutout";
 
 const STARTERS: { key: Starter; title: string; text: string; icon: typeof Plus }[] = [
+  {
+    key: "social_set",
+    title: "Social Campaign (KOL + Product)",
+    text: "KOL (1–3) + Product (1–5) → Prompt preserves your blueprint → 16:9 banner & 1:1 shots.",
+    icon: LayoutGrid,
+  },
   { key: "combine", title: "Combine two images", text: "Two images and a prompt make a new image.", icon: Layers },
   { key: "cutout", title: "Cut out and place", text: "Cut a subject out, then place it in a new scene.", icon: Scissors },
   { key: "blank", title: "Blank", text: "Start from an empty canvas.", icon: Plus },
@@ -436,7 +443,7 @@ function ImportModal({ open, onClose, onImport }: { open: boolean; onClose: () =
       return;
     }
     if (!isWorkflowExport(data)) {
-      setError("That text isn't an Image Studio workflow.");
+      setError("That text isn't a WiseAI Studio workflow.");
       return;
     }
     await importData(data);

@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { Download, ImagePlus, Mountain, Pencil, Scissors, Sparkles, Square, Sticker, Trash2, Type, X } from "lucide-react";
 import {
   api,
-  defaultAdvanced,
   defaultSettings,
   type Asset,
   type GenerateSettings,
@@ -42,10 +41,11 @@ interface CreatePrefs {
 
 function loadPrefs(): CreatePrefs {
   const p = load<CreatePrefs>("create", { settings: defaultSettings, folder: null });
+  const saved = p.settings as (Partial<GenerateSettings> & { advanced?: { negative?: string } }) | undefined;
   const settings: GenerateSettings = {
     ...defaultSettings,
-    ...p.settings,
-    advanced: { ...defaultAdvanced, ...p.settings?.advanced },
+    ...saved,
+    avoid: saved?.avoid ?? saved?.advanced?.negative ?? "",
   };
   settings.count = Math.min(4, Math.max(1, Math.round(settings.count) || 1));
   return { settings, folder: typeof p.folder === "string" ? p.folder : null };
@@ -206,7 +206,7 @@ export function Create() {
           quality: g.quality ?? defaultSettings.quality,
           count: g.count ?? defaultSettings.count,
           transparent: g.transparent ?? false,
-          advanced: { ...defaultAdvanced, ...g.advanced },
+          avoid: g.avoid ?? g.advanced?.negative ?? "",
         });
       }
       top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -277,10 +277,24 @@ export function Create() {
     </>
   );
 
+  const connected = useLive((st) => st.connected);
+  const provider = useLive((st) => st.provider);
+  const setProviderModalOpen = useLive((st) => st.setProviderModalOpen);
+  const needsSetup = connected && provider !== null && !provider.configured;
+
   return (
     <div className={s.page} {...drop.handlers}>
       <div className={s.column} ref={top}>
         <h1 className={s.title}>What will you create?</h1>
+
+        {needsSetup && (
+          <div className={s.below} style={{ justifyContent: "space-between" }}>
+            <span className={s.welcomeText}>No API key configured yet. Add your OpenAI, Gemini, OpenRouter, or custom gateway key to start generating.</span>
+            <Button size="sm" variant="primary" onClick={() => setProviderModalOpen(true)}>
+              Configure API…
+            </Button>
+          </div>
+        )}
 
         <div className={s.composer}>
           {(hasImages || drop.busy) && (
@@ -303,8 +317,6 @@ export function Create() {
                 prompt={prompt}
                 images={images.map((i) => i.id)}
                 onChange={setPrompt}
-                aspect={settings.aspect}
-                onAspect={(aspect) => setSettings((st) => ({ ...st, aspect }))}
                 onBusyChange={setImproving}
                 resetKey={generated}
               />

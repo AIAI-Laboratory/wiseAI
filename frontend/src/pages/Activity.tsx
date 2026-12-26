@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Activity as ActivityIcon, Sparkles, Square, Workflow, X } from "lucide-react";
+import { Activity as ActivityIcon, Sparkles, Square, Trash2, Workflow, X } from "lucide-react";
 import { api, type RunSummary } from "../lib/api";
 import { useLive, usePreview } from "../lib/events";
 import { duration, plural, timeAgo } from "../lib/format";
@@ -17,8 +17,8 @@ function statusLine(run: RunSummary): { text: string; tone: "running" | "failed"
     case "queued":
       return { text: "In queue", tone: "running" };
     case "running": {
-      // No image is being made right now: the next one waits in the engine's queue (or for its inputs).
-      if (!run.current) return { text: `${plural(run.done, "image")} done · waiting for the engine…`, tone: "running" };
+      if (!run.current) return { text: `${plural(run.done, "image")} done · preparing next step…`, tone: "running" };
+      if (run.current.nodeType === "promptPlan") return { text: "Planning prompts…", tone: "running" };
       const step = stepLabel(run.current.step, run.current.steps);
       if (run.total > 1) return { text: `Generating image ${Math.min(run.done + 1, run.total)} of ${run.total} · ${step}`, tone: "running" };
       return { text: `Generating · ${step}`, tone: "running" };
@@ -55,6 +55,22 @@ export function Activity() {
     };
   }, [runsMap]);
 
+  async function clearFinished() {
+    try {
+      const { deleted } = await api.clearFinishedRuns();
+      useLive.setState((st) => {
+        const runs = { ...st.runs };
+        for (const [id, r] of Object.entries(runs)) {
+          if (!isActive(r.status)) delete runs[id];
+        }
+        return { runs };
+      });
+      toast(`Cleared ${plural(deleted, "finished run")}`);
+    } catch (e) {
+      errorToast(e);
+    }
+  }
+
   return (
     <div className={s.page}>
       <div className={s.column}>
@@ -86,7 +102,12 @@ export function Activity() {
             )}
             {recent.length > 0 && (
               <section className={s.section} aria-label="Recent">
-                <h2 className={s.sectionTitle}>Recent</h2>
+                <div className={s.sectionHead}>
+                  <h2 className={s.sectionTitle}>Recent</h2>
+                  <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} onClick={() => void clearFinished()}>
+                    Clear finished
+                  </Button>
+                </div>
                 <div className={s.list}>
                   {recent.map((r) => (
                     <RunRow key={r.id} run={r} />

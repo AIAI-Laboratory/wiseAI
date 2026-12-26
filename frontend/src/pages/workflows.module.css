@@ -1,8 +1,10 @@
 .page {
-  max-width: 1180px;
+  max-width: 1200px;
   min-height: 100%;
   margin: 0 auto;
   padding: var(--space-8) var(--space-8) var(--space-10);
+  background-image: var(--ambient-glow);
+  background-repeat: no-repeat;
   border-radius: var(--radius-lg);
   transition: box-shadow var(--dur) var(--ease);
 }

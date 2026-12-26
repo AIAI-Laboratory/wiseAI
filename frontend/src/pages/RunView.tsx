@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider, type Edge } from "@xyflow/react";
-import { AlertTriangle, ArrowLeft, Pencil, Square } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Copy, MessageSquareText, Pencil, Square } from "lucide-react";
 import { api, type OutputImage, type RunDetail, type RunStatus } from "../lib/api";
 import { useRun } from "../lib/events";
 import { duration, plural } from "../lib/format";
 import { useResolvedTheme } from "../lib/prefs";
 import { stepLabel } from "../components/media/ImageCard";
 import { runAgain as startAgain, runAgainLabel } from "../components/media/RunResults";
-import { Button, Empty, IconButton, Spinner, cx, toast } from "../components/ui";
+import { Button, Empty, IconButton, Modal, Spinner, cx, toast } from "../components/ui";
 import { runProgress, toFlowEdges, toFlowNodes, topoOrder } from "../flow/graph";
 import { FlowContext, nodeTypes, type FlowContextValue } from "../flow/nodes";
 import { OutputLightbox, useDeletedOutputs } from "../flow/OutputLightbox";
@@ -75,9 +75,29 @@ function WorkflowRun({ run }: { run: RunDetail }) {
   const elapsed = useElapsed(run);
   const theme = useResolvedTheme();
   const [busy, setBusy] = useState(false);
+  const [promptsOpen, setPromptsOpen] = useState(false);
   const [lightbox, setLightbox] = useState<{ outputs: OutputImage[]; index: number } | null>(null);
   const { hide, onRemoved } = useDeletedOutputs();
   const states = useMemo(() => hide(run.nodes) ?? {}, [hide, run.nodes]);
+
+  const plannedPrompts = useMemo(() => {
+    const groups: { nodeId: string; prompts: string[] }[] = [];
+    for (const node of run.graph.nodes) {
+      if (node.type !== "promptPlan") continue;
+      const raw = run.nodes[node.id]?.result;
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as { prompts?: unknown };
+        if (Array.isArray(parsed.prompts) && parsed.prompts.length) {
+          groups.push({ nodeId: node.id, prompts: parsed.prompts.map((item) => String(item)) });
+        }
+      } catch {
+        /* ignore malformed result */
+      }
+    }
+    return groups;
+  }, [run.graph.nodes, run.nodes]);
+  const totalPlanned = plannedPrompts.reduce((sum, g) => sum + g.prompts.length, 0);
 
   const nodes = useMemo(() => toFlowNodes(run.graph.nodes), [run.graph]);
   const edges = useMemo<Edge[]>(() => {
@@ -100,7 +120,11 @@ function WorkflowRun({ run }: { run: RunDetail }) {
 
   // All results, inputs before the images made from them.
   const outputs = useMemo(
-    () => topoOrder(run.graph).flatMap((nid) => (run.graph.nodes.find((n) => n.id === nid)?.type === "image" ? [] : states[nid]?.outputs ?? [])),
+    () =>
+      topoOrder(run.graph).flatMap((nid) => {
+        const ntype = run.graph.nodes.find((n) => n.id === nid)?.type;
+        return ntype === "image" || ntype === "kol" || ntype === "product" ? [] : states[nid]?.outputs ?? [];
+      }),
     [run.graph, states],
   );
 
@@ -147,9 +171,11 @@ function WorkflowRun({ run }: { run: RunDetail }) {
   const again = runAgainLabel(run);
   // The step belongs to the node that is running now; once it is done, no stale step is shown.
   const current = active && run.current && run.nodes[run.current.nodeId]?.status === "running" ? run.current : null;
+  const currentType = current ? run.graph.nodes.find((n) => n.id === current.nodeId)?.type : undefined;
+  const currentLabel = current ? (currentType === "promptPlan" ? "Planning prompts…" : stepLabel(current.step, current.steps)) : "";
   const detail =
     `${run.done} of ${plural(run.total, "image")}` +
-    (current ? ` · ${stepLabel(current.step, current.steps)}` : "") +
+    (currentLabel ? ` · ${currentLabel}` : "") +
     (elapsed ? ` · ${duration(elapsed)}` : "");
 
   return (
@@ -174,6 +200,11 @@ function WorkflowRun({ run }: { run: RunDetail }) {
             <span>{detail}</span>
           </div>
         </div>
+        {totalPlanned > 0 && (
+          <Button icon={<MessageSquareText size={15} />} onClick={() => setPromptsOpen(true)}>
+            View prompts
+          </Button>
+        )}
         {run.workflowId && (
           <Button icon={<Pencil size={15} />} onClick={() => navigate(`/workflows/${run.workflowId}`)}>
             Open workflow
@@ -204,7 +235,13 @@ function WorkflowRun({ run }: { run: RunDetail }) {
               nodesConnectable={false}
               elementsSelectable={false}
               deleteKeyCode={null}
-              onNodeClick={(_, node) => node.type !== "image" && ctx.onOpenOutputs?.(node.id)}
+              onNodeClick={(_, node) => {
+                if (node.type === "promptPlan") {
+                  if (totalPlanned > 0) setPromptsOpen(true);
+                } else if (node.type !== "image" && node.type !== "kol" && node.type !== "product") {
+                  ctx.onOpenOutputs?.(node.id);
+                }
+              }}
               fitView
               fitViewOptions={{ padding: 0.3, maxZoom: 1 }}
               minZoom={0.2}
@@ -227,6 +264,27 @@ function WorkflowRun({ run }: { run: RunDetail }) {
         ))}
       </div>
 
+      <Modal open={promptsOpen} onClose={() => setPromptsOpen(false)} title="Generated Prompts" size="wide">
+        <div className={s.planResultList}>
+          {plannedPrompts.flatMap((group) =>
+            group.prompts.map((text, idx) => (
+              <div key={`${group.nodeId}-${idx}`} className={s.planResultItem}>
+                <div className={s.planResultHead}>
+                  <span>Prompt {idx + 1}</span>
+                  <IconButton
+                    label={`Copy Prompt ${idx + 1}`}
+                    small
+                    onClick={() => navigator.clipboard.writeText(text).then(() => toast(`Copied Prompt ${idx + 1}`))}
+                  >
+                    <Copy size={13} />
+                  </IconButton>
+                </div>
+                <p className={s.planResultText}>{text}</p>
+              </div>
+            )),
+          )}
+        </div>
+      </Modal>
       <OutputLightbox
         outputs={lightbox?.outputs ?? []}
         index={lightbox ? lightbox.index : null}

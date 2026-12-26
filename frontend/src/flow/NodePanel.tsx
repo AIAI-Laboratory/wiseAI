@@ -1,7 +1,7 @@
 // Settings for the selected node: the same prompt box, options and folder picker as Create.
 import { useRef, useState } from "react";
 import type { Edge } from "@xyflow/react";
-import { Brush, Copy, GripVertical, Image as ImageIcon, ImagePlus, Scissors, Sparkles, Trash2, X } from "lucide-react";
+import { Brush, Copy, GripVertical, Image as ImageIcon, ImagePlus, MessageSquareText, Package, Scissors, Sparkles, Trash2, UserRound, X } from "lucide-react";
 import type { Asset, GenerateSettings, NodeState, RemoveBackgroundNodeData } from "../lib/api";
 import { isMac, shortcut } from "../lib/keys";
 import { ImproveButton, PromptBox } from "../components/composer/PromptBox";
@@ -9,9 +9,22 @@ import { OptionsBar } from "../components/composer/OptionsBar";
 import { MarkArea } from "../components/composer/MarkArea";
 import { uploadImages } from "../components/composer/ImageStrip";
 import { FolderPicker } from "../components/folders/FolderPicker";
-import { Button, IconButton, Segmented, Switch, cx, toast } from "../components/ui";
+import { Button, IconButton, Segmented, Spinner, Switch, cx, textareaClass, toast } from "../components/ui";
 import { rememberAsset, useAsset } from "./assets";
-import { nodeTitle, type FlowNode, type GenerateFlowNode, type ImageFlowNode } from "./graph";
+import {
+  DEFAULT_PROMPT_FORMAT,
+  MAX_KOL_ASSETS,
+  MAX_PRODUCT_ASSETS,
+  inheritedRefIds,
+  nodeTitle,
+  sourceAssetCount,
+  type FlowNode,
+  type GenerateFlowNode,
+  type ImageFlowNode,
+  type KolFlowNode,
+  type ProductFlowNode,
+  type PromptPlanFlowNode,
+} from "./graph";
 import s from "./flow.module.css";
 
 interface Props {
@@ -27,13 +40,26 @@ interface Props {
   onDuplicate: () => void;
   /** A mask made on an image node: add it as a new image wired to the same targets. */
   onMask: (imageNodeId: string, mask: Asset) => void;
+  onPromptPlanCountChange?: (id: string, count: number) => void;
   onRun: () => void;
 }
 
 export function NodePanel(props: Props) {
   const { node, nodes, onClose, onDelete, onDuplicate } = props;
   const icon =
-    node.type === "image" ? <ImageIcon size={17} /> : node.type === "generate" ? <Sparkles size={17} /> : <Scissors size={17} />;
+    node.type === "image" ? (
+      <ImageIcon size={17} />
+    ) : node.type === "kol" ? (
+      <UserRound size={17} />
+    ) : node.type === "product" ? (
+      <Package size={17} />
+    ) : node.type === "generate" ? (
+      <Sparkles size={17} />
+    ) : node.type === "promptPlan" ? (
+      <MessageSquareText size={17} />
+    ) : (
+      <Scissors size={17} />
+    );
   return (
     <aside className={s.panel} aria-label="Node settings">
       <div className={s.panelHeader}>
@@ -45,6 +71,9 @@ export function NodePanel(props: Props) {
       </div>
       <div className={s.panelBody}>
         {node.type === "generate" && <GenerateSettingsPanel {...props} node={node} />}
+        {node.type === "promptPlan" && <PromptPlanSettingsPanel {...props} node={node} />}
+        {node.type === "kol" && <MultiRefSettingsPanel node={node} maxCount={MAX_KOL_ASSETS} roleLabel="KOL" onChange={props.onChange} />}
+        {node.type === "product" && <MultiRefSettingsPanel node={node} maxCount={MAX_PRODUCT_ASSETS} roleLabel="Product" onChange={props.onChange} />}
         {node.type === "image" && <ImageSettingsPanel {...props} node={node} />}
         {node.type === "removeBackground" && (
           <>
@@ -55,9 +84,9 @@ export function NodePanel(props: Props) {
                 value={(node.data as RemoveBackgroundNodeData).quality ?? "standard"}
                 onChange={(quality) => props.onChange(node.id, { quality })}
                 options={[
-                  { value: "fast", label: "Fast", title: "16 steps" },
-                  { value: "standard", label: "Standard", title: "28 steps" },
-                  { value: "best", label: "Best", title: "40 steps" },
+                  { value: "fast", label: "Fast", title: "Low quality / faster" },
+                  { value: "standard", label: "Standard", title: "Balanced quality" },
+                  { value: "best", label: "Best", title: "High quality" },
                 ]}
               />
             </div>
@@ -82,7 +111,9 @@ export function NodePanel(props: Props) {
 function GenerateSettingsPanel({ node, nodes, edges, states, onChange, onRun, ...rest }: Props & { node: GenerateFlowNode }) {
   const data = node.data;
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const imageAssets = data.inputs
+  const inheritedIds = inheritedRefIds(node.id, nodes, edges);
+  const effectiveIds = Array.from(new Set([...inheritedIds, ...data.inputs]));
+  const imageAssets = effectiveIds
     .map((i) => byId.get(i))
     .filter((n): n is ImageFlowNode => n?.type === "image" && !!n.data.asset)
     .map((n) => n.data.asset as string);
@@ -92,7 +123,7 @@ function GenerateSettingsPanel({ node, nodes, edges, states, onChange, onRun, ..
     quality: data.quality,
     count: data.count,
     transparent: data.transparent,
-    advanced: data.advanced,
+    avoid: data.avoid ?? data.advanced?.negative ?? "",
   };
   const set = (patch: Record<string, unknown>, key?: string) => onChange(node.id, patch, key);
 
@@ -116,23 +147,48 @@ function GenerateSettingsPanel({ node, nodes, edges, states, onChange, onRun, ..
               prompt={data.prompt}
               images={imageAssets}
               onChange={(prompt) => set({ prompt })}
-              aspect={data.aspect}
-              onAspect={(aspect) => set({ aspect })}
             />
           </div>
         </div>
       </div>
 
+      {inheritedIds.length > 0 && (
+        <div className={s.section}>
+          <div className={s.sectionLabel}>
+            Inherited from Prompt
+            <span className={s.sectionHint}>Auto-forwarded</span>
+          </div>
+          <div className={s.inputs}>
+            {inheritedIds.map((sourceId) => {
+              const source = byId.get(sourceId);
+              if (!source) return null;
+              const c = sourceAssetCount(source);
+              return (
+                <div key={sourceId} className={cx(s.inputRow, s.inputRowStatic)}>
+                  <InputThumb source={source} state={states?.[source.id]} />
+                  <div className={s.inputText}>
+                    <div className={s.inputName}>{nodeTitle(source, nodes)}</div>
+                    <div className={s.inputSource}>{c === 0 ? "Empty (optional)" : c === 1 ? "1 photo" : `${c} photos`}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className={s.section}>
         <div className={s.sectionLabel}>
-          Input images
+          {inheritedIds.length > 0 ? "Additional input images" : "Input images"}
           <span className={s.sectionHint}>{data.inputs.length ? "Drag to reorder" : ""}</span>
         </div>
         {data.inputs.length ? (
           <InputList node={node} nodes={nodes} states={states} onReorder={(inputs) => set({ inputs }, "reorder")} />
         ) : (
           <p className={s.muted}>
-            Connect images into this node to edit or combine them — or leave it empty to create from the prompt alone.
+            {inheritedIds.length > 0
+              ? "No extra references needed — KOL and Product photos connected to Prompt are automatically passed here."
+              : "Connect images into this node to edit or combine them — or leave it empty to create from the prompt alone."}
           </p>
         )}
         {data.inputs.length > 0 && <p className={s.sectionHint}>Write "image 1", "image 2" in the prompt to refer to them.</p>}
@@ -142,9 +198,9 @@ function GenerateSettingsPanel({ node, nodes, edges, states, onChange, onRun, ..
         <div className={s.sectionLabel}>Options</div>
         <OptionsBar
           value={settings}
-          hasImages={data.inputs.length > 0}
+          hasImages={effectiveIds.length > 0}
           onChange={(v) =>
-            set({ aspect: v.aspect, size: v.size, quality: v.quality, count: v.count, transparent: v.transparent, advanced: v.advanced }, `options:${node.id}`)
+            set({ aspect: v.aspect, size: v.size, quality: v.quality, count: v.count, transparent: v.transparent, avoid: v.avoid }, `options:${node.id}`)
           }
         />
       </div>
@@ -152,7 +208,7 @@ function GenerateSettingsPanel({ node, nodes, edges, states, onChange, onRun, ..
       <div className={s.switchRow}>
         <div>
           <div className={s.switchText}>Auto-improve</div>
-          <div className={s.switchHint}>Improve the prompt with the input images when this step starts. It adds about a minute.</div>
+          <div className={s.switchHint}>Improve the prompt with the input images when this step starts.</div>
         </div>
         <Switch checked={data.autoImprove} onChange={(autoImprove) => set({ autoImprove })} label="Auto-improve" />
       </div>
@@ -227,12 +283,268 @@ function InputList({
 }
 
 function InputThumb({ source, state }: { source: FlowNode; state?: NodeState }) {
-  const asset = useAsset(source.type === "image" ? source.data.asset : null);
+  const assetId =
+    source.type === "image"
+      ? source.data.asset
+      : source.type === "kol" || source.type === "product"
+        ? (source.data.assets?.[0] ?? null)
+        : null;
+  const asset = useAsset(assetId);
   const src = asset?.thumb ?? state?.outputs?.[0]?.thumb;
   return (
     <div className={cx(s.inputThumb, "checker")}>
-      {src ? <img src={src} alt="" /> : source.type === "generate" ? <Sparkles size={16} /> : source.type === "removeBackground" ? <Scissors size={16} /> : <ImageIcon size={16} />}
+      {src ? (
+        <img src={src} alt="" />
+      ) : source.type === "kol" ? (
+        <UserRound size={16} />
+      ) : source.type === "product" ? (
+        <Package size={16} />
+      ) : source.type === "generate" ? (
+        <Sparkles size={16} />
+      ) : source.type === "removeBackground" ? (
+        <Scissors size={16} />
+      ) : (
+        <ImageIcon size={16} />
+      )}
     </div>
+  );
+}
+
+function MultiRefThumb({ assetId, onRemove }: { assetId: string; onRemove: () => void }) {
+  const asset = useAsset(assetId);
+  return (
+    <div className={s.multiRefTile}>
+      {asset ? <img src={asset.thumb} alt={asset.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <Spinner size={14} />}
+      <button type="button" className={s.multiRefRemove} aria-label="Remove photo" onClick={onRemove} style={{ opacity: 1 }}>
+        <X size={11} />
+      </button>
+    </div>
+  );
+}
+
+function MultiRefSettingsPanel({
+  node,
+  maxCount,
+  roleLabel,
+  onChange,
+}: {
+  node: KolFlowNode | ProductFlowNode;
+  maxCount: number;
+  roleLabel: string;
+  onChange: Props["onChange"];
+}) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const assets = (node.data.assets ?? []).filter(Boolean);
+  const notes = node.data.notes ?? "";
+
+  async function addFiles(files: FileList) {
+    const remaining = maxCount - assets.length;
+    if (remaining <= 0) {
+      toast(`${roleLabel} accepts up to ${maxCount} photos`, { tone: "error" });
+      return;
+    }
+    setBusy(true);
+    try {
+      const uploaded = await uploadImages(files);
+      if (!uploaded.length) return toast("No valid images selected", { tone: "error" });
+      uploaded.forEach(rememberAsset);
+      const next = [...assets, ...uploaded.slice(0, remaining).map((a) => a.id)];
+      if (uploaded.length > remaining) toast(`Kept first ${remaining} photo(s) (limit ${maxCount})`);
+      onChange(node.id, { assets: next });
+    } catch (e) {
+      toast((e as Error).message, { tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className={s.section}>
+        <div className={s.sectionLabel}>
+          {roleLabel} photos ({assets.length}/{maxCount})
+          {assets.length > 0 && (
+            <button type="button" className={s.linkButton} onClick={() => onChange(node.id, { assets: [] })}>
+              Clear all
+            </button>
+          )}
+        </div>
+        {assets.length ? (
+          <div className={s.multiRefGrid}>
+            {assets.map((aid, idx) => (
+              <MultiRefThumb key={`${aid}-${idx}`} assetId={aid} onRemove={() => onChange(node.id, { assets: assets.filter((_, i) => i !== idx) })} />
+            ))}
+          </div>
+        ) : (
+          <p className={s.muted}>
+            {node.type === "kol"
+              ? "Optional. Upload 1–3 photos to lock face, hairstyle, skin tone, and identity across every output."
+              : "Optional. Upload 1–5 product angles/labels to lock exact packaging, silhouette, and brand text."}
+          </p>
+        )}
+        <div className={s.buttonRow}>
+          <Button size="sm" icon={<ImagePlus size={15} />} loading={busy} disabled={assets.length >= maxCount} onClick={() => fileInput.current?.click()}>
+            Add photos
+          </Button>
+        </div>
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files?.length) void addFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
+      </div>
+
+      <div className={s.section}>
+        <div className={s.sectionLabel}>{node.type === "kol" ? "Identity notes" : "Product notes"}</div>
+        <textarea
+          className={textareaClass}
+          rows={4}
+          value={notes}
+          onChange={(e) => onChange(node.id, { notes: e.target.value }, `notes:${node.id}`)}
+          placeholder={
+            node.type === "kol"
+              ? "Optional details: e.g. keep beauty mark under right eye, calm editorial expression…"
+              : "Optional details: e.g. frosted glass serum bottle with silver cap, keep front label crisp…"
+          }
+        />
+      </div>
+    </>
+  );
+}
+
+// ---------- LLM Prompt ----------
+function parsePlannedPrompts(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as { prompts?: unknown };
+    return Array.isArray(parsed.prompts) ? parsed.prompts.map((item) => String(item)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function PromptPlanSettingsPanel({ node, nodes, states, onChange, onPromptPlanCountChange, onRun }: Props & { node: PromptPlanFlowNode }) {
+  const data = node.data;
+  const set = (patch: Record<string, unknown>, key?: string) => onChange(node.id, patch, key);
+  const count = Math.max(1, Math.min(6, Number(data.count) || 5));
+  const planned = parsePlannedPrompts(states?.[node.id]?.result);
+
+  return (
+    <>
+      <div className={s.section}>
+        <div className={s.sectionLabel}>
+          Product / concept brief
+          {data.prompt.trim() && (
+            <button type="button" className={s.linkButton} onClick={() => set({ prompt: "" })}>
+              Clear
+            </button>
+          )}
+        </div>
+        <div className={s.promptCard}>
+          <PromptBox
+            value={data.prompt}
+            onChange={(prompt) => set({ prompt }, `prompt:${node.id}`)}
+            placeholder="Describe the product, target mood, or campaign idea. Connect a KOL or product photo for visual context…"
+            onSubmit={onRun}
+            minHeight={100}
+          />
+        </div>
+      </div>
+
+      <div className={s.section}>
+        <div className={s.sectionLabel}>
+          Number of prompts
+          <span className={s.sectionHint}>Outputs Prompt 1–{count}</span>
+        </div>
+        <Segmented
+          label="Prompt count"
+          value={String(count)}
+          onChange={(v) => (onPromptPlanCountChange ? onPromptPlanCountChange(node.id, Number(v)) : set({ count: Number(v) }))}
+          options={["1", "2", "3", "4", "5", "6"].map((n) => ({ value: n, label: n }))}
+        />
+      </div>
+
+      <div className={s.section}>
+        <div className={s.sectionLabel}>
+          Style &amp; format instructions
+          {data.styleFormat !== DEFAULT_PROMPT_FORMAT ? (
+            <button type="button" className={s.linkButton} onClick={() => set({ styleFormat: DEFAULT_PROMPT_FORMAT })}>
+              Reset default
+            </button>
+          ) : (
+            <span className={s.sectionHint}>Customizable</span>
+          )}
+        </div>
+        <textarea
+          className={textareaClass}
+          rows={7}
+          value={data.styleFormat}
+          onChange={(e) => set({ styleFormat: e.target.value }, `format:${node.id}`)}
+          placeholder="Tell the LLM how to vary angles, lighting, and shot formats…"
+        />
+      </div>
+
+      <div className={s.section}>
+        <div className={s.sectionLabel}>
+          Reference images
+          <span className={s.sectionHint}>{data.inputs.length ? "Sent to LLM as context" : ""}</span>
+        </div>
+        {data.inputs.length ? (
+          <div className={s.inputs}>
+            {data.inputs.map((sourceId) => {
+              const source = nodes.find((n) => n.id === sourceId);
+              if (!source) return null;
+              return (
+                <div key={sourceId} className={s.inputRow}>
+                  <InputThumb source={source} state={states?.[source.id]} />
+                  <div className={s.inputText}>
+                    <div className={s.inputName}>{nodeTitle(source, nodes)}</div>
+                    <div className={s.inputSource}>
+                      {(() => {
+                        const c = sourceAssetCount(source);
+                        return c === 0 ? "Empty (optional)" : c === 1 ? "1 photo" : `${c} photos`;
+                      })()}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className={s.muted}>Connect a KOL or product photo into this node so the LLM can tailor prompts to it.</p>
+        )}
+      </div>
+
+      {planned.length > 0 && (
+        <div className={s.section}>
+          <div className={s.sectionLabel}>Last generated prompts ({planned.length})</div>
+          <div className={s.planResultList}>
+            {planned.map((text, idx) => (
+              <div key={idx} className={s.planResultItem}>
+                <div className={s.planResultHead}>
+                  <span>Prompt {idx + 1}</span>
+                  <IconButton
+                    label={`Copy Prompt ${idx + 1}`}
+                    small
+                    onClick={() => navigator.clipboard.writeText(text).then(() => toast(`Copied Prompt ${idx + 1}`))}
+                  >
+                    <Copy size={13} />
+                  </IconButton>
+                </div>
+                <p className={s.planResultText}>{text}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -277,6 +589,11 @@ function ImageSettingsPanel({ node, onChange, onMask }: Props & { node: ImageFlo
             Mark area
           </Button>
         )}
+        {asset && (
+          <Button size="sm" variant="ghost" icon={<X size={15} />} onClick={() => onChange(node.id, { asset: null })}>
+            Clear
+          </Button>
+        )}
       </div>
       <p className={s.sectionHint}>Mark area circles or paints the part to change; the model reads the marks.</p>
       <input
@@ -308,7 +625,7 @@ function ImageSettingsPanel({ node, onChange, onMask }: Props & { node: ImageFlo
 
 // ---------- Save folder ----------
 function FolderSection({ node, workflowFolder, onChange }: Props) {
-  if (node.type === "image" || node.type === "note") return null;
+  if (node.type === "image" || node.type === "kol" || node.type === "product" || node.type === "note" || node.type === "promptPlan") return null;
   const own = node.data.folder;
   return (
     <div className={s.section}>

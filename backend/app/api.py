@@ -1,39 +1,27 @@
 """HTTP API. Shapes match frontend/src/lib/api.ts."""
+
 import asyncio
 import hashlib
 import json
 import re
 import time
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import config, db, files, starters
-from .engine import EngineError, engine, model_status
 from .events import broker
-from .executor import Canceled, GraphError, asset_json, executor
+from .executor import GraphError, asset_json, executor
+from .provider import ProviderError, ProviderMode, provider_client, save_provider_config
 
 router = APIRouter(prefix="/api")
 
-Aspect = Literal["auto", "1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]
+Aspect = Literal["auto", "1:1", "4:3", "3:4", "4:5", "3:2", "2:3", "16:9", "9:16"]
 Quality = Literal["fast", "standard", "best"]
-NODE_TYPES = {"image", "generate", "removeBackground", "note"}
-# The lists the app offers when the engine can't be asked (it is offline).
-FALLBACK_SAMPLERS = ["euler", "euler_ancestral", "heun", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde", "res_multistep", "uni_pc"]
-FALLBACK_SCHEDULERS = ["simple", "normal", "karras", "exponential", "sgm_uniform", "beta", "linear_quadratic"]
-
-
-class Advanced(BaseModel):
-    seed: int | None = Field(None, ge=0, le=2**63 - 1)
-    negative: str = ""
-    cfg: float | None = Field(None, ge=1, le=20)
-    steps: int | None = Field(None, ge=1, le=100)
-    sampler: str = "euler"
-    scheduler: str = "simple"
-    refDetail: Literal["standard", "high", "original"] = "standard"
+NODE_TYPES = {"image", "kol", "product", "generate", "removeBackground", "promptPlan", "note"}
 
 
 class GenerateSettings(BaseModel):
@@ -42,12 +30,13 @@ class GenerateSettings(BaseModel):
     quality: Quality = "standard"
     count: int = Field(1, ge=1, le=4)
     transparent: bool = False
-    advanced: Advanced = Field(default_factory=Advanced)
+    avoid: str = Field("", max_length=4000)
+    advanced: dict[str, Any] | None = None
 
 
 class CreateBody(GenerateSettings):
-    prompt: str
-    images: list[str] = []
+    prompt: str = Field(min_length=1, max_length=32000)
+    images: list[str] = Field(default_factory=list)
     folder: str | None = None
 
 
@@ -58,8 +47,8 @@ class RemoveBackgroundBody(BaseModel):
 
 
 class EnhanceBody(BaseModel):
-    prompt: str
-    images: list[str] = []
+    prompt: str = Field(min_length=1, max_length=32000)
+    images: list[str] = Field(default_factory=list)
 
 
 class PathBody(BaseModel):
@@ -85,15 +74,38 @@ class MakeDirBody(BaseModel):
     name: str
 
 
+class ProviderSettingsPatch(BaseModel):
+    providerMode: ProviderMode | None = None
+    apiBase: str | None = Field(None, max_length=2048)
+    apiKey: str | None = Field(None, max_length=4096)
+    clearApiKey: bool = False
+    imageModel: str | None = Field(None, max_length=256)
+    imageEditModel: str | None = Field(None, max_length=256)
+    textModel: str | None = Field(None, max_length=256)
+    multiImageEdit: bool | None = None
+    maxConcurrency: int | None = Field(None, ge=1, le=12)
+
+
 class SettingsBody(BaseModel):
-    defaultFolder: str
+    defaultFolder: str | None = Field(None, min_length=1, max_length=4096)
+    provider: ProviderSettingsPatch | None = None
+
+
+class ProviderModelsRequest(BaseModel):
+    providerMode: ProviderMode | None = None
+    apiBase: str | None = Field(None, max_length=2048)
+    apiKey: str | None = Field(None, max_length=4096)
+
+
+class ProviderTestRequest(BaseModel):
+    kind: Literal["text", "image"] = "text"
 
 
 class WorkflowBody(BaseModel):
     name: str | None = None
     graph: dict[str, Any] | None = None
     folder: str | None = None
-    starter: Literal["blank", "combine", "cutout"] | None = None
+    starter: Literal["blank", "combine", "cutout", "social_set"] | None = None
 
 
 class WorkflowPatch(BaseModel):
@@ -122,8 +134,16 @@ def folder_json(row: dict) -> dict:
     path = Path(row["path"])
     exists = path.is_dir()
     entries = files.image_entries(path) if exists else []
-    return {"id": row["id"], "path": row["path"], "name": row["name"], "pinned": bool(row["pinned"]), "count": len(entries),
-            "cover": files.thumb_url(entries[0][0]) if entries else None, "exists": exists, "lastUsedAt": row["last_used_at"]}
+    return {
+        "id": row["id"],
+        "path": row["path"],
+        "name": row["name"],
+        "pinned": bool(row["pinned"]),
+        "count": len(entries),
+        "cover": files.thumb_url(entries[0][0]) if entries else None,
+        "exists": exists,
+        "lastUsedAt": row["last_used_at"],
+    }
 
 
 def check_graph(graph: dict[str, Any] | None) -> dict[str, Any]:
@@ -132,9 +152,13 @@ def check_graph(graph: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(nodes, list) or not isinstance(edges, list):
         raise HTTPException(400, "A workflow needs nodes and edges")
     for n in nodes:
-        if (not isinstance(n, dict) or not isinstance(n.get("id"), str) or n.get("type") not in NODE_TYPES
-                or not isinstance(n.get("data") or {}, dict)):
-            raise HTTPException(400, "The workflow has a step Image Studio doesn't know")
+        if (
+            not isinstance(n, dict)
+            or not isinstance(n.get("id"), str)
+            or n.get("type") not in NODE_TYPES
+            or not isinstance(n.get("data") or {}, dict)
+        ):
+            raise HTTPException(400, "The workflow has a step WiseAI Studio doesn't know")
     for e in edges:
         if not isinstance(e, dict) or not isinstance(e.get("source"), str) or not isinstance(e.get("target"), str):
             raise HTTPException(400, "The workflow has a broken connection")
@@ -142,7 +166,6 @@ def check_graph(graph: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def unique_name(name: str, copy: bool, word: str = "copy") -> str:
-    """'X' if free (unless `copy`), else 'X copy', 'X copy 2', … like Finder. With `word=""` it numbers: 'X 2', 'X 3'."""
     name = name.strip()[:120] or "Untitled workflow"
     taken = {r["name"] for r in db.all_rows("SELECT name FROM workflows")}
     if not copy and name not in taken:
@@ -156,8 +179,14 @@ def unique_name(name: str, copy: bool, word: str = "copy") -> str:
 
 
 def workflow_json(row: dict) -> dict:
-    return {"id": row["id"], "name": row["name"], "graph": json.loads(row["graph"]), "folder": row["folder"],
-            "createdAt": row["created_at"], "updatedAt": row["updated_at"]}
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "graph": json.loads(row["graph"]),
+        "folder": row["folder"],
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+    }
 
 
 def get_workflow(workflow_id: str) -> dict:
@@ -169,8 +198,10 @@ def get_workflow(workflow_id: str) -> dict:
 
 def insert_workflow(name: str, graph: dict, folder: str | None) -> dict:
     wid, now = db.new_id(), time.time()
-    db.execute("INSERT INTO workflows(id, name, graph, folder, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?)",
-               (wid, name.strip()[:120] or "Untitled workflow", json.dumps(graph), folder, now, now))
+    db.execute(
+        "INSERT INTO workflows(id, name, graph, folder, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?)",
+        (wid, name.strip()[:120] or "Untitled workflow", json.dumps(graph), folder, now, now),
+    )
     return workflow_json(get_workflow(wid))
 
 
@@ -191,23 +222,42 @@ def start_run(graph: dict, **kwargs: Any) -> dict:
 # ---------- status and settings ----------
 @router.get("/status")
 async def status() -> dict:
-    return {"engine": engine.status(), "models": model_status(), "defaultFolder": default_folder()}
+    return {"provider": provider_client.status(), "defaultFolder": default_folder()}
 
 
 @router.get("/settings")
 async def get_settings() -> dict:
-    return {"defaultFolder": default_folder()}
+    return {"defaultFolder": default_folder(), "provider": provider_client.status()}
 
 
 @router.put("/settings")
 async def put_settings(body: SettingsBody) -> dict:
-    folder = files.safe_dest_dir(body.defaultFolder)
-    db.set_setting("defaultFolder", str(folder))
-    db.upsert_folder(str(folder), folder.name, touch=True)
-    return {"defaultFolder": str(folder)}
+    if body.defaultFolder is not None:
+        folder = files.safe_dest_dir(body.defaultFolder)
+        db.set_setting("defaultFolder", str(folder))
+        db.upsert_folder(str(folder), folder.name, touch=True)
+    if body.provider is not None:
+        try:
+            save_provider_config(body.provider.model_dump(exclude_unset=True))
+        except ProviderError as error:
+            raise HTTPException(400, str(error)) from error
+        broker.publish("provider", provider_client.status())
+    return {"defaultFolder": default_folder(), "provider": provider_client.status()}
 
 
-# ---------- Mac folders ----------
+@router.post("/provider/models")
+async def list_provider_models(body: ProviderModelsRequest | None = None) -> dict:
+    override = body.model_dump(exclude_unset=True) if body is not None else None
+    return await provider_client.list_models(override)
+
+
+@router.post("/provider/test")
+async def test_provider(body: ProviderTestRequest | None = None) -> dict:
+    kind: Literal["text", "image"] = body.kind if body is not None else "text"
+    return await provider_client.test_connection(kind=kind)
+
+
+# ---------- folders ----------
 @router.get("/fs")
 async def list_dir(path: str | None = None) -> dict:
     return await asyncio.to_thread(files.list_dir, path, default_folder())
@@ -240,7 +290,9 @@ async def update_folder(folder_id: str, body: FolderPatch) -> dict:
         db.execute("UPDATE folders SET pinned = ? WHERE id = ?", (int(body.pinned), folder_id))
     if body.name is not None and body.name.strip():
         db.execute("UPDATE folders SET name = ? WHERE id = ?", (body.name.strip()[:120], folder_id))
-    return await asyncio.to_thread(folder_json, db.one("SELECT * FROM folders WHERE id = ?", (folder_id,)))
+    updated = db.one("SELECT * FROM folders WHERE id = ?", (folder_id,))
+    assert updated is not None
+    return await asyncio.to_thread(folder_json, updated)
 
 
 @router.delete("/folders/{folder_id}", status_code=204)
@@ -256,10 +308,19 @@ async def folder_images(path: str, offset: int = 0, limit: int = 120) -> dict:
     def listing() -> dict:
         entries = files.image_entries(folder)
         items = []
-        for p, name, mtime in entries[max(0, offset):max(0, offset) + max(1, min(limit, 500))]:
+        for p, name, mtime in entries[max(0, offset) : max(0, offset) + max(1, min(limit, 500))]:
             width, height = files.image_size(p, mtime)
-            items.append({"path": p, "name": name, "mtime": mtime, "width": width, "height": height,
-                          "thumb": files.thumb_url(p), "url": files.file_url(p)})
+            items.append(
+                {
+                    "path": p,
+                    "name": name,
+                    "mtime": mtime,
+                    "width": width,
+                    "height": height,
+                    "thumb": files.thumb_url(p),
+                    "url": files.file_url(p),
+                }
+            )
         return {"items": items, "total": len(entries)}
 
     return await asyncio.to_thread(listing)
@@ -314,7 +375,7 @@ async def restore(body: RestoreBody) -> dict:
 
 # ---------- assets ----------
 @router.post("/assets/upload")
-async def upload(files_: list[UploadFile] = File(..., alias="files"), meta: str | None = Form(None)) -> list[dict]:
+async def upload(files_: Annotated[list[UploadFile], File(alias="files")], meta: str | None = Form(None)) -> list[dict]:
     try:
         extra = json.loads(meta) if meta else {}
     except ValueError:
@@ -322,8 +383,8 @@ async def upload(files_: list[UploadFile] = File(..., alias="files"), meta: str 
     if not isinstance(extra, dict):
         raise HTTPException(400, "meta must be a JSON object")
     config.UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    out = []
-    for item in files_:
+
+    async def _process_upload(item: UploadFile) -> dict:
         name = Path(item.filename or "image.png").name
         suffix = Path(name).suffix.lower() or ".png"
         if suffix not in config.UPLOAD_EXTENSIONS:
@@ -331,19 +392,19 @@ async def upload(files_: list[UploadFile] = File(..., alias="files"), meta: str 
         data = await item.read()
         digest = hashlib.sha256(data).hexdigest()
         existing = db.find_upload(digest)
-        if existing and Path(existing["path"]).is_file():  # the same picture again: reuse it
-            out.append(asset_json(existing))
-            continue
+        if existing and Path(existing["path"]).is_file():
+            return asset_json(existing)
         target = config.UPLOADS_DIR / f"{db.new_id()}{suffix}"
-        target.write_bytes(data)
+        await asyncio.to_thread(target.write_bytes, data)
         try:
             target = await asyncio.to_thread(files.convert_upload, target)
             width, height, alpha = await asyncio.to_thread(files.open_image, target)
         except Exception as e:
             target.unlink(missing_ok=True)
-            raise HTTPException(400, f"Image Studio can't read “{name}”") from e
-        out.append(asset_json(db.insert_asset(str(target), "upload", width, height, alpha, {**extra, "name": name, "sha256": digest})))
-    return out
+            raise HTTPException(400, f"WiseAI Studio can't read “{name}”") from e
+        return asset_json(db.insert_asset(str(target), "upload", width, height, alpha, {**extra, "name": name, "sha256": digest}))
+
+    return list(await asyncio.gather(*(_process_upload(item) for item in files_)))
 
 
 @router.post("/assets/from-path")
@@ -355,7 +416,7 @@ async def asset_from_path(body: PathBody) -> dict:
     try:
         width, height, alpha = await asyncio.to_thread(files.open_image, p)
     except Exception as e:
-        raise HTTPException(400, f"Image Studio can't read “{p.name}”") from e
+        raise HTTPException(400, f"WiseAI Studio can't read “{p.name}”") from e
     return asset_json(db.insert_asset(str(p), "file", width, height, alpha))
 
 
@@ -373,11 +434,21 @@ async def create(body: CreateBody) -> dict:
     if len(body.images) > config.MAX_INPUTS:
         raise HTTPException(400, f"Use at most {config.MAX_INPUTS} images")
     inputs = [f"in{i}" for i in range(1, len(body.images) + 1)]
-    nodes: list[dict[str, Any]] = [{"id": nid, "type": "image", "position": {"x": 0, "y": i * 160}, "data": {"asset": require_asset(a)["id"]}}
-                                   for i, (nid, a) in enumerate(zip(inputs, body.images))]
-    data = body.model_dump(exclude={"prompt", "images", "folder"})
-    nodes.append({"id": "gen", "type": "generate", "position": {"x": 340, "y": 0},
-                  "data": {**data, "prompt": prompt, "inputs": inputs, "autoImprove": False, "folder": None}})
+    nodes: list[dict[str, Any]] = [
+        {"id": nid, "type": "image", "position": {"x": 0, "y": i * 160}, "data": {"asset": require_asset(a)["id"]}}
+        for i, (nid, a) in enumerate(zip(inputs, body.images, strict=True))
+    ]
+    data = body.model_dump(exclude={"prompt", "images", "folder", "advanced"})
+    if not data["avoid"] and isinstance(body.advanced, dict):
+        data["avoid"] = str(body.advanced.get("negative") or "")
+    nodes.append(
+        {
+            "id": "gen",
+            "type": "generate",
+            "position": {"x": 340, "y": 0},
+            "data": {**data, "prompt": prompt, "inputs": inputs, "autoImprove": False, "folder": None},
+        }
+    )
     graph = {"nodes": nodes, "edges": [{"id": f"e-{nid}", "source": nid, "target": "gen"} for nid in inputs]}
     return start_run(graph, kind="create", name=prompt.splitlines()[0][:80], folder=run_folder(body.folder))
 
@@ -385,33 +456,23 @@ async def create(body: CreateBody) -> dict:
 @router.post("/remove-background")
 async def remove_background(body: RemoveBackgroundBody) -> dict:
     asset = require_asset(body.asset)
-    graph = {"nodes": [{"id": "in1", "type": "image", "position": {"x": 0, "y": 0}, "data": {"asset": asset["id"]}},
-                       {"id": "cut", "type": "removeBackground", "position": {"x": 340, "y": 0},
-                        "data": {"folder": None, "quality": body.quality}}],
-             "edges": [{"id": "e-in1", "source": "in1", "target": "cut"}]}
+    graph = {
+        "nodes": [
+            {"id": "in1", "type": "image", "position": {"x": 0, "y": 0}, "data": {"asset": asset["id"]}},
+            {"id": "cut", "type": "removeBackground", "position": {"x": 340, "y": 0}, "data": {"folder": None, "quality": body.quality}},
+        ],
+        "edges": [{"id": "e-in1", "source": "in1", "target": "cut"}],
+    }
     return start_run(graph, kind="create", name=f"Remove background · {asset_json(asset)['name']}", folder=run_folder(body.folder))
 
 
-@router.get("/options")
-async def options() -> dict:
-    """The sampler and scheduler names the engine offers (its KSampler inputs)."""
-    try:
-        samplers, schedulers = await engine.samplers()
-    except EngineError:
-        samplers, schedulers = FALLBACK_SAMPLERS, FALLBACK_SCHEDULERS
-    return {"samplers": samplers, "schedulers": schedulers}
-
-
 @router.post("/enhance")
-async def enhance(body: EnhanceBody, request: Request) -> dict:
+async def enhance(body: EnhanceBody) -> dict:
     if not body.prompt.strip():
         raise HTTPException(400, "Write a prompt first")
     paths = [Path(require_asset(a)["path"]) for a in body.images[: config.MAX_INPUTS]]
-    try:
-        prompt, aspect, match = await executor.enhance(body.prompt, paths, disconnected=request.is_disconnected)
-    except Canceled as e:
-        raise HTTPException(409, "Stopped") from e
-    return {"prompt": prompt, "aspect": aspect, "matchImage": match}
+    prompt = await executor.enhance(body.prompt, paths)
+    return {"prompt": prompt}
 
 
 # ---------- workflows ----------
@@ -427,12 +488,30 @@ async def workflows() -> list[dict]:
             cover = summary["thumbs"][0] if summary["thumbs"] else None
         if not cover:
             for node in graph.get("nodes", []):
-                asset = db.get_asset((node.get("data") or {}).get("asset") or "") if node.get("type") == "image" else None
-                if asset and Path(asset["path"]).is_file():
-                    cover = files.thumb_url(asset["path"])
+                ntype = node.get("type")
+                data = node.get("data") or {}
+                candidate_ids: list[str] = []
+                if ntype == "image" and data.get("asset"):
+                    candidate_ids = [data["asset"]]
+                elif ntype in ("kol", "product") and isinstance(data.get("assets"), list):
+                    candidate_ids = [str(aid) for aid in data["assets"] if aid]
+                for aid in candidate_ids:
+                    asset = db.get_asset(aid)
+                    if asset and Path(asset["path"]).is_file():
+                        cover = files.thumb_url(asset["path"])
+                        break
+                if cover:
                     break
-        out.append({"id": row["id"], "name": row["name"], "updatedAt": row["updated_at"], "nodeCount": len(graph.get("nodes", [])),
-                    "cover": cover, "lastRun": {"id": last["id"], "status": last["status"], "total": last["total"], "done": last["done"]} if last else None})
+        out.append(
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "updatedAt": row["updated_at"],
+                "nodeCount": len(graph.get("nodes", [])),
+                "cover": cover,
+                "lastRun": ({"id": last["id"], "status": last["status"], "total": last["total"], "done": last["done"]} if last else None),
+            }
+        )
     return out
 
 
@@ -452,7 +531,8 @@ async def read_workflow(workflow_id: str) -> dict:
 
 
 @router.put("/workflows/{workflow_id}")
-async def save_workflow(workflow_id: str, body: WorkflowPatch) -> dict:
+@router.patch("/workflows/{workflow_id}")
+async def update_workflow(workflow_id: str, body: WorkflowPatch) -> dict:
     get_workflow(workflow_id)
     fields = body.model_dump(exclude_unset=True)
     if "name" in fields and fields["name"] is not None:
@@ -483,30 +563,60 @@ async def export_workflow(workflow_id: str) -> dict:
     graph = json.loads(row["graph"])
     assets = {}
     for node in graph.get("nodes", []):
-        asset = db.get_asset((node.get("data") or {}).get("asset") or "") if node.get("type") == "image" else None
-        if asset:
-            assets[asset["id"]] = asset["path"]
-    return {"format": "image-studio.workflow", "version": 1, "name": row["name"], "graph": graph, "folder": row["folder"], "assets": assets}
+        ntype = node.get("type")
+        data = node.get("data") or {}
+        if ntype == "image" and data.get("asset"):
+            asset = db.get_asset(data["asset"])
+            if asset:
+                assets[asset["id"]] = asset["path"]
+        elif ntype in ("kol", "product") and isinstance(data.get("assets"), list):
+            for aid in data["assets"]:
+                asset = db.get_asset(str(aid))
+                if asset:
+                    assets[asset["id"]] = asset["path"]
+    return {
+        "format": "wiseai-studio.workflow",
+        "version": 1,
+        "name": row["name"],
+        "graph": graph,
+        "folder": row["folder"],
+        "assets": assets,
+    }
 
 
 @router.post("/workflows/import")
 async def import_workflow(body: dict[str, Any]) -> dict:
-    if body.get("format") != "image-studio.workflow" or not isinstance(body.get("graph"), dict):
-        raise HTTPException(400, "That isn't an Image Studio workflow")
+    if body.get("format") not in ("wiseai-studio.workflow", "image-studio.workflow") or not isinstance(body.get("graph"), dict):
+        raise HTTPException(400, "That isn't a WiseAI Studio workflow")
     graph = check_graph(body["graph"])
-    paths = body.get("assets") if isinstance(body.get("assets"), dict) else {}
+    raw_assets = body.get("assets")
+    paths: dict[str, Any] = raw_assets if isinstance(raw_assets, dict) else {}
     for node in graph["nodes"]:
         data = node.get("data") or {}
-        if node.get("type") != "image" or not data.get("asset"):
-            continue
-        asset = db.get_asset(data["asset"])
-        if asset and Path(asset["path"]).is_file():
-            continue
-        path = paths.get(data["asset"])
-        try:
-            data["asset"] = (await asset_from_path(PathBody(path=path)))["id"] if isinstance(path, str) and path else None
-        except HTTPException:
-            data["asset"] = None
+        ntype = node.get("type")
+        if ntype == "image" and data.get("asset"):
+            asset = db.get_asset(data["asset"])
+            if asset and Path(asset["path"]).is_file():
+                continue
+            path = paths.get(data["asset"])
+            try:
+                data["asset"] = (await asset_from_path(PathBody(path=path)))["id"] if isinstance(path, str) and path else None
+            except HTTPException:
+                data["asset"] = None
+        elif ntype in ("kol", "product") and isinstance(data.get("assets"), list):
+            relinked: list[str] = []
+            for aid in data["assets"]:
+                asset = db.get_asset(str(aid))
+                if asset and Path(asset["path"]).is_file():
+                    relinked.append(str(aid))
+                    continue
+                path = paths.get(str(aid))
+                try:
+                    if isinstance(path, str) and path:
+                        relinked.append((await asset_from_path(PathBody(path=path)))["id"])
+                except HTTPException:
+                    continue
+            data["assets"] = relinked
     folder = body.get("folder") if isinstance(body.get("folder"), str) else None
     return insert_workflow(unique_name(str(body.get("name") or "Imported workflow"), copy=False), graph, folder)
 
@@ -514,8 +624,13 @@ async def import_workflow(body: dict[str, Any]) -> dict:
 @router.post("/workflows/{workflow_id}/run")
 async def run_workflow(workflow_id: str) -> dict:
     row = get_workflow(workflow_id)
-    return start_run(json.loads(row["graph"]), kind="workflow", name=row["name"], folder=run_folder(row["folder"]),
-                     workflow_id=workflow_id)
+    return start_run(
+        json.loads(row["graph"]),
+        kind="workflow",
+        name=row["name"],
+        folder=run_folder(row["folder"]),
+        workflow_id=workflow_id,
+    )
 
 
 # ---------- runs ----------
@@ -538,7 +653,7 @@ async def cancel_run(run_id: str) -> Response:
 
 
 class RetryBody(BaseModel):
-    fresh: bool = False  # True: make every image again (Run again); False: resume (Retry)
+    fresh: bool = False
 
 
 @router.post("/runs/{run_id}/retry")
@@ -548,6 +663,16 @@ async def retry_run(run_id: str, body: RetryBody | None = None) -> dict:
         return {"runId": executor.retry(run_id, fresh=bool(body and body.fresh))}
     except GraphError as e:
         raise HTTPException(400, str(e)) from e
+
+
+@router.delete("/runs")
+async def clear_finished_runs() -> dict[str, int]:
+    rows = db.all_rows("SELECT id FROM runs WHERE status NOT IN ('queued', 'running')")
+    ids = [row["id"] for row in rows]
+    for rid in ids:
+        db.execute("DELETE FROM run_nodes WHERE run_id = ?", (rid,))
+        db.execute("DELETE FROM runs WHERE id = ?", (rid,))
+    return {"deleted": len(ids)}
 
 
 @router.delete("/runs/{run_id}", status_code=204)
@@ -562,5 +687,8 @@ async def delete_run(run_id: str) -> Response:
 # ---------- live events ----------
 @router.get("/events")
 async def events() -> StreamingResponse:
-    return StreamingResponse(broker.stream(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"})
+    return StreamingResponse(
+        broker.stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+    )

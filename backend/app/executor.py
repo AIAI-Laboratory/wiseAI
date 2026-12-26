@@ -1,104 +1,176 @@
-"""Runs a graph of image / generate / removeBackground nodes on the engine, in the background.
+"""Persisted run-graph scheduler backed by the LiteLLM multi-provider client."""
 
-Every run (a Create or a workflow) is a DAG. A node is submitted when all its inputs are done; each
-variation is one engine prompt. The engine works first-in-first-out, so runs interleave. Progress,
-previews and results are written to SQLite and published as server-sent events.
-"""
 import asyncio
-import base64
 import json
 import logging
-import random
 import re
 import time
 import unicodedata
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException
 
 from . import config, db, files
-from .engine import EngineError, EngineOffline, engine, model_status
 from .events import broker
-from .graphs import (ENHANCER_OUTPUT_NODE, QUALITY_STEPS, REMOVE_BACKGROUND_PROMPT, Sampling, enhancer_graph,
-                     image_graph, nearest_aspect, normalize_references, parse_enhancer, reference_resolution,
-                     wrap_transparent)
+from .provider import ProviderError, load_provider_config, provider_client
 
 log = logging.getLogger("studio.executor")
-
 ACTIVE = ("queued", "running")
 ENDED = ("failed", "skipped", "canceled")
 RESTART_MESSAGE = "Interrupted by an app restart"
-PREVIEW_INTERVAL = 1 / 3  # at most 3 previews per second per node
+REMOVE_BACKGROUND_PROMPT = "Remove the background cleanly and preserve the subject, outputting a PNG with transparent background."
+SOURCE_NODE_TYPES = ("image", "kol", "product")
+MAX_KOL_ASSETS = 3
+MAX_PRODUCT_ASSETS = 5
 
 
 class GraphError(ValueError):
     """The graph can't run as it is; the message is shown to the user."""
 
 
-class Canceled(Exception):
-    pass
-
-
-@dataclass
-class Job:
-    """One prompt in the engine: one image variation, or one prompt-improver call."""
-    kind: str  # "image" | "enhance"
-    run_id: str | None
-    node_id: str | None
-    seed: int = 0
-    future: asyncio.Future = field(default_factory=lambda: asyncio.get_running_loop().create_future())
-    prompt_id: str = ""
-    started: bool = False
-    step: int = 0
-    steps: int = 0
-    images: list[dict] = field(default_factory=list)
-    text: list[str] | None = None
-    error: str | None = None
-    canceled: bool = False
-
-
-# ---------- graph helpers ----------
 def node_units(node: dict) -> int:
     if node["type"] == "generate":
         return max(1, min(4, int((node.get("data") or {}).get("count") or 1)))
     return 1 if node["type"] == "removeBackground" else 0
 
 
+def _edge_groups(node: dict, edges: list[dict], nodes: dict[str, dict]) -> tuple[list[str], list[dict]]:
+    """Split incoming sources into image-producing node IDs (in order) and promptPlan edges."""
+    image_sources: list[str] = []
+    prompt_edges: list[dict] = []
+    for edge in edges:
+        if edge["target"] != node["id"]:
+            continue
+        source_id = edge["source"]
+        source = nodes.get(source_id)
+        if not source:
+            continue
+        if source.get("type") == "promptPlan":
+            prompt_edges.append(edge)
+        elif source_id not in image_sources:
+            image_sources.append(source_id)
+    preferred = [source for source in (node.get("data") or {}).get("inputs") or [] if source in image_sources]
+    ordered_images = preferred + [source for source in image_sources if source not in preferred]
+    return ordered_images, prompt_edges
+
+
+def _effective_image_sources(node: dict, edges: list[dict], nodes: dict[str, dict]) -> tuple[list[str], list[dict]]:
+    """Return effective image source IDs (inheriting Prompt Engine refs for generate nodes) and prompt edges."""
+    direct_images, prompt_edges = _edge_groups(node, edges, nodes)
+    if node.get("type") != "generate" or not prompt_edges:
+        return direct_images, prompt_edges
+    combined: list[str] = []
+    for edge in prompt_edges:
+        src = nodes.get(edge["source"])
+        if src and src.get("type") == "promptPlan":
+            inherited_images, _ = _edge_groups(src, edges, nodes)
+            for sid in inherited_images:
+                if sid not in combined:
+                    combined.append(sid)
+    for sid in direct_images:
+        if sid not in combined:
+            combined.append(sid)
+    return combined, prompt_edges
+
+
+def _parse_prompt_list(raw: str, expected: int) -> list[str]:
+    text = raw.strip()
+    tag_matches = re.findall(r"<prompt(?:\s+[^>]*)?>\s*(.*?)\s*</prompt>", text, flags=re.IGNORECASE | re.DOTALL)
+    if tag_matches:
+        if len(tag_matches) < expected:
+            raise GraphError(f"Prompt must return exactly {expected} prompts (got {len(tag_matches)})")
+        if len(tag_matches) > expected:
+            log.info("Prompt returned %d <prompt> blocks; trimming to expected %d", len(tag_matches), expected)
+            tag_matches = tag_matches[:expected]
+        cleaned = [item.strip() for item in tag_matches]
+        if any(not item for item in cleaned):
+            raise GraphError("Every prompt returned by Prompt must be non-empty")
+        return cleaned
+
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end < start:
+        log.warning("Prompt unparseable output (len=%d): %r", len(raw), raw[:400])
+        raise GraphError("Prompt returned an unreadable response; try again")
+    candidate = text[start : end + 1]
+    try:
+        payload = json.loads(candidate, strict=False)
+    except json.JSONDecodeError:
+        cleaned_json = re.sub(r",\s*([}\]])", r"\1", candidate)
+        try:
+            payload = json.loads(cleaned_json, strict=False)
+        except json.JSONDecodeError as error:
+            log.warning("Prompt unparseable output (len=%d): %r", len(raw), raw[:400])
+            raise GraphError("Prompt returned an unreadable response; try again") from error
+    prompts = payload.get("prompts") if isinstance(payload, dict) else None
+    if not isinstance(prompts, list) or len(prompts) < expected:
+        raise GraphError(f"Prompt must return exactly {expected} prompts")
+    if len(prompts) > expected:
+        log.info("Prompt returned %d JSON prompts; trimming to expected %d", len(prompts), expected)
+        prompts = prompts[:expected]
+    cleaned = [str(item).strip() for item in prompts]
+    if any(not item for item in cleaned):
+        raise GraphError("Every prompt returned by Prompt must be non-empty")
+    return cleaned
+
+
+def _prompt_slot_index(source_handle: str | None) -> int:
+    if isinstance(source_handle, str):
+        match = re.fullmatch(r"p(\d+)", source_handle.strip().lower())
+        if match:
+            return max(0, int(match.group(1)) - 1)
+    return 0
+
+
 def ordered_inputs(node: dict, edges: list[dict]) -> list[str]:
     """Sources in the node's chosen order (`data.inputs`), then any other connected source in edge order."""
     sources: list[str] = []
-    for e in edges:
-        if e["target"] == node["id"] and e["source"] not in sources:
-            sources.append(e["source"])
-    preferred = [s for s in (node.get("data") or {}).get("inputs") or [] if s in sources]
-    return preferred + [s for s in sources if s not in preferred]
+    for edge in edges:
+        if edge["target"] == node["id"] and edge["source"] not in sources:
+            sources.append(edge["source"])
+    preferred = [source for source in (node.get("data") or {}).get("inputs") or [] if source in sources]
+    return preferred + [source for source in sources if source not in preferred]
 
 
 def parse_graph(graph: dict) -> tuple[dict[str, dict], list[dict]]:
-    """The nodes that run and the connections between them. Sticky notes never run and connect to nothing."""
-    nodes = {n["id"]: n for n in graph.get("nodes", []) if isinstance(n, dict) and n.get("id") and n.get("type") != "note"}
-    edges = [e for e in graph.get("edges", []) if isinstance(e, dict) and e.get("source") in nodes and e.get("target") in nodes]
+    """Runnable nodes and valid connections. Sticky notes never run and connect to nothing."""
+    nodes = {
+        node["id"]: node for node in graph.get("nodes", []) if isinstance(node, dict) and node.get("id") and node.get("type") != "note"
+    }
+    edges = [
+        edge for edge in graph.get("edges", []) if isinstance(edge, dict) and edge.get("source") in nodes and edge.get("target") in nodes
+    ]
     return nodes, edges
 
 
 def save_folder(raw: str) -> Path:
-    """A node's or run's save folder, checked like every other folder the app writes to."""
     try:
         return files.safe_dest(raw)
-    except HTTPException as e:
-        raise GraphError("That save folder isn't allowed") from e
+    except HTTPException as error:
+        raise GraphError("That save folder isn't allowed") from error
+
+
+def _source_asset_count(source: dict[str, Any]) -> int:
+    stype = source.get("type")
+    data = source.get("data") or {}
+    if stype == "image":
+        return 1 if data.get("asset") else 0
+    if stype in ("kol", "product"):
+        raw = data.get("assets")
+        return len([aid for aid in raw if aid]) if isinstance(raw, list) else 0
+    return 1
 
 
 def validate(graph: dict) -> tuple[dict[str, dict], list[dict]]:
     nodes, edges = parse_graph(graph)
-    if not any(n.get("type") in ("generate", "removeBackground") for n in nodes.values()):
-        raise GraphError("Add a Generate or Remove background node")
+    if not any(node.get("type") in ("generate", "removeBackground", "promptPlan") for node in nodes.values()):
+        raise GraphError("Add a Generate, Cutout, or Prompt node")
+
     for node in nodes.values():
         kind, data = node.get("type"), node.get("data") or {}
-        inputs = ordered_inputs(node, edges)
+        image_inputs, prompt_edges = _effective_image_sources(node, edges, nodes)
         if data.get("folder"):
             save_folder(str(data["folder"]))
         if kind == "image":
@@ -107,123 +179,216 @@ def validate(graph: dict) -> tuple[dict[str, dict], list[dict]]:
                 raise GraphError("Choose a picture for every Image node")
             if not Path(asset["path"]).is_file():
                 raise GraphError(f"The picture “{Path(asset['path']).name}” no longer exists")
-        elif kind == "generate":
+        elif kind in ("kol", "product"):
+            raw_assets = data.get("assets") or []
+            if not isinstance(raw_assets, list):
+                raise GraphError("Reference photos must be a list")
+            cap = MAX_KOL_ASSETS if kind == "kol" else MAX_PRODUCT_ASSETS
+            cleaned_ids = [str(aid) for aid in raw_assets if aid]
+            if len(cleaned_ids) > cap:
+                label = "KOL" if kind == "kol" else "Product"
+                raise GraphError(f"{label} accepts at most {cap} photos")
+            for aid in cleaned_ids:
+                asset = db.get_asset(aid)
+                if not asset or not Path(asset["path"]).is_file():
+                    raise GraphError("A referenced photo no longer exists on disk")
+        elif kind == "promptPlan":
             if not str(data.get("prompt") or "").strip():
-                raise GraphError("Add a prompt to every Generate node")
-            if len(inputs) > config.MAX_INPUTS:
-                raise GraphError(f"A Generate node takes at most {config.MAX_INPUTS} images")
+                raise GraphError("Add a master prompt to every Prompt node")
+            count = int(data.get("count") or 5)
+            if not 1 <= count <= 6:
+                raise GraphError("Prompt count must be between 1 and 6")
+            total_refs = sum(_source_asset_count(nodes[sid]) for sid in image_inputs if sid in nodes)
+            if total_refs > config.MAX_INPUTS:
+                raise GraphError(f"Prompt takes at most {config.MAX_INPUTS} reference images total")
+        elif kind == "generate":
+            if not prompt_edges and not str(data.get("prompt") or "").strip():
+                raise GraphError("Add a prompt to every Generate node (or connect a Prompt node)")
+            if len(prompt_edges) > 1:
+                raise GraphError("Connect at most one Prompt node to a Generate node")
+            if prompt_edges:
+                edge = prompt_edges[0]
+                src = nodes.get(edge["source"])
+                if src and src.get("type") == "promptPlan":
+                    src_count = max(1, min(6, int((src.get("data") or {}).get("count") or 5)))
+                    slot = _prompt_slot_index(edge.get("sourceHandle"))
+                    if slot >= src_count:
+                        raise GraphError(
+                            f"A Generate node is connected to Prompt {slot + 1}, but Prompt only outputs {src_count} prompt(s)"
+                        )
+            total_refs = sum(_source_asset_count(nodes[sid]) for sid in image_inputs if sid in nodes)
+            if total_refs > config.MAX_INPUTS:
+                raise GraphError(f"A Generate node takes at most {config.MAX_INPUTS} reference images total")
         elif kind == "removeBackground":
-            if len(inputs) != 1:
-                raise GraphError("Connect exactly one image to Remove background")
+            if prompt_edges:
+                raise GraphError("Cutout only accepts an image input")
+            total_refs = sum(_source_asset_count(nodes[sid]) for sid in image_inputs if sid in nodes)
+            if total_refs < 1:
+                raise GraphError("Connect an Image, KOL, or Product photo to Cutout")
         else:
             raise GraphError(f"Unknown node type: {kind}")
-    # Kahn's algorithm: every node must be reachable in topological order, or there is a cycle.
-    indegree = {nid: 0 for nid in nodes}
-    for e in edges:
-        indegree[e["target"]] += 1
-    ready = [nid for nid, d in indegree.items() if d == 0]
-    seen = 0
+
+    indegree = {node_id: 0 for node_id in nodes}
+    for edge in edges:
+        indegree[edge["target"]] += 1
+    ready = [node_id for node_id, degree in indegree.items() if degree == 0]
+    visited = 0
     while ready:
-        nid = ready.pop()
-        seen += 1
-        for e in edges:
-            if e["source"] == nid:
-                indegree[e["target"]] -= 1
-                if indegree[e["target"]] == 0:
-                    ready.append(e["target"])
-    if seen != len(nodes):
+        node_id = ready.pop()
+        visited += 1
+        for edge in edges:
+            if edge["source"] == node_id:
+                indegree[edge["target"]] -= 1
+                if indegree[edge["target"]] == 0:
+                    ready.append(edge["target"])
+    if visited != len(nodes):
         raise GraphError("The workflow has a loop; connections must flow one way")
     return nodes, edges
 
 
 def slug(text: str, limit: int = 40) -> str:
-    # Drop accent marks ("café" → "cafe") but keep letters of every script (Arabic, Chinese, …).
-    plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    plain = "".join(char for char in unicodedata.normalize("NFKD", text) if not unicodedata.combining(char))
     return re.sub(r"[\W_]+", "-", plain.lower())[:limit].strip("-") or "image"
 
 
-# ---------- JSON shapes (see frontend/src/lib/api.ts) ----------
-def asset_name(a: dict) -> str:
-    """The name the user knows: the uploaded file's original name, else the file's own name."""
-    return (a.get("meta") or {}).get("name") or Path(a["path"]).name
+def asset_name(asset: dict) -> str:
+    return (asset.get("meta") or {}).get("name") or Path(asset["path"]).name
 
 
-def asset_json(a: dict) -> dict:
-    return {"id": a["id"], "name": asset_name(a), "path": a["path"], "url": files.file_url(a["path"]),
-            "thumb": files.thumb_url(a["path"]), "width": a["width"] or 0, "height": a["height"] or 0,
-            "hasAlpha": bool(a["has_alpha"])}
+def asset_json(asset: dict) -> dict:
+    return {
+        "id": asset["id"],
+        "name": asset_name(asset),
+        "path": asset["path"],
+        "url": files.file_url(asset["path"]),
+        "thumb": files.thumb_url(asset["path"]),
+        "width": asset["width"] or 0,
+        "height": asset["height"] or 0,
+        "hasAlpha": bool(asset["has_alpha"]),
+    }
 
 
-def output_json(a: dict) -> dict:
-    return {"id": a["id"], "url": files.file_url(a["path"]), "thumb": files.thumb_url(a["path"]), "path": a["path"],
-            "name": asset_name(a)}
+def output_json(asset: dict) -> dict:
+    return {
+        "id": asset["id"],
+        "url": files.file_url(asset["path"]),
+        "thumb": files.thumb_url(asset["path"]),
+        "path": asset["path"],
+        "name": asset_name(asset),
+    }
 
 
 def _outputs(ids: list[str], assets: dict[str, dict]) -> list[dict]:
-    return [output_json(assets[i]) for i in ids if i in assets and Path(assets[i]["path"]).is_file()]
+    return [output_json(assets[aid]) for aid in ids if aid in assets and Path(assets[aid]["path"]).is_file()]
+
+
+def _extract_enhanced_prompt(raw: str) -> str:
+    """Handle either plain prompt text or JSON returned by prompt-enhancer instructions."""
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
+    if text.startswith("{") and text.endswith("}"):
+        try:
+            payload = json.loads(text)
+            if isinstance(payload, dict):
+                for key in ("prompt", "rewritten_prompt", "instruction", "text"):
+                    value = payload.get(key)
+                    if isinstance(value, str) and value.strip():
+                        return value.strip()
+        except ValueError:
+            pass
+    return raw.strip()
 
 
 class Executor:
-    def __init__(self) -> None:
-        self.jobs: dict[str, Job] = {}  # engine prompt id → job
-        self.canceled: set[str] = set()
-        self.units: dict[tuple[str, str], list[int]] = {}  # (run, node) → [finished, total] variations
-        self._last_preview: dict[tuple[str, str], float] = {}
-        self._tasks: set[asyncio.Task] = set()
-        self.last_activity = time.time()
-        self.unloaded = False
-        self._orphans = False  # the previous app run left work in the engine
+    """Coordinates DAG nodes, persists run state and publishes SSE events."""
 
-    # ---------- startup ----------
+    def __init__(self) -> None:
+        self._tasks: dict[tuple[str, str], asyncio.Task] = {}
+        self.canceled: set[str] = set()
+
     def recover(self) -> None:
-        """Runs that were active when the app stopped can't be resumed in place; they are marked failed (Run again resumes)."""
         now = time.time()
         for row in db.all_rows("SELECT id FROM runs WHERE status IN ('queued', 'running')"):
-            # Clearing the engine queue would also drop other backends' work; only the main app does it.
-            self._orphans = config.INSTANCE == "studio"
-            db.execute("UPDATE run_nodes SET status = 'failed', error = ?, finished_at = ? WHERE run_id = ? AND status IN ('queued', 'running')",
-                       (RESTART_MESSAGE, now, row["id"]))
+            db.execute(
+                "UPDATE run_nodes SET status = 'failed', error = ?, finished_at = ? WHERE run_id = ? AND status IN ('queued', 'running')",
+                (RESTART_MESSAGE, now, row["id"]),
+            )
             db.execute("UPDATE run_nodes SET status = 'skipped' WHERE run_id = ? AND status = 'waiting'", (row["id"],))
-            db.execute("UPDATE runs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?", (RESTART_MESSAGE, now, row["id"]))
-        for folder in (config.ENGINE_INPUT_DIR / config.INSTANCE, config.ENGINE_OUTPUT_DIR / config.INSTANCE):
-            for leftover in folder.glob("*"):
-                if leftover.is_file():
-                    leftover.unlink(missing_ok=True)
+            db.execute(
+                "UPDATE runs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?",
+                (RESTART_MESSAGE, now, row["id"]),
+            )
 
-    # ---------- summaries ----------
     def summary(self, run: dict, rows: list[dict] | None = None) -> dict:
         rows = rows if rows is not None else db.all_rows("SELECT * FROM run_nodes WHERE run_id = ?", (run["id"],))
         nodes, _ = parse_graph(json.loads(run["graph"]))
-        work = [r for r in rows if nodes.get(r["node_id"], {}).get("type") in ("generate", "removeBackground")]
-        work.sort(key=lambda r: (r["finished_at"] or r["started_at"] or float("inf")))
-        ids = [i for r in work for i in json.loads(r["outputs"])]
+        work = [row for row in rows if nodes.get(row["node_id"], {}).get("type") in ("generate", "removeBackground", "promptPlan")]
+        work.sort(key=lambda row: row["finished_at"] or row["started_at"] or float("inf"))
+        ids = [aid for row in work if nodes.get(row["node_id"], {}).get("type") != "promptPlan" for aid in json.loads(row["outputs"])]
         outputs = _outputs(ids, db.assets_by_ids(ids))[-12:]
-        total = run["total"] or 1
-        progress = sum((1.0 if r["status"] == "done" else r["progress"]) * node_units(nodes[r["node_id"]]) for r in work) / total
-        current = next(({"nodeId": r["node_id"], "step": r["step"], "steps": r["steps"]} for r in work if r["status"] == "running"), None)
-        number = None
-        if run["workflow_id"]:  # 1 for the workflow's first run (of those still in the history), 2 for the next…
-            number = db.one("SELECT COUNT(*) AS n FROM runs WHERE workflow_id = ? AND created_at <= ?",
-                            (run["workflow_id"], run["created_at"]))["n"]  # type: ignore[index]
+        total = run["total"]
+        if total > 0:
+            image_work = [row for row in work if node_units(nodes[row["node_id"]]) > 0]
+            progress = (
+                sum((1.0 if row["status"] == "done" else row["progress"]) * node_units(nodes[row["node_id"]]) for row in image_work) / total
+            )
+        else:
+            plan_work = [row for row in work if nodes.get(row["node_id"], {}).get("type") == "promptPlan"]
+            progress = sum(1.0 if row["status"] == "done" else row["progress"] for row in plan_work) / len(plan_work) if plan_work else 1.0
+        current = next(
+            (
+                {
+                    "nodeId": row["node_id"],
+                    "nodeType": nodes.get(row["node_id"], {}).get("type"),
+                    "step": 0,
+                    "steps": 0,
+                }
+                for row in work
+                if row["status"] == "running"
+            ),
+            None,
+        )
         return {
-            "id": run["id"], "kind": run["kind"], "workflowId": run["workflow_id"], "name": run["name"], "number": number,
+            "id": run["id"],
+            "kind": run["kind"],
+            "workflowId": run.get("workflow_id"),
+            "name": run["name"],
             "status": run["status"],
-            "total": run["total"], "done": run["done"], "progress": round(min(1.0, progress), 4),
-            "createdAt": run["created_at"], "startedAt": run["started_at"], "finishedAt": run["finished_at"], "error": run["error"],
-            "thumbs": [o["thumb"] for o in reversed(outputs[-4:])], "outputs": outputs, "current": current,
+            "total": run["total"],
+            "done": run["done"],
+            "progress": round(min(1.0, progress), 4),
+            "createdAt": run["created_at"],
+            "startedAt": run["started_at"],
+            "finishedAt": run["finished_at"],
+            "error": run["error"],
+            "thumbs": [output["thumb"] for output in reversed(outputs[-4:])],
+            "outputs": outputs,
+            "current": current,
         }
 
     def detail(self, run: dict) -> dict:
         rows = db.all_rows("SELECT * FROM run_nodes WHERE run_id = ?", (run["id"],))
-        ids = [i for r in rows for i in json.loads(r["outputs"])]
+        ids = [aid for row in rows if row.get("outputs") for aid in json.loads(row["outputs"])]
         assets = db.assets_by_ids(ids)
-        return {**self.summary(run, rows), "graph": json.loads(run["graph"]), "folder": run["folder"],
-                "nodes": {r["node_id"]: self._node_state(r, assets) for r in rows}}
+        return {
+            **self.summary(run, rows),
+            "graph": json.loads(run["graph"]),
+            "folder": run["folder"],
+            "nodes": {row["node_id"]: self._node_state(row, assets) for row in rows},
+        }
 
     @staticmethod
-    def _node_state(r: dict, assets: dict[str, dict]) -> dict:
-        return {"status": r["status"], "progress": r["progress"], "step": r["step"], "steps": r["steps"], "error": r["error"],
-                "outputs": _outputs(json.loads(r["outputs"]), assets)}
+    def _node_state(row: dict, assets: dict[str, dict]) -> dict:
+        return {
+            "status": row["status"],
+            "progress": row["progress"],
+            "step": 0,
+            "steps": 0,
+            "error": row["error"],
+            "outputs": _outputs(json.loads(row["outputs"]), assets),
+            "result": row.get("result"),
+        }
 
     def publish_run(self, run_id: str) -> None:
         run = db.one("SELECT * FROM runs WHERE id = ?", (run_id,))
@@ -231,126 +396,201 @@ class Executor:
             broker.publish("run", self.summary(run))
 
     def _publish_node(self, run_id: str, node_id: str) -> None:
-        r = db.one("SELECT * FROM run_nodes WHERE run_id = ? AND node_id = ?", (run_id, node_id))
-        if r:
-            ids = json.loads(r["outputs"])
-            broker.publish("node", {"runId": run_id, "nodeId": node_id, **self._node_state(r, db.assets_by_ids(ids))})
+        row = db.one("SELECT * FROM run_nodes WHERE run_id = ? AND node_id = ?", (run_id, node_id))
+        if row:
+            ids = json.loads(row["outputs"])
+            broker.publish("node", {"runId": run_id, "nodeId": node_id, **self._node_state(row, db.assets_by_ids(ids))})
 
     def _set_node(self, run_id: str, node_id: str, **values: Any) -> None:
-        cols = ", ".join(f"{k} = ?" for k in values)
-        db.execute(f"UPDATE run_nodes SET {cols} WHERE run_id = ? AND node_id = ?", (*values.values(), run_id, node_id))
+        columns = ", ".join(f"{column} = ?" for column in values)
+        db.execute(
+            f"UPDATE run_nodes SET {columns} WHERE run_id = ? AND node_id = ?",
+            (*values.values(), run_id, node_id),
+        )
         self._publish_node(run_id, node_id)
 
-    # ---------- starting ----------
-    def start(self, graph: dict, *, kind: str, name: str, folder: str, workflow_id: str | None = None,
-              reuse: dict[str, list[str]] | None = None) -> str:
+    def start(
+        self,
+        graph: dict,
+        *,
+        kind: str,
+        name: str,
+        folder: str,
+        workflow_id: str | None = None,
+        reuse: dict[str, list[str]] | None = None,
+    ) -> str:
         nodes, _ = validate(graph)
         reuse = reuse or {}
         run_id, now = db.new_id(), time.time()
-        total = sum(node_units(n) for n in nodes.values())
-        done = sum(node_units(nodes[nid]) for nid in reuse if nid in nodes)
-        db.execute("INSERT INTO runs(id, kind, workflow_id, name, graph, folder, status, total, done, created_at) VALUES(?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)",
-                   (run_id, kind, workflow_id, name[:120] or "Untitled", json.dumps(graph), folder, total, done, now))
-        for nid, node in nodes.items():
+        total = sum(node_units(node) for node in nodes.values())
+        done = sum(node_units(nodes[node_id]) for node_id in reuse if node_id in nodes)
+        db.execute(
+            "INSERT INTO runs(id, kind, workflow_id, name, graph, folder, status, total, done, created_at) "
+            "VALUES(?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)",
+            (run_id, kind, workflow_id, name[:120] or "Untitled", json.dumps(graph), folder, total, done, now),
+        )
+        for node_id, node in nodes.items():
+            reused_result: str | None = None
             if node["type"] == "image":
                 status, outputs = "done", [node["data"]["asset"]]
-            elif nid in reuse:
-                status, outputs = "done", reuse[nid]
+            elif node["type"] in ("kol", "product"):
+                status = "done"
+                outputs = [str(aid) for aid in (node["data"].get("assets") or []) if aid]
+            elif node_id in reuse:
+                if node["type"] == "promptPlan":
+                    status, outputs, reused_result = "done", [], reuse[node_id][0]
+                else:
+                    status, outputs = "done", reuse[node_id]
             else:
                 status, outputs = "waiting", []
-            db.execute("INSERT INTO run_nodes(run_id, node_id, status, progress, outputs, finished_at) VALUES(?, ?, ?, ?, ?, ?)",
-                       (run_id, nid, status, 1.0 if status == "done" else 0.0, json.dumps(outputs), now if status == "done" else None))
+            db.execute(
+                "INSERT INTO run_nodes(run_id, node_id, status, progress, outputs, result, finished_at) VALUES(?, ?, ?, ?, ?, ?, ?)",
+                (
+                    run_id,
+                    node_id,
+                    status,
+                    1.0 if status == "done" else 0.0,
+                    json.dumps(outputs),
+                    reused_result,
+                    now if status == "done" else None,
+                ),
+            )
         self.publish_run(run_id)
         self._advance(run_id)
         return run_id
 
     def retry(self, run_id: str, fresh: bool = False) -> str:
-        """Starts the run's own graph again. Resumes by default (finished images are kept); `fresh` makes everything anew."""
         run = db.one("SELECT * FROM runs WHERE id = ?", (run_id,))
         if not run:
             raise GraphError("That run no longer exists")
-        reuse = {}
-        for r in [] if fresh else db.all_rows("SELECT * FROM run_nodes WHERE run_id = ? AND status = 'done'", (run_id,)):
-            ids = json.loads(r["outputs"])
-            assets = db.assets_by_ids(ids)
-            if ids and all(i in assets and Path(assets[i]["path"]).is_file() for i in ids):
-                reuse[r["node_id"]] = ids
+        reuse: dict[str, list[str]] = {}
+        if not fresh:
+            for row in db.all_rows("SELECT * FROM run_nodes WHERE run_id = ? AND status = 'done'", (run_id,)):
+                if row.get("result"):
+                    reuse[row["node_id"]] = [row["result"]]
+                    continue
+                ids = json.loads(row["outputs"])
+                assets = db.assets_by_ids(ids)
+                if ids and all(aid in assets and Path(assets[aid]["path"]).is_file() for aid in ids):
+                    reuse[row["node_id"]] = ids
         nodes, _ = parse_graph(json.loads(run["graph"]))
-        reuse = {nid: ids for nid, ids in reuse.items() if nodes.get(nid, {}).get("type") != "image"}
-        return self.start(json.loads(run["graph"]), kind=run["kind"], name=run["name"], folder=run["folder"],
-                          workflow_id=run["workflow_id"], reuse=reuse)
+        reuse = {nid: ids for nid, ids in reuse.items() if nodes.get(nid, {}).get("type") not in SOURCE_NODE_TYPES}
+        return self.start(
+            json.loads(run["graph"]),
+            kind=run["kind"],
+            name=run["name"],
+            folder=run["folder"],
+            workflow_id=run.get("workflow_id"),
+            reuse=reuse,
+        )
 
     def _advance(self, run_id: str) -> None:
-        """Submits every waiting node whose inputs are done; finishes the run when nothing is left. No awaits: atomic."""
         run = db.one("SELECT * FROM runs WHERE id = ?", (run_id,))
         if not run or run["status"] not in ACTIVE:
             return
         nodes, edges = parse_graph(json.loads(run["graph"]))
-        states = {r["node_id"]: r["status"] for r in db.all_rows("SELECT node_id, status FROM run_nodes WHERE run_id = ?", (run_id,))}
+        states = {row["node_id"]: row["status"] for row in db.all_rows("SELECT node_id, status FROM run_nodes WHERE run_id = ?", (run_id,))}
         canceled = run_id in self.canceled
         progressed = True
         while progressed:
             progressed = False
-            for nid, status in states.items():
+            for node_id, status in list(states.items()):
                 if status != "waiting":
                     continue
-                deps = [states[d] for d in ordered_inputs(nodes[nid], edges)]
+                dependencies = [states[source] for source in ordered_inputs(nodes[node_id], edges)]
                 if canceled:
-                    new = "canceled"
-                elif any(s in ENDED for s in deps):
-                    new = "skipped"
-                elif all(s == "done" for s in deps):
-                    new = "queued"
+                    next_status = "canceled"
+                elif any(state in ENDED for state in dependencies):
+                    next_status = "skipped"
+                elif all(state == "done" for state in dependencies):
+                    next_status = "queued"
                 else:
                     continue
-                states[nid] = new
+                states[node_id] = next_status
                 progressed = True
-                self._set_node(run_id, nid, status=new)
-                if new == "queued":
-                    task = asyncio.get_running_loop().create_task(self._run_node(run_id, nid))
-                    self._tasks.add(task)
-                    task.add_done_callback(self._tasks.discard)
-        if any(s in ("waiting", "queued", "running") for s in states.values()):
+                self._set_node(run_id, node_id, status=next_status)
+                if next_status == "queued":
+                    task = asyncio.get_running_loop().create_task(self._run_node(run_id, node_id))
+                    self._tasks[(run_id, node_id)] = task
+
+        if any(state in ("waiting", "queued", "running") for state in states.values()):
             return
-        work = [states[nid] for nid, n in nodes.items() if n["type"] != "image"]
-        if canceled:
-            status = "canceled"
-        elif all(s == "done" for s in work):
-            status = "done"
-        else:
-            status = "failed"
+        work = [states[node_id] for node_id, node in nodes.items() if node["type"] not in SOURCE_NODE_TYPES]
+        status = "canceled" if canceled else "done" if all(state == "done" for state in work) else "failed"
         error = None
         if status == "failed":
-            failed = db.one("SELECT error FROM run_nodes WHERE run_id = ? AND status = 'failed' AND error IS NOT NULL LIMIT 1", (run_id,))
+            failed = db.one(
+                "SELECT error FROM run_nodes WHERE run_id = ? AND status = 'failed' AND error IS NOT NULL LIMIT 1",
+                (run_id,),
+            )
             error = failed["error"] if failed else "Some steps didn't finish"
         db.execute("UPDATE runs SET status = ?, error = ?, finished_at = ? WHERE id = ?", (status, error, time.time(), run_id))
         self.canceled.discard(run_id)
         self.publish_run(run_id)
 
-    # ---------- running one node ----------
     async def _run_node(self, run_id: str, node_id: str) -> None:
+        now = time.time()
+        db.execute(
+            "UPDATE runs SET status = 'running', started_at = COALESCE(started_at, ?) WHERE id = ? AND status = 'queued'",
+            (now, run_id),
+        )
+        self._set_node(run_id, node_id, status="running", started_at=now, progress=0.0)
+        self.publish_run(run_id)
         try:
             await self._execute(run_id, node_id)
-        except Canceled:
+        except asyncio.CancelledError:
             self._set_node(run_id, node_id, status="canceled", finished_at=time.time())
-        except Exception as e:  # noqa: BLE001 — any failure ends this node with a readable message
-            if not isinstance(e, (EngineError, GraphError, OSError)):  # OSError: disk or permission, the message says it
+            raise
+        except Exception as error:
+            if not isinstance(error, (GraphError, ProviderError, OSError)):
                 log.exception("node %s of run %s failed", node_id, run_id)
-            self._set_node(run_id, node_id, status="failed", error=str(e) or type(e).__name__, finished_at=time.time())
+            self._set_node(run_id, node_id, status="failed", error=str(error) or type(error).__name__, finished_at=time.time())
         finally:
-            self.units.pop((run_id, node_id), None)
+            self._tasks.pop((run_id, node_id), None)
             self._advance(run_id)
 
-    def _input_assets(self, run_id: str, node: dict, edges: list[dict]) -> list[dict]:
-        assets = []
-        for source in ordered_inputs(node, edges):
-            r = db.one("SELECT outputs FROM run_nodes WHERE run_id = ? AND node_id = ?", (run_id, source))
-            ids = json.loads(r["outputs"]) if r else []
-            asset = db.get_asset(ids[0]) if ids else None
-            if not asset or not Path(asset["path"]).is_file():
+    def _collect_reference_inputs(
+        self, run_id: str, source_ids: list[str], nodes: dict[str, dict]
+    ) -> tuple[list[dict], list[str], list[str]]:
+        assets: list[dict] = []
+        labels: list[str] = []
+        notes: list[str] = []
+        kol_idx = 0
+        product_idx = 0
+        ref_idx = 0
+        for source_id in source_ids:
+            source = nodes.get(source_id) or {}
+            stype = source.get("type")
+            sdata = source.get("data") or {}
+            note_text = str(sdata.get("notes") or "").strip()
+            if stype == "kol" and note_text:
+                notes.append(f"KOL notes: {note_text}")
+            elif stype == "product" and note_text:
+                notes.append(f"Product notes: {note_text}")
+
+            row = db.one("SELECT outputs FROM run_nodes WHERE run_id = ? AND node_id = ?", (run_id, source_id))
+            ids = json.loads(row["outputs"]) if row else []
+            if stype in ("kol", "product") and not ids:
+                continue
+            if not ids:
                 raise FileNotFoundError("An input image is missing")
-            assets.append(asset)
-        return assets
+            for aid in ids:
+                if len(assets) >= config.MAX_INPUTS:
+                    break
+                asset = db.get_asset(aid)
+                if not asset or not Path(asset["path"]).is_file():
+                    raise FileNotFoundError("An input image is missing")
+                assets.append(asset)
+                if stype == "kol":
+                    kol_idx += 1
+                    labels.append(f"KOL {kol_idx}")
+                elif stype == "product":
+                    product_idx += 1
+                    labels.append(f"PRODUCT {product_idx}")
+                else:
+                    ref_idx += 1
+                    labels.append(f"REFERENCE {ref_idx}")
+        return assets, labels, notes
 
     async def _execute(self, run_id: str, node_id: str) -> None:
         run = db.one("SELECT * FROM runs WHERE id = ?", (run_id,))
@@ -358,298 +598,295 @@ class Executor:
         nodes, edges = parse_graph(json.loads(run["graph"]))
         node = nodes[node_id]
         data = node.get("data") or {}
-        inputs = self._input_assets(run_id, node, edges)
-        folder = save_folder(data.get("folder") or run["folder"])
-        # Only a transparent result keeps alpha. Otherwise inputs are flattened onto white first: a transparent
-        # image 1 is the canvas, and the model would leave its empty areas see-through.
-        keep_alpha = node["type"] == "removeBackground" or bool(data.get("transparent"))
-        prepared = [await asyncio.to_thread(files.prepare_input, Path(a["path"]), not keep_alpha) for a in inputs]
-        engine_inputs = [p[0] for p in prepared]
-        jobs: list[Job] = []
-        try:
-            if node["type"] == "removeBackground":
-                user_prompt, negative, aspect, size, transparent, count = "Remove background", "", "auto", "1k", True, 1
-                engine_prompt = REMOVE_BACKGROUND_PROMPT
-                resolution = reference_resolution("1k", "original", engine_inputs)
-                steps = QUALITY_STEPS.get(data.get("quality") or "standard", QUALITY_STEPS["standard"])
-                sampling = Sampling(random.randint(0, 2**31 - 1), steps, 1.0, "euler", "simple")
+        image_sources, prompt_edges = _effective_image_sources(node, edges, nodes)
+        inputs, ref_labels, ref_notes = self._collect_reference_inputs(run_id, image_sources, nodes)
+        input_paths = [Path(asset["path"]) for asset in inputs]
+
+        if node["type"] == "promptPlan":
+            brief = str(data.get("prompt") or "").strip()
+            if not brief:
+                raise GraphError("Add a master prompt to Prompt")
+            count = max(1, min(6, int(data.get("count") or 5)))
+            style_format = str(data.get("styleFormat") or "").strip()
+            slot_aspects: dict[int, str] = {}
+            for edge in edges:
+                if edge["source"] != node_id:
+                    continue
+                target_node = nodes.get(edge["target"])
+                if not target_node or target_node.get("type") != "generate":
+                    continue
+                slot_num = _prompt_slot_index(edge.get("sourceHandle")) + 1
+                aspect = str((target_node.get("data") or {}).get("aspect") or "auto")
+                slot_aspects[slot_num] = aspect
+
+            def _aspect_hint(aspect: str) -> str:
+                if aspect == "16:9":
+                    return "16:9 (wide horizontal banner framing)"
+                if aspect == "1:1":
+                    return "1:1 (balanced square framing)"
+                if aspect in ("3:4", "4:5", "9:16"):
+                    return f"{aspect} (vertical portrait framing)"
+                if aspect in ("4:3", "3:2"):
+                    return f"{aspect} (landscape framing)"
+                return "auto (natural framing)"
+
+            slot_lines = [f"- Prompt {idx}: target aspect {_aspect_hint(slot_aspects.get(idx, 'auto'))}" for idx in range(1, count + 1)]
+            target_slots_block = "TARGET OUTPUT SLOTS:\n" + "\n".join(slot_lines)
+
+            ref_lines: list[str] = []
+            for label in ref_labels:
+                if label.startswith("KOL"):
+                    ref_lines.append(f"- {label}: strict face, hair, skin tone & identity reference")
+                elif label.startswith("PRODUCT"):
+                    ref_lines.append(f"- {label}: strict product packaging, silhouette, logo & label reference")
+                else:
+                    ref_lines.append(f"- {label}: visual reference image")
+            ref_block = ""
+            if ref_lines or ref_notes:
+                parts = ref_lines + [f"- {note}" for note in ref_notes]
+                ref_block = "\n\nATTACHED REFERENCES:\n" + "\n".join(parts)
+
+            has_product_ref = any(label.startswith("PRODUCT") for label in ref_labels)
+            product_consistency_rule = (
+                "4. Anchor product bottle/packaging shape, cap, color, logo, and label strictly to the attached "
+                "PRODUCT reference image(s) across every slot with zero brand drift. If the attached PRODUCT image "
+                "shows a different product or category than mentioned in USER PROMPT (e.g. a supplement vs "
+                "skincare/sunscreen), automatically adapt the product name, category, packaging description, and "
+                "on-pack copy to match the ATTACHED PRODUCT IMAGE while preserving USER PROMPT's layout, lighting, "
+                "styling, and section structure.\n"
+                if has_product_ref
+                else "4. NO PRODUCT reference image is attached: define ONE single consistent unbranded minimalist "
+                "bottle/packaging design matching USER PROMPT and repeat that exact same bottle shape, color, cap, "
+                "and blank/minimal label across ALL slots. NEVER invent real-world brand names or switch bottle colors "
+                "between slots.\n"
+            )
+            long_blueprint_threshold = 2800
+            if len(brief) > long_blueprint_threshold:
+                rule_one = (
+                    f"1. USER PROMPT is a long master specification ({len(brief)} chars). Distill it so EVERY "
+                    "<prompt> block is a tight, production-ready image prompt of 1,200–2,000 characters (never exceed "
+                    "~2,200 chars per block). Preserve every essential visual directive, KOL identity, attached "
+                    "PRODUCT packaging/label/copy, lighting, color palette, typography, and negative constraints "
+                    "without repeating bloated filler.\n"
+                )
             else:
-                adv = {"seed": None, "negative": "", "cfg": None, "steps": None, "sampler": "euler", "scheduler": "simple",
-                       "refDetail": "standard", **(data.get("advanced") or {})}
-                user_prompt = str(data.get("prompt") or "").strip()
-                aspect, size = data.get("aspect") or "auto", data.get("size") or "1k"
-                transparent, count = bool(data.get("transparent")), node_units(node)
-                if data.get("autoImprove"):
-                    user_prompt, suggested, match = await self.enhance(user_prompt, [Path(a["path"]) for a in inputs], run_id=run_id)
-                    if aspect == "auto" and suggested and not match:
-                        aspect = suggested
-                engine_prompt = normalize_references(user_prompt, len(inputs))
-                if transparent:
-                    engine_prompt = wrap_transparent(engine_prompt, edit=bool(inputs))
-                negative = str(adv["negative"] or "").strip()
-                cfg = float(adv["cfg"]) if adv["cfg"] is not None else (4.0 if negative else 1.0)
-                samplers, schedulers = await self._samplers()
-                sampling = Sampling(
-                    seed=int(adv["seed"]) if adv["seed"] is not None else random.randint(0, 2**31 - 1),
-                    steps=int(adv["steps"] or QUALITY_STEPS.get(data.get("quality") or "standard", 28)),
-                    cfg=cfg,
-                    sampler=adv["sampler"] if adv["sampler"] in samplers else "euler",
-                    scheduler=adv["scheduler"] if adv["scheduler"] in schedulers else "simple")
-                resolution = reference_resolution(size, adv["refDetail"], engine_inputs)
-
-            self.units[(run_id, node_id)] = [0, count]
-            self._set_node(run_id, node_id, steps=sampling.steps, step=0)
-            for i in range(count):
-                seed = sampling.seed + i
-                graph = image_graph(engine_prompt, negative, engine_inputs, aspect=aspect, size=size, resolution=resolution,
-                                    sampling=Sampling(seed, sampling.steps, sampling.cfg, sampling.sampler, sampling.scheduler),
-                                    prefix=f"{config.INSTANCE}/{run_id}_{node_id}_{i}")
-                jobs.append(await self._submit(Job("image", run_id, node_id, seed=seed, steps=sampling.steps), graph))
-
-            meta_base = {"kind": node["type"], "prompt": user_prompt, "negative": negative, "steps": sampling.steps,
-                         "cfg": sampling.cfg, "sampler": sampling.sampler, "scheduler": sampling.scheduler,
-                         "transparent": transparent, "inputs": [asset_json(a)["name"] for a in inputs], "model": config.MODEL_LABEL}
-            errors, saved = [], 0
-            for finished in asyncio.as_completed([j.future for j in jobs]):
-                job: Job = await finished
-                if job.canceled:
-                    continue
-                if job.error:
-                    errors.append(job.error)
-                    continue
-                asset = await self._save(run, node, job, folder, {**meta_base, "seed": job.seed}, keep_alpha, inputs)
-                saved += 1
-                r = db.one("SELECT outputs FROM run_nodes WHERE run_id = ? AND node_id = ?", (run_id, node_id))
-                outputs = json.loads(r["outputs"]) + [asset["id"]]
-                self.units[(run_id, node_id)][0] += 1
-                db.execute("UPDATE runs SET done = done + 1 WHERE id = ?", (run_id,))
-                self._set_node(run_id, node_id, outputs=json.dumps(outputs), progress=saved / count)
-                self.publish_run(run_id)
-            if run_id in self.canceled and saved < count:
-                raise Canceled()
-            if not saved:
-                raise EngineError(errors[0] if errors else "No image was produced")
-            self._set_node(run_id, node_id, status="done", progress=1.0, finished_at=time.time())
-        except Exception:
-            await self._drop(jobs)  # this node won't use them: don't leave its other variations running
-            raise
-        finally:
-            for _, path in prepared:
-                path.unlink(missing_ok=True)
-
-    async def _drop(self, jobs: list[Job]) -> None:
-        """Removes these prompts from the engine queue, or stops the one running."""
-        for job in jobs:
-            if job.future.done():
-                continue
+                rule_one = (
+                    "1. Treat USER PROMPT as the authoritative master blueprint. Preserve its exact structure, section "
+                    "headings, bullet formatting, tone, technical directives, lighting, styling, and constraints "
+                    "(keep ~75–85%+ of the original prompt wording verbatim where unchanged).\n"
+                )
+            system_instructions = (
+                "You are a precision commercial prompt engineer. "
+                f"Generate exactly {count} prompts derived strictly from the user's master prompt.\n"
+                "CRITICAL RULES:\n"
+                f"{rule_one}"
+                "2. ONLY modify what MUST change per slot:\n"
+                "   (a) Adapt framing/aspect wording to match each slot's target ratio in TARGET OUTPUT SLOTS "
+                "(full-bleed edge-to-edge, no white borders or letterboxing).\n"
+                "   (b) Ensure VISIBLY DISTINCT pose, camera angle, framing distance, subject left/right placement, "
+                "and hand/bottle interaction for every slot — never repeat the same head tilt and same-side hand grip "
+                "across consecutive slots.\n"
+                "   (c) Anchor subject identity to attached KOL reference image(s) and product packaging/label "
+                "to attached PRODUCT reference image(s) when provided.\n"
+                "3. Never rewrite a structured prompt into generic prose, and never invent conflicting clothing colors, "
+                "props, slogans, or styles that contradict USER PROMPT.\n"
+                f"{product_consistency_rule}"
+                f"NEVER refuse, lecture, or ask clarifying questions. Always output ONLY {count} blocks in this exact "
+                "format with no extra commentary before or after:\n"
+                "<prompt>\n...full prompt 1...\n</prompt>\n"
+                f"...repeated exactly {count} times..."
+            )
+            user_prompt = f"USER PROMPT:\n{brief}{ref_block}\n\n{target_slots_block}"
+            if style_format:
+                user_prompt += f"\n\nSLOT VARIATION GUIDE:\n{style_format}"
+            plan_max_tokens = min(8192, max(2400, count * 1200 + 800))
+            t_plan = time.monotonic()
+            raw = await provider_client.enhance(user_prompt, input_paths, system_instructions, max_tokens=plan_max_tokens)
             try:
-                await engine.cancel(job.prompt_id)
-            except EngineError:
-                pass
-            if not job.started:  # removed from the queue: the engine sends nothing more for it
-                self._finish(job, error="Canceled", canceled=True)
+                prompts = _parse_prompt_list(raw, count)
+            except GraphError as first_error:
+                log.warning("Prompt parse failed on attempt 1 (%s); retrying with format correction", first_error)
+                repair_prompt = (
+                    f"{user_prompt}\n\n"
+                    f"FORMAT CORRECTION: Your previous reply could not be parsed ({first_error}). "
+                    f"Output EXACTLY {count} complete <prompt>...</prompt> blocks and nothing else."
+                )
+                raw_retry = await provider_client.enhance(repair_prompt, input_paths, system_instructions, max_tokens=plan_max_tokens)
+                prompts = _parse_prompt_list(raw_retry, count)
+            log.info(
+                "Prompt node %s finished in %.1fs (%d prompts, lengths=%s)",
+                node_id,
+                time.monotonic() - t_plan,
+                len(prompts),
+                [len(p) for p in prompts],
+            )
+            encoded = json.dumps({"prompts": prompts}, ensure_ascii=False)
+            self._set_node(run_id, node_id, status="done", progress=1.0, result=encoded, finished_at=time.time())
+            self.publish_run(run_id)
+            return
 
-    async def _samplers(self) -> tuple[list[str], list[str]]:
-        try:
-            return await engine.samplers()
-        except EngineError:
-            return ["euler"], ["simple"]
+        folder = save_folder(data.get("folder") or run["folder"])
 
-    async def _submit(self, job: Job, graph: dict, front: bool = False) -> Job:
-        """Queues a prompt; while the engine is offline, waits and tries again."""
-        while True:
-            if job.run_id and job.run_id in self.canceled:
-                raise Canceled()
-            try:
-                job.prompt_id = await engine.submit(graph, front=front)
-                break
-            except EngineOffline:
-                await asyncio.sleep(3)
-        self.jobs[job.prompt_id] = job
-        self.last_activity, self.unloaded = time.time(), False
-        if job.run_id and job.run_id in self.canceled:  # Cancel came while this was being queued
-            await self._drop([job])
-            raise Canceled()
-        return job
-
-    async def _save(self, run: dict, node: dict, job: Job, folder: Path, meta: dict, keep_alpha: bool, inputs: list[dict]) -> dict:
-        images = job.images
-        if not images:  # e.g. the result came from the engine's cache: read it from the history
-            history = await engine.history(job.prompt_id) or {}
-            images = ((history.get("outputs") or {}).get("save") or {}).get("images") or []
-        if not images:
-            raise EngineError("The engine finished without an image")
-        src = config.ENGINE_OUTPUT_DIR / images[0].get("subfolder", "") / images[0]["filename"]
-        meta["createdAt"] = time.time()
         if node["type"] == "removeBackground":
-            filename = f"{slug(Path(asset_json(inputs[0])['name']).stem, 60)}-cutout.png"
+            prompt = REMOVE_BACKGROUND_PROMPT
+            quality = data.get("quality") or "standard"
+            count = 1
+            transparent = True
+            aspect = "auto"
+            size = "1k"
+            avoid = ""
         else:
-            filename = f"{slug(meta['prompt'])}-{time.strftime('%Y%m%d-%H%M%S')}-{job.seed}.png"
-        target, width, height, alpha = await asyncio.to_thread(
-            files.save_result, src, folder, filename, meta, keep_alpha)
-        for image in images:
-            (config.ENGINE_OUTPUT_DIR / image.get("subfolder", "") / image["filename"]).unlink(missing_ok=True)
-        asset = db.insert_asset(str(target), "generated", width, height, alpha, {**meta, "width": width, "height": height})
-        db.upsert_folder(str(folder), folder.name, touch=True)
-        broker.publish("folder", {"path": str(folder)})
-        return asset
+            extra_prompt = str(data.get("prompt") or "").strip()
+            if prompt_edges:
+                edge = prompt_edges[0]
+                src_row = db.one("SELECT result FROM run_nodes WHERE run_id = ? AND node_id = ?", (run_id, edge["source"]))
+                if not src_row or not src_row.get("result"):
+                    raise GraphError("The connected Prompt step has no prompts")
+                payload = json.loads(src_row["result"])
+                planned = payload.get("prompts") if isinstance(payload, dict) else None
+                if not isinstance(planned, list) or not planned:
+                    raise GraphError("The connected Prompt step returned no prompts")
+                slot = _prompt_slot_index(edge.get("sourceHandle"))
+                if slot >= len(planned):
+                    raise GraphError(f"Prompt only returned {len(planned)} prompt(s); slot {slot + 1} is out of range")
+                base_prompt = str(planned[slot]).strip()
+                prompt = f"{base_prompt}\n\n{extra_prompt}" if extra_prompt else base_prompt
+            else:
+                prompt = extra_prompt
+            quality = data.get("quality") or "standard"
+            count = node_units(node)
+            transparent = bool(data.get("transparent"))
+            aspect = data.get("aspect") or "auto"
+            size = data.get("size") or "1k"
+            avoid = str(data.get("avoid") or (data.get("advanced") or {}).get("negative") or "").strip()
+            if data.get("autoImprove"):
+                prompt = await self.enhance(prompt, input_paths)
 
-    # ---------- prompt improver ----------
-    async def enhance(self, prompt: str, image_paths: list[Path], run_id: str | None = None,
-                      disconnected: Callable[[], Awaitable[bool]] | None = None) -> tuple[str, str | None, bool]:
-        """Rewrites a prompt with the official PE-T2I (no images) or PE-I2I model. Returns prompt, aspect, match-image."""
-        status = model_status()
-        if not status["enhancerI2I" if image_paths else "enhancerT2I"]:
-            raise EngineError("The prompt improver model isn't installed (run ./studio setup)")
-        prepared = [await asyncio.to_thread(files.prepare_input, p, True) for p in image_paths]
-        try:
-            text = normalize_references(prompt.strip(), len(prepared))
-            graph = enhancer_graph(text, [p[0].name for p in prepared], seed=random.randint(0, 2**31 - 1))
-            job = await self._submit(Job("enhance", run_id, None), graph, front=True)
-            while not job.future.done():
-                done, _ = await asyncio.wait({job.future}, timeout=0.5)
-                if not done and disconnected and await disconnected():
-                    await engine.cancel(job.prompt_id)
-                    self._finish(job, error="Canceled", canceled=True)
-                    raise Canceled()
-            if job.canceled:
-                raise Canceled()
-            if job.error:
-                raise EngineError(job.error)
-            answer = job.text
-            if answer is None:
-                history = await engine.history(job.prompt_id) or {}
-                answer = ((history.get("outputs") or {}).get(ENHANCER_OUTPUT_NODE) or {}).get("text")
+        cfg = load_provider_config()
+        model_used = cfg.image_edit_model or cfg.image_model if input_paths else cfg.image_model
+        meta_base = {
+            "kind": node["type"],
+            "prompt": prompt,
+            "avoid": avoid,
+            "quality": quality,
+            "aspect": aspect,
+            "size": size,
+            "transparent": transparent,
+            "inputs": [asset_name(asset) for asset in inputs],
+            "model": model_used,
+        }
+
+        async def _save_generated_image(image_bytes: bytes, variation: int) -> None:
+            meta = {**meta_base, "variation": variation, "createdAt": time.time()}
+            if node["type"] == "removeBackground":
+                filename = f"{slug(Path(asset_name(inputs[0])).stem, 60)}-cutout.png"
+            else:
+                suffix = f"-{variation}" if count > 1 else ""
+                filename = f"{slug(prompt)}-{time.strftime('%Y%m%d-%H%M%S')}{suffix}.png"
+            target, width, height, alpha = await asyncio.to_thread(
+                files.save_result,
+                image_bytes,
+                folder,
+                filename,
+                meta,
+                transparent,
+            )
+            asset = db.insert_asset(
+                str(target),
+                "generated",
+                width,
+                height,
+                alpha,
+                {**meta, "width": width, "height": height},
+            )
+            db.upsert_folder(str(folder), folder.name, touch=True)
+            broker.publish("folder", {"path": str(folder)})
+            row = db.one("SELECT outputs FROM run_nodes WHERE run_id = ? AND node_id = ?", (run_id, node_id))
+            outputs = (json.loads(row["outputs"]) if row else []) + [asset["id"]]
+            db.execute("UPDATE runs SET done = done + 1 WHERE id = ?", (run_id,))
+            self._set_node(run_id, node_id, outputs=json.dumps(outputs), progress=variation / max(1, count))
+            self.publish_run(run_id)
+
+        saved_total = 0
+        if count <= 1:
+            if run_id in self.canceled:
+                raise asyncio.CancelledError
+            batch = await provider_client.generate(
+                prompt=prompt,
+                image_paths=input_paths,
+                image_labels=ref_labels,
+                aspect=aspect,
+                size=size,
+                quality=quality,
+                count=1,
+                transparent=transparent,
+                avoid=avoid,
+                prompt_grounded=bool(prompt_edges),
+            )
+            for image_bytes in batch[:count]:
+                if run_id in self.canceled:
+                    raise asyncio.CancelledError
+                saved_total += 1
+                await _save_generated_image(image_bytes, saved_total)
+        else:
+            tasks = [
+                asyncio.create_task(
+                    provider_client.generate(
+                        prompt=prompt,
+                        image_paths=input_paths,
+                        image_labels=ref_labels,
+                        aspect=aspect,
+                        size=size,
+                        quality=quality,
+                        count=1,
+                        transparent=transparent,
+                        avoid=avoid,
+                        prompt_grounded=bool(prompt_edges),
+                    )
+                )
+                for _ in range(count)
+            ]
             try:
-                rewritten, aspect, follow = parse_enhancer("".join(answer or []))
-            except ValueError as e:
-                raise EngineError(f"The prompt improver gave an unexpected answer ({e})") from e
-        finally:
-            for _, path in prepared:
-                path.unlink(missing_ok=True)
-        if follow is None:
-            return rewritten, aspect, False
-        if 1 < follow <= len(image_paths):  # the canvas is another image: use that image's shape
-            width, height, _ = await asyncio.to_thread(files.open_image, image_paths[follow - 1])
-            return rewritten, nearest_aspect(f"{width}:{height}"), False
-        return rewritten, None, True
+                for done_task in asyncio.as_completed(tasks):
+                    batch = await done_task
+                    if run_id in self.canceled:
+                        raise asyncio.CancelledError
+                    if not batch:
+                        continue
+                    saved_total += 1
+                    await _save_generated_image(batch[0], saved_total)
+                    if saved_total >= count:
+                        break
+            finally:
+                pending = [t for t in tasks if not t.done()]
+                for t in pending:
+                    t.cancel()
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
 
-    # ---------- cancel ----------
+        if saved_total == 0:
+            raise ProviderError("Provider finished without returning an image.")
+        self._set_node(run_id, node_id, status="done", progress=1.0, finished_at=time.time())
+
+    async def enhance(self, prompt: str, image_paths: list[Path]) -> str:
+        if not prompt.strip():
+            raise GraphError("Write a prompt first")
+        prompt_file = config.PROMPTS_DIR / ("pe_i2i.txt" if image_paths else "pe_t2i.txt")
+        instructions = prompt_file.read_text(encoding="utf-8").strip()
+        raw = await provider_client.enhance(prompt, image_paths, instructions)
+        return _extract_enhanced_prompt(raw)
+
     async def cancel(self, run_id: str) -> None:
         run = db.one("SELECT status FROM runs WHERE id = ?", (run_id,))
         if not run or run["status"] not in ACTIVE:
             return
         self.canceled.add(run_id)
-        for job in [j for j in self.jobs.values() if j.run_id == run_id]:
-            try:
-                await engine.cancel(job.prompt_id)
-            except EngineError:
-                pass
-            if not job.started:  # removed from the queue: the engine sends nothing more for it
-                self._finish(job, error="Canceled", canceled=True)
+        active = [task for (rid, _), task in list(self._tasks.items()) if rid == run_id and not task.done()]
+        for task in active:
+            task.cancel()
+        if active:
+            await asyncio.gather(*active, return_exceptions=True)
         self._advance(run_id)
-
-    # ---------- engine events ----------
-    def _finish(self, job: Job, error: str | None = None, canceled: bool = False) -> None:
-        self.jobs.pop(job.prompt_id, None)
-        job.error, job.canceled = error, canceled
-        self.last_activity = time.time()
-        if not job.future.done():
-            job.future.set_result(job)
-
-    def _job_running(self, job: Job) -> None:
-        if job.started:
-            return
-        job.started = True
-        if job.kind != "image" or not job.run_id or not job.node_id:
-            return
-        now = time.time()
-        r = db.one("SELECT status FROM run_nodes WHERE run_id = ? AND node_id = ?", (job.run_id, job.node_id))
-        if r and r["status"] == "queued":
-            self._set_node(job.run_id, job.node_id, status="running", started_at=now)
-        db.execute("UPDATE runs SET status = 'running', started_at = COALESCE(started_at, ?) WHERE id = ? AND status = 'queued'", (now, job.run_id))
-        self.publish_run(job.run_id)
-
-    def on_message(self, kind: str, data: dict) -> None:
-        job = self.jobs.get(data.get("prompt_id") or "")
-        if not job:
-            return
-        if kind in ("execution_start", "executing", "progress"):
-            self._job_running(job)
-        if kind == "progress" and job.kind == "image" and data.get("node") == "sample" and job.run_id and job.node_id:
-            job.step, job.steps = int(data.get("value", 0)), int(data.get("max", 0)) or job.steps
-            finished, total = self.units.get((job.run_id, job.node_id), [0, 1])
-            progress = (finished + (job.step / job.steps if job.steps else 0)) / total
-            self._set_node(job.run_id, job.node_id, step=job.step, steps=job.steps, progress=round(progress, 4))
-            self.publish_run(job.run_id)
-        elif kind == "executed":
-            output = data.get("output") or {}
-            if data.get("node") == "save":
-                job.images = output.get("images") or []
-            elif data.get("node") == ENHANCER_OUTPUT_NODE:
-                job.text = output.get("text")
-        elif kind == "execution_success":
-            self._finish(job)
-        elif kind == "execution_error":
-            message = str(data.get("exception_message") or "").strip().splitlines()
-            self._finish(job, error=f"{data.get('node_type') or 'Engine'}: {message[0] if message else 'failed'}")
-        elif kind == "execution_interrupted":
-            self._finish(job, error="Canceled", canceled=True)
-
-    def on_preview(self, prompt_id: str, node_id: str, mime: str, image: bytes) -> None:
-        job = self.jobs.get(prompt_id)
-        if not job or job.kind != "image" or not job.run_id or not job.node_id:
-            return
-        key, now = (job.run_id, job.node_id), time.monotonic()
-        if now - self._last_preview.get(key, 0.0) < PREVIEW_INTERVAL:
-            return
-        self._last_preview[key] = now
-        self._job_running(job)
-        broker.publish("preview", {"runId": job.run_id, "nodeId": job.node_id,
-                                   "image": f"data:{mime};base64,{base64.b64encode(image).decode()}"})
-
-    async def on_reconnect(self) -> None:
-        """After the WebSocket was down, settle prompts whose events were missed."""
-        if self._orphans:
-            self._orphans = False
-            try:
-                await engine.clear()
-            except EngineError:
-                pass
-        for job in list(self.jobs.values()):
-            try:
-                history = await engine.history(job.prompt_id)
-                if history:
-                    status = (history.get("status") or {}).get("status_str")
-                    outputs = history.get("outputs") or {}
-                    if status == "success":
-                        job.images = (outputs.get("save") or {}).get("images") or []
-                        job.text = (outputs.get(ENHANCER_OUTPUT_NODE) or {}).get("text")
-                        self._finish(job)
-                    elif status == "error":
-                        self._finish(job, error="The engine reported an error")
-                elif job.prompt_id not in await engine.queued_ids():
-                    self._finish(job, error="The engine restarted while this was running")
-            except EngineError:
-                return
-
-    # ---------- idle unload ----------
-    async def unload_when_idle(self) -> None:
-        last_purge = time.time()
-        while True:
-            await asyncio.sleep(30)
-            if time.time() - last_purge >= 3600:  # the app runs for weeks: empty the 30-day trash hourly, not only at startup
-                last_purge = time.time()
-                files.purge_trash()
-            if self.jobs or self.unloaded or not engine.online or config.IDLE_UNLOAD_SECONDS <= 0:
-                continue
-            if time.time() - self.last_activity >= config.IDLE_UNLOAD_SECONDS:
-                try:
-                    await engine.free()
-                    self.unloaded = True
-                    log.info("engine idle for %d min: models unloaded", config.IDLE_UNLOAD_SECONDS // 60)
-                except EngineError:
-                    pass
 
 
 executor = Executor()
